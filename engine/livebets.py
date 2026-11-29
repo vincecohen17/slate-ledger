@@ -8,6 +8,7 @@ Bets logged before legs carried market/side/point (or from a label only) are mat
 import json
 import os
 import re
+from datetime import datetime, timezone
 
 import build as B
 import live as LV
@@ -216,6 +217,7 @@ def first_period(market):
 # Dallas and Kansas City 1Q legs both closed during a handover and locked inexact, leaving an entry for Vince to settle)
 CLOSING = {}            # "gid|market|player" -> time of the last pass that saw that window closing
 CLOSING_MIN = 4.0       # minutes of period clock left that count as closing
+_INEXACT_LOGGED = set()  # inexact first-period locks already logged by this job
 
 
 def window_closing(max_age=150):
@@ -279,13 +281,20 @@ def compute(data_dir, sport, gid, st, legs, log=print):
                 if lk not in locks:
                     continue
                 cur = locks[lk]["v"]
+                if not locks[lk].get("exact") and lk not in _INEXACT_LOGGED:
+                    _INEXACT_LOGGED.add(lk)            # once per job: the leg is left for Vince to settle
+                    log(f"live: first-period lock not exact ({leg['market']}, last reading period {locks[lk].get('per')} "
+                        f"clock {locks[lk].get('clk')} at {locks[lk].get('at')})")
             else:
                 cur = stat(sport, base, p) if p else 0.0
                 if cur is None:
                     continue
                 old = locks.get(lk)
                 if not (old and old.get("exact")) or at_break:   # keep the latest in-window reading; an exact one stays
-                    locks[lk] = {"v": cur, "exact": bool(at_break)}
+                    # per / clk / at: where the reading was taken (Nov 29: a 1Q rushing lock was inexact with no
+                    # handover to blame, and nothing said which pass read it last)
+                    locks[lk] = {"v": cur, "exact": bool(at_break), "per": st.get("period"), "clk": st.get("clock"),
+                                 "at": datetime.now(timezone.utc).strftime("%H:%M:%SZ")}
                     lock_changed = True
                 if at_break or (old and old.get("exact")):
                     CLOSING.pop(lk, None)
