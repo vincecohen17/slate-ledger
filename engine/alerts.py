@@ -67,6 +67,8 @@ def send(data_dir, now, edges=(), opps=(), graded=(), log=print):
         for o in opps:
             if o.get("suspect") or o.get("thin") or not o.get("confirmed", True):
                 continue           # thin: the exchanges only fill a few dollars; unconfirmed: one pull, a proxy venue or an old price
+            if not (o.get("verified") or {}).get("ok"):
+                continue           # Nov 29: only opps re-pulled live from both venues this run (oppverify.py) go out
             k = "o|" + o["kind"] + "|" + "|".join(l["book"] + l["label"] for l in o["legs"])
             if k in st["sent"]:
                 continue
@@ -84,7 +86,14 @@ def send(data_dir, now, edges=(), opps=(), graded=(), log=print):
                         else f"MIDDLE EV +{o['ev'] * 100:.1f}% ({o['pMiddle'] * 100:.0f}% to hit)")
                 legs = " | ".join(f"{l['label']} {_am(l['am'])} @ {l['name']} ({s * 100:.0f}%)" for l, s in zip(o["legs"], o["stakes"]))
                 size = f"\nfills about ${o['maxStake']:,.0f} in all for ${o['maxProfit']:,.2f}" if o.get("maxStake") is not None else ""
-                lines.append(f"{head} · {o['league']} {o['matchup']}\n{legs}{size}")
+                ver = ""
+                try:
+                    from zoneinfo import ZoneInfo
+                    vt = datetime.fromisoformat(o["verified"]["at"]).astimezone(ZoneInfo("America/Los_Angeles"))
+                    ver = f"\n✓ both prices re-checked live at {vt.strftime('%-I:%M:%S %p')} PT"
+                except Exception:
+                    pass
+                lines.append(f"{head} · {o['league']} {o['matchup']}\n{legs}{size}{ver}")
             nf = sum(1 for _, o in fresh[:5] if o.get("free"))
             _post(cfg, f"{nf} no-risk middle{'s' if nf > 1 else ''} open" if nf else f"{len(fresh)} arb/middle{'s' if len(fresh) > 1 else ''} open",
                   "\n\n".join(lines) + "\n\n(% = share of the total stake per leg; exchange prices can move with size)",

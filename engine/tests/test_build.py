@@ -418,6 +418,39 @@ def test_grade_bets_reads_only_when_due():
     assert ledger._grade_due(d, {}, t0 + timedelta(minutes=ledger.GRADE_EVERY_MIN))
 
 
+def test_opp_verify_rechecks_live():
+    import oppverify as V
+    from datetime import datetime, timezone
+    now = datetime(2026, 11, 29, 20, 0, tzinfo=timezone.utc)
+    o = {"kind": "arb", "key": "k1", "gameId": "g1", "player": "A Player", "market": "player_reception_yds", "profit": 0.02, "score": 0.02,
+         "why": ["seen on one pull so far"], "legs": [
+             {"book": "novig", "name": "Novig", "market": "player_reception_yds", "side": "Over", "point": 49.5, "dec": 2.1, "am": 110},
+             {"book": "bovada", "name": "Bovada", "market": "player_reception_yds", "side": "Under", "point": 49.5, "dec": 2.0, "am": 100}],
+         "stakes": [0.49, 0.51]}
+    def pay(over, under):
+        return {"bookmakers": [
+            {"key": "novig", "markets": [{"key": "player_reception_yds", "last_update": "2026-11-29T19:59:30Z", "outcomes": [
+                {"name": "Over", "description": "A Player", "point": 49.5, "price": over, "bet_limit": 300}]}]},
+            {"key": "bovada", "markets": [{"key": "player_reception_yds_alternate", "last_update": "2026-11-29T19:59:00Z", "outcomes": [
+                {"name": "Under", "description": "A Player", "point": 49.5, "price": under}]}]}]}
+    class Api:
+        used_run = 0
+        def __init__(self, p): self.p = p
+        def event_odds(self, *a, **k):
+            self.used_run += 1
+            return self.p
+    import tempfile, os
+    d = tempfile.mkdtemp(); os.makedirs(os.path.join(d, "latest"))
+    a = dict(o, legs=[dict(l) for l in o["legs"]], why=list(o["why"]))
+    V.run([a], {"g1": "americanfootball_nfl"}, d, now, api=Api(pay(2.1, 2.0)))
+    assert a["verified"]["ok"] and a["confirmed"] and a["legs"][0]["avail"] == 300, a
+    b = dict(o, key="k2", legs=[dict(l) for l in o["legs"]], why=list(o["why"]))
+    V.run([b], {"g1": "americanfootball_nfl"}, d, now, api=Api(pay(1.9, 1.95)))
+    assert not b["verified"]["ok"] and not b["confirmed"] and "moved" in b["verified"]["why"], b["verified"]
+    c = dict(o, key="k3", legs=[dict(l) for l in o["legs"]], why=list(o["why"]), suspect=True)
+    assert V.candidates([c]) == []
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):

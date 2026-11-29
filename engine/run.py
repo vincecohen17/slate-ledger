@@ -1834,6 +1834,14 @@ def publish(game_docs, prop_docs, status, stamp):
                 o["at"] = iso(NOW)          # the site ticks each leg's age forward from here
         except Exception as e:
             log(f"opps annotate failed: {type(e).__name__}: {str(e)[:80]}")
+        try:        # every candidate re-pulled live from its two venues before it can alert (oppverify.py)
+            import oppverify
+            sport_of = {g["id"]: g.get("sport") for g in game_docs}
+            sport_of.update({p["id"]: p.get("sport") for p in prop_docs if p.get("sport")})
+            oppverify.run(opp_list, sport_of, DATA_DIR, NOW, log=log)
+            opp_list.sort(key=lambda o: (not o.get("confirmed"), -(o.get("score") or 0)))
+        except Exception as e:
+            log(f"opp verify failed: {type(e).__name__}: {str(e)[:80]}")
         status["opps"] = len(opp_list)
         n_al = alerts.send(DATA_DIR, NOW, edges=edge_list[:60], opps=opp_list, log=log)
         try:
