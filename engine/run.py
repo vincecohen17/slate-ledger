@@ -907,7 +907,11 @@ def _dispatch(mode, why=""):
         # of 17 rebuilds in a day). Never replace a waiting run in our lane that does what we want or that we can't redo.
         lane = waiting - {"watch", "live", "history", "backtest"}
         if mode == "rebuild" and lane & {"auto", "schedule"}:
-            return True                # an auto run grades finals too
+            # Nov 29 audit: not "an auto grades finals too": an auto that finds nothing stale returns before finals are
+            # collected (and autos read finals on a 10-minute throttle), so this held ended games' bets 12-14 min until
+            # the 15-minute re-ask. Queuing now would cancel the waiting auto (often a close capture): ask again next pass.
+            log(f"watch: an auto run is waiting; {mode} ({why}) asked again once it starts")
+            return False
         if lane & {"push", "refresh", "audit", "stats", "rebuild"}:   # rebuild: Nov 25, autos kept cancelling the inbox rebuilds
             log(f"watch: a requested run is waiting; {mode} ({why}) asked again later")
             return False               # callers ask again on a later pass, once it has started
