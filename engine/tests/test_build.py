@@ -146,6 +146,42 @@ def test_football_zero_stat_markets():
     assert not ledger._football_counting("americanfootball_nfl", "player_1st_td")
 
 
+def test_parlay_lost_leg_settles_early():
+    import ledger
+    lost, won = {"y": 0.0, "void": False}, {"y": 1.0, "void": False}
+    assert ledger.early_lost({"2": lost, "3": won}, {})
+    assert not ledger.early_lost({"3": won}, {})
+    assert not ledger.early_lost({"2": {"y": None, "void": True}}, {})
+    # a promo might still pay with exactly one miss (parlay insurance): wait for a second lost leg
+    assert not ledger.early_lost({"2": lost}, {"promoId": "x"})
+    assert ledger.early_lost({"1": lost, "2": lost}, {"promoId": "x"})
+
+
+def test_dispatch_sees_its_own_fresh_rebuild():
+    import io, json as J, urllib.request as U
+    import run
+    posted = []
+    def fake(req, timeout=None):
+        if req.get_method() == "POST":
+            posted.append(J.loads(req.data)["inputs"]["mode"])
+            return io.BytesIO(b"")
+        return io.BytesIO(b'{"workflow_runs": []}')       # GitHub doesn't list a just-queued run yet
+    old, oldtok = U.urlopen, os.environ.get("GITHUB_TOKEN")
+    U.urlopen, os.environ["GITHUB_TOKEN"] = fake, "x"
+    run._DISPATCHED.clear()
+    try:
+        assert run._dispatch("rebuild", "grade finals")
+        assert not run._dispatch("auto", "hot refresh")    # would cancel the waiting rebuild
+        assert posted == ["rebuild"], posted
+    finally:
+        U.urlopen = old
+        run._DISPATCHED.clear()
+        if oldtok is None:
+            os.environ.pop("GITHUB_TOKEN", None)
+        else:
+            os.environ["GITHUB_TOKEN"] = oldtok
+
+
 def test_nba_points_shape():
     # NBA points / PRA use the wider Nov 6 shape pre-game; WNBA, NCAAB and in-play keep the old one
     assert build.DISPERSION["basketball_nba"]["player_points"] == 2.8

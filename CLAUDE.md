@@ -30,7 +30,7 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   refresh on config.HOT_STALE (4 min inside 1 h ... 90 min past 36 h; extended markets at 2x when something on the game
   sits there) whether or not the site is open, until the day has used HOT_DAY_SHARE of its paced cap; hot events go
   first in the queue. The watcher dispatches an auto run every HOT_ASK_MIN (5) min while hot games start within 18 h
-  (and stays up for them); an auto run that finds everything fresh spends no credits. _dispatch never queues over a waiting requested run (push / refresh / audit / stats / rebuild) in the main lane (GitHub keeps one waiting run per lane and cancels the older; Nov 24): it asks again on a later pass.
+  (and stays up for them); an auto run that finds everything fresh spends no credits. _dispatch never queues over a waiting requested run (push / refresh / audit / stats / rebuild) in the main lane (GitHub keeps one waiting run per lane and cancels the older; Nov 24): it asks again on a later pass. Its own dispatches count as waiting for 90 s (GitHub lists a new run late), and the site's 5-minute auto skips while any main-lane run waits (Nov 30).
 - Steam scanner (`engine/steam.py`, run by the watcher every STEAM_EVERY_MIN = 5 min for sports with a board game within
   STEAM_AHEAD_H = 6 h): one odds call per sport for h2h/spreads/totals from the sharp books + Vince's sportsbooks/exchanges
   (13 books = 2 units, 6 credits a sport; STEAM_DAY_MAX 5k credits/day in latest/steam_state.json; every 5 min since Nov 20). Sharp consensus per
@@ -274,7 +274,7 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   5, shrunk toward his season mean, build.p_over with his own dispersion when 8+ games); it is never a fair (no edge, pick or
   CLV). The site's projection uses it last (src "his last games", est), and the leg's pre-game text says so.
   Parlays across games or days: grade_bets writes legsDone {index: {y, stat, void}} on the open bet as each leg's game goes
-  final, and the site shows those legs as won or lost (projected.legRaw). Bets carry lastGame (their last game's start,
+  final, and the site shows those legs as won or lost (projected.legRaw). A lost leg settles a non-flex parlay right away (auto.early; with a promo attached only at two lost legs, since parlay insurance pays on exactly one miss; Nov 30). Bets carry lastGame (their last game's start,
   written at grading and backfilled hourly): the Pacific day of that game is the bet's day everywhere (analysis gameDay,
   the calendar, "today" on the projected card), however late it was graded. The Analysis calendar also shows each day's
   open bets' projected profit (≈). Clock: ESPN's displayClock without a colon is seconds (live._clock_min); reading "45.3"

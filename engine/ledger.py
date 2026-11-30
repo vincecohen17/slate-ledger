@@ -688,6 +688,16 @@ def grade_bets(db, data_dir, fin_by_gid, log=print):
                     done = {}
                 if done and done != (b.get("legsDone") or {}):
                     snap.reference.update({"legsDone": done})
+                if not b.get("flex") and early_lost(done, b):
+                    # a lost leg loses the whole parlay: settle it now instead of waiting on legs still to play or a
+                    # leg we can't grade (Nov 29: a 4-leg Pick6 with a lost leg waited 7 h on an inexact 1Q lock)
+                    up = {"auto": {"result": "lost", "clv": None, "closeFair": None, "closeAge": None, "clvCal": None,
+                                   "legs": None, "early": True, "at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")}}
+                    lg = last_game(data_dir, legs)
+                    if lg and not b.get("lastGame"):
+                        up["lastGame"] = lg
+                    snap.reference.update(up)
+                    n += 1
             continue
         if b.get("flex"):
             # a flex pick'em entry (DK Pick6 / PrizePicks flex): pays by how many picks hit, from the table Vince logged
@@ -760,6 +770,15 @@ def last_game(data_dir, legs):
         if c:
             cs.append(c)
     return max(cs) if cs else None
+
+
+def early_lost(done, b):
+    """a parlay that is already lost by its final legs: one lost leg settles it, except where a promo could still pay on
+    the rest (parlay insurance refunds when exactly one leg misses: then wait for two lost legs or every leg)"""
+    lost = sum(1 for v in (done or {}).values() if v.get("y") == 0 and not v.get("void"))
+    if not lost:
+        return False
+    return lost >= 2 or not b.get("promoId")
 
 
 def _legs_done(data_dir, b, fin_by_gid):

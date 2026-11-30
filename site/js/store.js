@@ -286,10 +286,27 @@ function dispatch(mode) {
     body: JSON.stringify({ ref: "main", inputs: { mode } }),
   }).then((r) => { S.dispatch = r.ok ? "ok" : `GitHub said ${r.status}`; changed(); }).catch(() => { S.dispatch = "could not reach GitHub"; changed(); });
 }
+// GitHub keeps one waiting run per lane and cancels it when another is queued: the 5-minute "auto" from an open site
+// cancelled the watcher's "grade finals" rebuilds and pick runs' requests (Nov 29: 13 of 16 rebuilds), holding ended
+// games' bets. The engine's own dispatcher already waits for those; the site does too (a failed check dispatches as before).
+const OTHER_LANES = ["watch", "live", "history", "backtest"];
+async function mainLaneWaiting() {
+  const h = { Authorization: `Bearer ${dispatchToken}`, Accept: "application/vnd.github+json" };
+  try {
+    for (const s of ["queued", "pending", "waiting"]) {
+      const r = await fetch(`https://api.github.com/repos/vincecohen17/slate-ledger/actions/workflows/pull.yml/runs?status=${s}&per_page=20`, { headers: h });
+      if (!r.ok) return false;
+      const j = await r.json();
+      if ((j.workflow_runs || []).some((x) => !OTHER_LANES.includes(x.display_title || ""))) return true;
+    }
+  } catch (e) { return false; }
+  return false;
+}
 function kick(force = false) {
   if (!dispatchToken || document.visibilityState !== "visible" || (!force && Date.now() - lastDispatch < 290000)) return;
   lastDispatch = Date.now();
-  dispatch(force ? "refresh" : "auto");
+  if (force) { dispatch("refresh"); return; }
+  mainLaneWaiting().then((w) => { if (!w) dispatch("auto"); });   // a waiting run refreshes too; ask again next beat
 }
 // live: while the Live screen or a game in play is open, ask for in-play prices every minute
 let view = { view: "board", game: null }, lastLive = 0, liveTimer = null;

@@ -888,10 +888,15 @@ def _closer(asked, st0):
     return any(iso(NOW) < (g.get("commence") or "") <= horizon for g in games)
 
 
+_DISPATCHED = {}           # mode -> time.time() of this job's own dispatches (see _dispatch)
+DISPATCH_SEEN_SEC = 90     # a run we just dispatched counts as waiting this long, until GitHub lists it
+
+
 def _dispatch(mode, why=""):
     """start an engine run in `mode` unless one is already waiting to start"""
     if not os.environ.get("GITHUB_TOKEN"):
         return False
+    import time
     import urllib.request
     h = {"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}", "Accept": "application/vnd.github+json"}
     base = "https://api.github.com/repos/vincecohen17/slate-ledger/actions/workflows/pull.yml"
@@ -900,6 +905,10 @@ def _dispatch(mode, why=""):
         for stt in ("queued", "pending", "waiting"):
             runs = json.load(urllib.request.urlopen(urllib.request.Request(f"{base}/runs?status={stt}&per_page=20", headers=h), timeout=20))
             waiting |= {(r.get("display_title") or "") for r in runs.get("workflow_runs") or []}
+        # Nov 30 audit: a run dispatched a second ago isn't listed yet, so the same watcher pass that started a rebuild
+        # (grade finals) went on to start a hot-refresh auto that cancelled it (23:54:29 -> 23:54:30, 00:38:27 -> 00:38:29)
+        now_t = time.time()
+        waiting |= {m for m, t in _DISPATCHED.items() if now_t - t < DISPATCH_SEEN_SEC}
         if mode in waiting:
             return True                # one is already on its way
         # GitHub keeps one waiting run per concurrency group and cancels it when another is queued (Nov 24 audit: the
@@ -917,6 +926,7 @@ def _dispatch(mode, why=""):
             return False               # callers ask again on a later pass, once it has started
         urllib.request.urlopen(urllib.request.Request(f"{base}/dispatches", data=json.dumps({"ref": "main", "inputs": {"mode": mode}}).encode(),
                                                       method="POST", headers=h), timeout=20)
+        _DISPATCHED[mode] = time.time()
         log(f"watch: started a {mode} run ({why})")
         return True
     except Exception as e:
