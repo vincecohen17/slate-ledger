@@ -297,7 +297,12 @@ def live(watch=False, full=True, pres=None):
     # our open prop picks get the same live and final stat (read from the picks files here: no database reads)
     pick_games, pick_line_games = set(), set()
     try:
-        for pk in load_picks(3):
+        _picks = load_picks(3)
+        # an entry's leg is also its own pick (tier "leg"), graded as soon as its game ends: a finished game whose leg is
+        # graded keeps its final stat in the feed but no longer waits on grading (Dec 1: a two-game Dabble entry kept
+        # its first game asking for a rebuild every 15 minutes for 2.5 hours, until the second game ended)
+        _graded = {x["id"] for x in _picks if x.get("status") in ("void", "won", "lost", "push")}
+        for pk in _picks:
             if pk.get("status") in ("void", "won", "lost", "push") or pk.get("tier") == "likely" or not pk.get("gameId"):
                 continue
             if pk.get("kind") == "entry":       # a pick'em entry: each leg tracked as "<entryId>#<i>"
@@ -309,7 +314,8 @@ def live(watch=False, full=True, pres=None):
                         continue
                     r = LB.resolve({k: lg.get(k) for k in ("gameId", "market", "side", "point", "player", "team")} | {"label": lg.get("label")}, DATA_DIR)
                     if r and r.get("player"):
-                        pick_games.add(lg["gameId"])
+                        if lg.get("pickId") not in _graded:
+                            pick_games.add(lg["gameId"])
                         bet_legs.setdefault(lg["gameId"], {})[f"{pk['id']}#{i}"] = {k: r.get(k) for k in ("gameId", "market", "side", "point", "player", "label")} \
                             | {"matchup": lg.get("matchup") or pk.get("matchup"), "league": lg.get("league") or pk.get("league"), "commence": lg.get("commence") or pk.get("commence")}
                 continue
@@ -715,7 +721,10 @@ def watch():
         now_live = set(r.get("inplay") or [])
         # a final game still in the feed has open bets or picks: its first rebuild came before the final was collectable
         # (ESPN's summary lags the scoreboard), so ask again every 15 minutes until it grades and leaves the feed
-        ended = (seen_live - now_live) | {x for x in (r.get("final") or []) if time.time() - graded_ask.get(x, 0) > 15 * 60}
+        # ... at most FINAL_ASKS times per game: the watcher's picks are from its own checkout, so a pick a rebuild already
+        # graded can still look open here until the next watcher starts
+        ended = (seen_live - now_live) | {x for x in (r.get("final") or [])
+                                          if time.time() - graded_ask.get(x, 0) > 15 * 60 and grade_asks.get(x, 0) < FINAL_ASKS}
         seen_live |= now_live
         if ended and time.time() - last_grade > 120:
             if _dispatch("rebuild", "grade finals"):
