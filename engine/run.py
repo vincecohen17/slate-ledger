@@ -1179,7 +1179,10 @@ def auto():
     key = os.environ.get("ODDS_API_KEY")
     if not key:
         raise RuntimeError("ODDS_API_KEY secret is missing or empty")
-    if MODE == "auto":
+    # Dec 1 audit: refresh too (the pick runs' forced pulls). The last watcher quit at 06:04 UTC with nothing within its
+    # horizons, and the next auto run was the cron at 19:57 UTC (14 h later), though pick runs refreshed at 12:43, 15:39
+    # and 18:45: the 6-hour window for the evening's picks opened at 18:10 with no watcher, hot refresh or close capture.
+    if MODE in ("auto", "refresh"):
         try:                # open bets in play: make sure the free every-minute watcher is going, app open or not
             _watch_wanted()
         except Exception as e:
