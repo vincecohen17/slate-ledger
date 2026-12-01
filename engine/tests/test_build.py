@@ -412,6 +412,23 @@ def test_calibration_near_far_alt_strata():
     assert [T._stratum3(f) for f in (0.5, 0.65, 0.85, 0.1)] == ["main", "near", "far", "far"]
 
 
+def test_calibration_skips_abstain_rows():
+    """live NFL / NBA prop rows the current model would abstain on stay out of the calibration fit (Dec 1)"""
+    import tracker as T
+    r = {"d": "2026-11-08", "g": "americanfootball_nfl|prop|player_pass_yds", "p": 0.0001, "f": 0.5, "y": 1,
+         "x": {"md": 1.0, "mm": 230.0}}
+    assert T._abstain_row(r, "americanfootball_nfl", False)
+    assert not T._abstain_row(r, "americanfootball_nfl", True)                       # backtest rows stay
+    assert not T._abstain_row(dict(r, x={"md": 210.0, "mm": 230.0}), "americanfootball_nfl", False)
+    assert not T._abstain_row(dict(r, g="icehockey_nhl|prop|player_points"), "icehockey_nhl", False)
+    old = {"d": "2026-11-02", "g": "americanfootball_nfl|prop|player_pass_attempts", "p": 0.0001, "f": 0.5, "y": 1}
+    assert T._abstain_row(old, "americanfootball_nfl", False)                        # no features: ladder test
+    assert not T._abstain_row(dict(old, p=0.3), "americanfootball_nfl", False)
+    assert not T._abstain_row(dict(old, d="2026-11-20"), "americanfootball_nfl", False)
+    assert not T._abstain_row({"g": "basketball_nba|line|h2h", "p": 0.01, "f": 0.5, "x": {"md": 0, "mm": 5}},
+                              "basketball_nba", False)
+
+
 def test_first_period_window_closing_holds_handover():
     """a 1Q leg in the last minutes of the quarter flags window_closing (the watcher holds its handover); the break
     reading clears it and locks exact"""

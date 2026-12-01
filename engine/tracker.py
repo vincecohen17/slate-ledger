@@ -24,7 +24,9 @@ from datetime import datetime, timedelta, timezone
 import stats as ST
 
 MIN_GROUP, MIN_POOL = 150, 400
-FIT_VERSION = 3          # bump to refit calib/params.json on the next run (2: main / alt strata, Nov 17; 3: near / far alt, Nov 26)
+FIT_VERSION = 4          # bump to refit calib/params.json on the next run (2: main / alt strata, Nov 17; 3: near / far alt, Nov 26;
+                         # 4: abstain rows left out, Dec 1)
+ABSTAIN_SPORTS = ("americanfootball_nfl", "basketball_nba")   # sports whose prop model now abstains (Nov 12 NFL, Nov 13 NBA)
 LG = {"basketball_nba": "nba", "basketball_wnba": "wnba", "icehockey_nhl": "nhl", "americanfootball_nfl": "nfl",
       "americanfootball_ncaaf": "cfb", **{v[1]: k for k, v in ST.SOCCER.items()}}
 ALIAS = {"UTAH": "UTA", "GSW": "GS", "NOP": "NO", "SAS": "SA", "NYK": "NY", "WAS": "WSH", "UTH": "UTA"}
@@ -496,14 +498,34 @@ def fit(data_dir, force=False):
     return params, report
 
 
+def _abstain_row(r, sport, bt):
+    """a live NFL / NBA prop row the current model would abstain on: its model mean is a near-zero placeholder
+    (md < 0.05 x the market mean mm), or, for NFL passing markets before Nov 6 (no tracker features), a model chance
+    more than 6 logits from the fair. Left out of the calibration fit (Dec 1 lab, walk-forward Nov 21-30 on NFL + NBA
+    props: +0.88 mnats/row, t 3.5 clustered by game; NFL props +4.3, t 4.5; pass + rush yds b 0.2 floor -> fit)"""
+    if bt or sport not in ABSTAIN_SPORTS or r.get("g", "").split("|")[1:2] != ["prop"]:
+        return False
+    x = r.get("x") or {}
+    md, mm = x.get("md"), x.get("mm")
+    if md is not None and mm:
+        return md < 0.05 * mm
+    if sport == "americanfootball_nfl" and r["g"].split("|")[2].startswith("player_pass") and r.get("d", "") < "2026-11-06":
+        lg6 = lambda q: math.log(min(1 - 1e-6, max(1e-6, q)) / (1 - min(1 - 1e-6, max(1e-6, q))))
+        return abs(lg6(r["p"]) - lg6(r["f"])) > 6
+    return False
+
+
 def _fit(data_dir, files):
     rows = []
     for fn in files:
         sport = os.path.basename(fn).split(".")[0]
-        sport = sport[3:] if sport.startswith("bt_") else sport      # backtest rows (gzipped)
+        bt = sport.startswith("bt_")
+        sport = sport[3:] if bt else sport      # backtest rows (gzipped)
         for line in (gzip.open(fn, "rt") if fn.endswith(".gz") else open(fn)):
             try:
                 r = json.loads(line)
+                if r.get("p") is None or r.get("f") is None or _abstain_row(r, sport, bt):
+                    continue
                 r["sport"] = sport
                 rows.append(r)
             except Exception:
