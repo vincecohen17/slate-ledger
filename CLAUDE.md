@@ -290,7 +290,7 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
 - Watcher (`run.py watch()`, mode watch, the live lane, up to 50 min a job): every minute until Vince's open bets and prop
   picks are done, app open or not. Each pass is a full live pull while the site is on a live screen (presence.live within
   3 min; the site dispatches "watch" every minute there) and otherwise free: ESPN only, the bet games' small live/g/<id>/m
-  pieces (score, clock, bet legs, projected finish) via rt.publish(partial=True), no Odds API credits. Auto runs start it
+  pieces (score, clock, bet legs, projected finish) via rt.publish(partial=True), no Odds API credits. Auto and refresh runs (refresh since Dec 1) start it
   (_watch_wanted: a pending bet or pick on a game started in the last 5 h or starting within WATCH_AHEAD_H = 6 h, no watcher
   running). Before the first game starts it waits (a check every 5 min, presence every minute); at 50 min it dispatches the
   next watcher itself (_dispatch_watch(chain=True)), because GitHub runs the */5 cron only every few hours (Nov 2026: ~6 h).
