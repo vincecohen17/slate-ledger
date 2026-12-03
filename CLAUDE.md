@@ -12,7 +12,7 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   Backtests: mode backtest (env BT_SPORTS=comma list reruns only those sports; the rest keep their saved rows); the closing-odds
   history they replay is engine/oddshistory.py (mode history); engine/history.py is the player-history estimate (histFair).
 - Models: `model_nba.py`, `model_nhl.py` (MoneyPuck + goalie GSAx), `model_nfl.py` (nflverse EPA + player shares; QB passing from
-  the passer's own last-10 volume x efficiency), `model_cfb.py` (opponent-adjusted ridge ratings shrunk to FBS/FCS tiers), `model_extra.py` (soccer Poisson, tennis Elo), `model_mlb.py` (Statcast per-PA odds-ratio model: platoon,
+  the passer's own last-10 volume x efficiency; the passer's carries from his own carries per start, Dec 3), `model_cfb.py` (opponent-adjusted ridge ratings shrunk to FBS/FCS tiers), `model_extra.py` (soccer Poisson, tennis Elo), `model_mlb.py` (Statcast per-PA odds-ratio model: platoon,
   park, weather, lineups; exact batter/pitcher prop distributions; F5 and team totals).
   `matchup.py` builds matchup docs, stamps model probabilities on lines/props (none where the player has no projection for the
   market's stat, e.g. a QB the NFL model doesn't have as the passer: abstain, never read it as 0), calibrates prop levels to market,

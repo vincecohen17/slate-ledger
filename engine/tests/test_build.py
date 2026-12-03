@@ -504,6 +504,17 @@ def test_opp_verify_rechecks_live():
     assert V.candidates([c]) == []
 
 
+def test_nfl_qb_carries_from_own_starts():
+    import model_nfl
+    m = object.__new__(model_nfl.NFL)
+    m.lg = {"ypa": 6.8, "cmp": 0.645, "qbCar": 3.8}
+    rows = [{"attempts": "30", "passing_yards": "220", "completions": "20", "carries": "8"} for _ in range(10)]
+    q = m._qb_rates(rows)
+    w = [0.5 ** ((9 - i) / 4) for i in range(10)]
+    assert abs(q["qbCar"] - (8 * sum(w) + 3.8 * 2) / (sum(w) + 2)) < 1e-9 and 3.8 < q["qbCar"] < 8
+    assert m._qb_rates([{"attempts": "5", "carries": "9"}]) == {}          # no 15+ attempt start: team share path
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):

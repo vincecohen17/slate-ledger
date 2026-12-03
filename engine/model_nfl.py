@@ -159,7 +159,7 @@ class NFL:
             t = self.team_week[key]
             t["targets"] += _f(r, "targets"); t["carries"] += _f(r, "carries"); t["att"] += _f(r, "attempts")
         self.lg = {"ypt": 7.6, "catch": 0.65, "ypc": 4.3, "ypa": 6.8, "cmp": 0.645, "ptd": 0.045, "int": 0.022,
-                   "rectd": 0.045, "rushtd": 0.03}
+                   "rectd": 0.045, "rushtd": 0.03, "qbCar": 3.8}
         # league rates from the data (what each player's own rate shrinks toward)
         rows = self.cur_p + self.pri_p
         S_ = lambda k: sum(_f(r, k) for r in rows)
@@ -169,6 +169,8 @@ class NFL:
                            ypt=S_("receiving_yards") / S_("targets"), catch=S_("receptions") / S_("targets"),
                            rectd=S_("receiving_tds") / S_("targets"), ypc=S_("rushing_yards") / S_("carries"),
                            rushtd=S_("rushing_tds") / S_("carries"))
+        qs = [r for r in rows if r.get("position") == "QB" and _f(r, "attempts") >= 15]
+        self.lg["qbCar"] = sum(_f(r, "carries") for r in qs) / len(qs) if len(qs) >= 50 else 3.8
 
     def _player_rates(self, rows):
         """recent-weighted shares and per-opportunity rates for one player (current team only)."""
@@ -200,7 +202,9 @@ class NFL:
     def _qb_rates(self, rows):
         """a passer's own volume and efficiency from his last 10 games with 15+ attempts (any team), recent-weighted and
         shrunk to the league. Backtest (2025-26, 674 starts): the old team-pace x share x opponent-EPA projection of
-        passing yards correlated 0.06 with the result; the passer's own recent volume x efficiency 0.27 (the close: 0.40)."""
+        passing yards correlated 0.06 with the result; the passer's own recent volume x efficiency 0.27 (the close: 0.40).
+        qbCar: his own carries per start, shrunk to the league QB mean with k = 2 starts (Dec 3 lab: team carries x carry
+        share put QBs at 6-24 rush attempts after roster turnover; QB main rush-attempt slope 0.05 -> 0.62 in the backtest)."""
         st = [r for r in rows if _f(r, "attempts") >= 15][-10:]
         if not st:
             return {}
@@ -210,7 +214,8 @@ class NFL:
         A = sum(_f(r, "attempts") for r in st)
         ypa = (sum(_f(r, "passing_yards") for r in st) + self.lg["ypa"] * 150) / (A + 150)
         cmp = (sum(_f(r, "completions") for r in st) + self.lg["cmp"] * 150) / (A + 150)
-        return {"qbAtt": att, "qbYpa": ypa, "qbCmp": cmp, "qbN": len(st)}
+        car = (sum(wi * _f(r, "carries") for wi, r in zip(w, st)) + self.lg["qbCar"] * 2) / (sw + 2)
+        return {"qbAtt": att, "qbYpa": ypa, "qbCmp": cmp, "qbN": len(st), "qbCar": car}
 
     def status(self, team, name):
         for t in self.inj.values():
@@ -270,6 +275,8 @@ class NFL:
             players = []
             for p in self.roster(team):
                 tg, cr = att * TGT_PER_ATT * p["tgtShare"], car * p["carShare"]
+                if p["attShare"] and p.get("qbCar") is not None:
+                    cr = p["qbCar"]          # the passer's own carries per start, not team carries x share
                 proj = {"targets": tg, "rec": tg * p["catch"], "rec_yds": tg * p["ypt"] * pf, "car": cr, "rush_yds": cr * p["ypc"] * rf}
                 if p["attShare"]:
                     if p.get("qbAtt"):       # the passer's own volume and efficiency; game script nudges (favorites throw for a bit more)
