@@ -215,3 +215,35 @@ def steam(data_dir, now, items, log=print):
     except Exception as e:
         log(f"alerts: steam failed ({type(e).__name__})")
     return n
+
+
+KEY_ALERT_EVERY_H = 6
+
+
+def key_rejected(data_dir, now, code, detail="", log=print):
+    """phone alert when The Odds API rejects the key (401: deactivated, e.g. a failed payment, or invalid). Dec 3 audit:
+    the key was deactivated at ~3:45 PM PT Dec 1 and every auto run failed for 33+ hours (no pulls, edges or closes) with
+    nothing reaching Vince. Sent any hour, at most every KEY_ALERT_EVERY_H hours; the key itself never appears."""
+    cfg = _cfg(data_dir)
+    if not cfg or not cfg.get("topic"):
+        return 0
+    st = _state(data_dir)
+    k = "key|odds"
+    last = st["sent"].get(k)
+    try:
+        if last and (now - datetime.fromisoformat(last)).total_seconds() < KEY_ALERT_EVERY_H * 3600:
+            return 0
+    except ValueError:
+        pass
+    why = "deactivated (cancelled or a failed payment)" if "DEACTIVATED" in str(detail).upper() else f"rejected ({code})"
+    body = (f"The Odds API key was {why}. Every odds pull is failing: no lines, edges, arbs or closes until it is fixed. "
+            "Check the payment at the-odds-api.com; a new key goes in the ODDS_API_KEY GitHub secret.")
+    try:
+        _post(cfg, "Odds API key not working", body, tags="warning", priority=5, click=cfg.get("click"))
+        st["sent"][k] = now.isoformat()
+        _save(data_dir, st, now)
+        log("alerts: sent the odds key alert")
+        return 1
+    except Exception as e:
+        log(f"alerts: key alert failed ({type(e).__name__})")
+        return 0

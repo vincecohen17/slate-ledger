@@ -2166,6 +2166,12 @@ def _record_failure(e):
     except Exception:
         pass
     log(f"run failed: {type(e).__name__}")
+    if isinstance(e, APIError) and e.code == 401:      # the key itself is refused: tell Vince's phone (alerts.key_rejected)
+        try:
+            import alerts
+            alerts.key_rejected(DATA_DIR, NOW, e.code, detail, log=log)
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":
