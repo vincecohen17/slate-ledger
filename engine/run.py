@@ -251,7 +251,8 @@ def live(watch=False, full=True, pres=None):
     games, _ = load_cache(keep_hours=6)
     started = [g for g in games if NOW - timedelta(hours=5) <= datetime.fromisoformat(g["commence"].replace("Z", "+00:00")) <= NOW]
     sports = sorted({g["sport"] for g in started})
-    states = LV.scoreboards(sports)
+    post_now = {}       # games on today's scoreboards that have finished (Dec 4 audit, below)
+    states = LV.scoreboards(sports, post=post_now)
     try:
         mups = json.load(open(os.path.join(DATA_DIR, "latest", "matchups.json")))
     except Exception:
@@ -366,7 +367,7 @@ def live(watch=False, full=True, pres=None):
             off_board.append({"id": gid, "sport": s, "league": v["league"], "home": home, "away": away, "commence": v["commence"], "lines": []})
         new_sports = sorted({g["sport"] for g in off_board} - set(sports))
         if new_sports:
-            states.update(LV.scoreboards(new_sports))
+            states.update(LV.scoreboards(new_sports, post=post_now))
             sports = sorted(set(sports) | set(new_sports))
         if off_board:
             log(f"live: {len(off_board)} open games off the board followed from the bets")
@@ -397,6 +398,12 @@ def live(watch=False, full=True, pres=None):
             started_h = (NOW - datetime.fromisoformat(g["commence"].replace("Z", "+00:00"))).total_seconds() / 3600
             if st is None and started_h > (3.8 if s.startswith(("americanfootball", "baseball")) else 2.4):
                 continue        # finished: the scoreboard no longer lists it as in play
+            # ... or ESPN already shows it final: Dec 4 audit, Chiefs @ Rams ended ~04:25 UTC but stayed "in play" here (no
+            # in-progress state, under 3.8 h) until 05:03, so the watcher's rebuild and the TNF bets' grading waited ~40 min.
+            # (1.5 h: a doubleheader's second game, not yet under way, must not read the first one's final)
+            if st is None and started_h > 1.5 and (post_now.get((s, refs.norm(ha or ""), refs.norm(aa or "")))
+                                                    or post_now.get((s, refs.norm(g["home"]), refs.norm(g["away"])))):
+                continue        # finished: the final path below keeps it with the final score until it grades
             mu = mups.get(g["id"]) or {}
             # the game open on the site (and games with open bets): its alternate lines, team totals and (where tracked)
             # player props in one event pull every LIVE_PROP_EVERY_MIN; the payload is kept between pulls so any live
