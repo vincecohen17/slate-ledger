@@ -778,7 +778,10 @@ def early_lost(done, b):
     lost = sum(1 for v in (done or {}).values() if v.get("y") == 0 and not v.get("void"))
     if not lost:
         return False
-    return lost >= 2 or not b.get("promoId")
+    # wallet bonus funds (promo id wb-<app>, Wallet sync) only pay the stake: no refund on a miss (Dec 4 audit: a DK
+    # Predictions combo on bonus funds with a lost Rams leg stayed open on the off-board Kings leg)
+    pid = str(b.get("promoId") or "")
+    return lost >= 2 or not pid or pid.startswith("wb-")
 
 
 def _legs_done(data_dir, b, fin_by_gid):

@@ -155,6 +155,7 @@ def test_parlay_lost_leg_settles_early():
     # a promo might still pay with exactly one miss (parlay insurance): wait for a second lost leg
     assert not ledger.early_lost({"2": lost}, {"promoId": "x"})
     assert ledger.early_lost({"1": lost, "2": lost}, {"promoId": "x"})
+    assert ledger.early_lost({"2": lost}, {"promoId": "wb-draftkings"})     # wallet bonus funds: no insurance
 
 
 def test_dispatch_sees_its_own_fresh_rebuild():

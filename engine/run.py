@@ -1701,21 +1701,7 @@ def publish(game_docs, prop_docs, status, stamp):
                 refs.decorate_props(p, R)
                 n_head += sum(1 for r in p["rows"] if r.get("headshot"))
     if MODE != "rebuild" or os.environ.get("REFRESH_STATS"):
-        try:
-            import stats
-            for lg in stats.LEAGUES:
-                stats.collect(lg, DATA_DIR)
-                if lg in stats.PLAYER_LEAGUES:
-                    stats.injuries(lg, DATA_DIR)
-            stats.mlb(DATA_DIR)
-            stats.moneypuck(DATA_DIR)
-            # nflverse play-by-play: refetch every 6 h by the saved fetch time (file mtimes are reset by every checkout,
-            # so the old mtime check never fired and the data sat at week 7 from Oct 27 to Nov 25)
-            age = stats.nflverse_age_h(DATA_DIR)
-            if age is None or age > 6:
-                log(f"nflverse: {stats.nflverse(DATA_DIR)}")
-        except Exception as e:
-            log(f"stats refresh failed: {type(e).__name__}")
+        _refresh_stats()
     today = (NOW - timedelta(hours=7)).strftime("%Y-%m-%d")
     import tracker
     fin, mstats = {}, None
@@ -1725,7 +1711,8 @@ def publish(game_docs, prop_docs, status, stamp):
             import finals
             # a rebuild is how the watcher asks for a game that just ended to be graded: the 10-minute finals throttle
             # (set by an auto run that read the scoreboard just before the end) held the Kings @ Ducks bets ~28 min (Nov 27)
-            fin = finals.collect(DATA_DIR, sorted({g["sport"] for g in game_docs}), game_docs, NOW,
+            off_sports = _off_board_snaps()
+            fin = finals.collect(DATA_DIR, sorted({g["sport"] for g in game_docs} | off_sports), game_docs, NOW,
                                  every_min=2 if MODE == "rebuild" else 10, log=log)
         except Exception as e:
             log(f"finals failed: {type(e).__name__}: {str(e)[:100]}")
@@ -2195,6 +2182,61 @@ def _fs_busy(e):
     return any(x in t for x in ("quota", "429", "resourceexhausted", "deadline", "504", "503", "unavailable"))
 
 
+def _off_board_snaps():
+    """open bets on games that were never on the board (the watcher's betGameInfo: matchup "Away @ Home", league, start)
+    get a bare pre-game snapshot (no rows: no prices, model or CLV) so finals.collect matches their ESPN final and the
+    ledger grades them like any other game. Dec 4 audit: six Wild @ Kings bets sat open all night after the final while
+    the watcher asked for a rebuild every 16 minutes. Returns the sports to scan for finals."""
+    out = set()
+    try:
+        ls = json.load(open(os.path.join(DATA_DIR, "latest", "live_state.json")))
+    except Exception:
+        return out
+    lg2s = {C.label(x): x for x in C.SPORTS}
+    import refs as R
+    for gid, v in (ls.get("betGameInfo") or {}).items():
+        s = lg2s.get(v.get("league"))
+        if len(gid) == 32 and all(c in "0123456789abcdef" for c in gid):
+            continue        # an Odds API event id: a board game (its snapshot is the real one)
+        if not (s and " @ " in (v.get("matchup") or "") and v.get("commence")):
+            continue
+        try:
+            t = datetime.fromisoformat(v["commence"].replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if not (NOW - timedelta(days=3) <= t <= NOW):
+            continue
+        out.add(s)
+        if any(os.path.exists(os.path.join(DATA_DIR, "track", sub, f"{gid}.json")) for sub in ("open", "closed")):
+            continue
+        away, home = (x.strip() for x in v["matchup"].split(" @ ", 1))
+        doc = {"id": gid, "sport": s, "home": home, "away": away, "commence": v["commence"], "rows": [], "offBoard": True,
+               "ha": R.abbr_of(s, home, DATA_DIR), "aa": R.abbr_of(s, away, DATA_DIR)}
+        os.makedirs(os.path.join(DATA_DIR, "track", "open"), exist_ok=True)
+        json.dump(doc, open(os.path.join(DATA_DIR, "track", "open", f"{gid}.json"), "w"), separators=(",", ":"))
+        log(f"finals: off-board game snapshot for {C.label(s)} {away} @ {home}")
+    return out
+
+
+def _refresh_stats():
+    """ESPN / MoneyPuck / nflverse daily stats (no Odds API credits)"""
+    try:
+        import stats
+        for lg in stats.LEAGUES:
+            stats.collect(lg, DATA_DIR)
+            if lg in stats.PLAYER_LEAGUES:
+                stats.injuries(lg, DATA_DIR)
+        stats.mlb(DATA_DIR)
+        stats.moneypuck(DATA_DIR)
+        # nflverse play-by-play: refetch every 6 h by the saved fetch time (file mtimes are reset by every checkout,
+        # so the old mtime check never fired and the data sat at week 7 from Oct 27 to Nov 25)
+        age = stats.nflverse_age_h(DATA_DIR)
+        if age is None or age > 6:
+            log(f"nflverse: {stats.nflverse(DATA_DIR)}")
+    except Exception as e:
+        log(f"stats refresh failed: {type(e).__name__}")
+
+
 def _record_failure(e):
     """write what went wrong to the private data repo (key redacted) so it can be read without the Actions log"""
     key = os.environ.get("ODDS_API_KEY") or "\x00"
@@ -2215,6 +2257,12 @@ def _record_failure(e):
             alerts.key_rejected(DATA_DIR, NOW, e.code, detail, log=log)
         except Exception:
             pass
+        # Dec 4 audit: the key was deactivated Dec 2 ~2 AM PT and every auto run died here, so the daily ESPN stats
+        # (collected only after a successful pull) stopped at Nov 30: player histories, histFair and the models went stale.
+        # The stats need no Odds API credits: keep them current while the key is down.
+        if MODE in ("auto", "refresh"):
+            _refresh_stats()
+            log("odds key refused: daily stats refreshed anyway")
 
 
 if __name__ == "__main__":
