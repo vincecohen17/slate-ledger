@@ -378,9 +378,13 @@ def live(watch=False, full=True, pres=None):
                 data = api.odds(s, C.GAME_MARKETS, None, bookmakers=C.EVENT_BOOKS)
             except Exception as e:
                 log(f"live odds failed for {C.label(s)}: {type(e).__name__}")
-                data = []       # the off-board games below are still followed from ESPN
-            gl = [build.build_game(ev, C.label(s)) for ev in data
-                  if datetime.fromisoformat(ev["commence_time"].replace("Z", "+00:00")) <= NOW and ev.get("bookmakers")]
+                data = None
+            if data is None:    # Dec 3: an expired key failed every full pass, and the Live screen (which asks for full
+                # passes) showed no game at all; fall back to the free pass: open-bet games from the cache, ESPN stats only
+                gl = [dict(x, lines=[]) for x in started if x["sport"] == s and x["id"] in watch_ids]
+            else:
+                gl = [build.build_game(ev, C.label(s)) for ev in data
+                      if datetime.fromisoformat(ev["commence_time"].replace("Z", "+00:00")) <= NOW and ev.get("bookmakers")]
         else:       # free pass: the games with open legs, from the pre-game cache (no prices)
             gl = [dict(x, lines=[]) for x in started if x["sport"] == s and x["id"] in watch_ids]
         gl += [dict(x) for x in off_board if x["sport"] == s and x["id"] not in {y["id"] for y in gl}]
