@@ -251,6 +251,23 @@ def _window(sport, st, end):
     return max(0.0, left), at_break, False
 
 
+_HIST = {}
+
+
+def _hist_mean(data_dir, sport, market, player, pt=None):
+    """a per-game mean from the player's own recent box scores (history.estimate), for legs no prop row prices; the
+    logs are read once a day per sport (the watcher runs every minute)"""
+    try:
+        import history as H
+        day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        if _HIST.get(sport, (None,))[0] != day:
+            _HIST[sport] = (day, H._logs(data_dir, sport, datetime.now(timezone.utc)))
+        e = H.estimate(sport, market, player, pt if pt is not None else 0.5, _HIST[sport][1])
+        return e["mean"] if e else None
+    except Exception:
+        return None
+
+
 def compute(data_dir, sport, gid, st, legs, log=print):
     """legs: {key: leg} for this game -> {key: {cur, proj, p, market, player, point, side}}"""
     if not st or not st.get("espnId"):
@@ -306,6 +323,10 @@ def compute(data_dir, sport, gid, st, legs, log=print):
         if cur is None:
             continue
         mean = idx.get((gid, leg["market"], R.norm(leg["player"])))
+        est = False
+        if mean is None:        # no prop row for this game (off the board, Dec 3): his own recent games, as history.py estimates
+            mean = _hist_mean(data_dir, sport, leg["market"], leg["player"], pt=leg.get("point"))
+            est = mean is not None
         rem = (mean or 0) * left
         pt = leg.get("point")
         po = None
@@ -317,7 +338,7 @@ def compute(data_dir, sport, gid, st, legs, log=print):
         p_side = None if po is None else (po if leg["side"] in ("Over", "Yes") else 1 - po)
         out[key] = {"cur": cur, "proj": round(cur + rem, 1) if mean is not None else None, "p": None if p_side is None else round(p_side, 4),
                     "market": leg["market"], "player": leg["player"], "point": pt, "side": leg["side"], "left": round(left, 3),
-                    "dnp": bool(p and p.get("dnp"))}
+                    "dnp": bool(p and p.get("dnp"))} | ({"est": "his last games"} if est else {})
     if lock_changed:
         os.makedirs(os.path.join(data_dir, "latest"), exist_ok=True)
         json.dump(locks, open(os.path.join(data_dir, "latest", "period_locks.json"), "w"), separators=(",", ":"))

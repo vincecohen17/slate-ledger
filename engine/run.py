@@ -268,7 +268,7 @@ def live(watch=False, full=True, pres=None):
         try:
             _db = firestore_db()
             if _db:
-                found, live_open, open_games, ungraded = {}, [], set(), set()
+                found, live_open, open_games, ungraded, game_info = {}, [], set(), set(), {}
                 for snap in _db.collection("bets").where("status", "==", "pending").stream(timeout=30):
                     b = snap.to_dict() or {}
                     open_games |= {x["gameId"] for x in (b.get("legs") or [b]) if x.get("gameId")}
@@ -283,6 +283,12 @@ def live(watch=False, full=True, pres=None):
                     for i, leg in enumerate(b.get("legs") or [b]):
                         if not leg.get("gameId"):
                             continue
+                        # teams, league and start of every open game: a game that isn't on the board (Dec 3: no odds
+                        # feed for the night's NHL) is still followed from the bet itself
+                        _mu = leg.get("matchup") or (b.get("matchup") if b.get("gameId") == leg["gameId"] else None)
+                        _lg = leg.get("league") or b.get("league") or ((b.get("leagues") or [None])[0] if len(b.get("leagues") or []) == 1 else None)
+                        if _mu and " @ " in _mu and leg.get("commence"):
+                            game_info[leg["gameId"]] = {"matchup": _mu, "league": _lg, "commence": leg["commence"]}
                         r = LB.resolve(leg, DATA_DIR)
                         if r and r.get("player"):
                             found.setdefault(leg["gameId"], {})[f"{snap.id}#{i}"] = {k: r.get(k) for k in ("gameId", "market", "side", "point", "player", "label")} \
@@ -290,6 +296,7 @@ def live(watch=False, full=True, pres=None):
                 ls["betLegs"], ls["betsAt"], ls["liveBets"] = found, iso(NOW), live_open
                 ls["betGames"] = sorted(open_games)      # every game with an open leg, team bets included
                 ls["betGamesOpen"] = sorted(ungraded)
+                ls["betGameInfo"] = game_info
         except Exception as e:
             log(f"open bets read failed: {type(e).__name__}")
     bet_legs = {g: dict(v) for g, v in (ls.get("betLegs") or {}).items()}
@@ -336,17 +343,47 @@ def live(watch=False, full=True, pres=None):
     # and a prompt rebuild when they end (Nov 16: an ATP spread pick in play was invisible to the watcher)
     pick_games |= pick_line_games
     watch_ids = bet_games | set(ls.get("betGames") or []) | pick_line_games
+    # open games that aren't on the board (Dec 3: the odds feed lapsed, so the night's NHL never got a board game): built
+    # from the bet itself (matchup "Away @ Home", league, start), followed on ESPN like any other; no prices or model
+    off_board = []
+    try:
+        have_ids = {g["id"] for g in games}
+        lg2s = {C.label(x): x for x in C.SPORTS}
+        info = dict(ls.get("betGameInfo") or {})
+        for gid, legs_ in bet_legs.items():
+            v = next((x for x in legs_.values() if x.get("matchup") and x.get("commence")), None)
+            if v and gid not in info:
+                info[gid] = {"matchup": v["matchup"], "league": v.get("league"), "commence": v["commence"]}
+        for gid in sorted(watch_ids - have_ids):
+            v = info.get(gid) or {}
+            s = lg2s.get(v.get("league"))
+            if not (s and " @ " in (v.get("matchup") or "") and v.get("commence")):
+                continue
+            t = datetime.fromisoformat(v["commence"].replace("Z", "+00:00"))
+            if not (NOW - timedelta(hours=5) <= t <= NOW):
+                continue
+            away, home = (x.strip() for x in v["matchup"].split(" @ ", 1))
+            off_board.append({"id": gid, "sport": s, "league": v["league"], "home": home, "away": away, "commence": v["commence"], "lines": []})
+        new_sports = sorted({g["sport"] for g in off_board} - set(sports))
+        if new_sports:
+            states.update(LV.scoreboards(new_sports))
+            sports = sorted(set(sports) | set(new_sports))
+        if off_board:
+            log(f"live: {len(off_board)} open games off the board followed from the bets")
+    except Exception as e:
+        log(f"live: off-board games failed ({type(e).__name__}: {str(e)[:80]})")
     for s in sports:
         if full:
             try:
                 data = api.odds(s, C.GAME_MARKETS, None, bookmakers=C.EVENT_BOOKS)
             except Exception as e:
                 log(f"live odds failed for {C.label(s)}: {type(e).__name__}")
-                continue
+                data = []       # the off-board games below are still followed from ESPN
             gl = [build.build_game(ev, C.label(s)) for ev in data
                   if datetime.fromisoformat(ev["commence_time"].replace("Z", "+00:00")) <= NOW and ev.get("bookmakers")]
         else:       # free pass: the games with open legs, from the pre-game cache (no prices)
             gl = [dict(x, lines=[]) for x in started if x["sport"] == s and x["id"] in watch_ids]
+        gl += [dict(x) for x in off_board if x["sport"] == s and x["id"] not in {y["id"] for y in gl}]
         Rf = refs.load(s, DATA_DIR)
         for g in gl:
             refs.decorate_game(g, Rf)
@@ -578,6 +615,8 @@ def live(watch=False, full=True, pres=None):
     starts = {g["id"]: g["commence"] for g in games}
     for gid, legs in bet_legs.items():          # legs carry their game's start when the cache has dropped it
         starts.setdefault(gid, next((v.get("commence") for v in legs.values() if v.get("commence")), None))
+    for gid, v in (ls.get("betGameInfo") or {}).items():      # off-board games (start from the bet)
+        starts.setdefault(gid, v.get("commence"))
     soon = any(iso(NOW - timedelta(minutes=20)) <= (starts.get(gid) or "") <= iso(NOW + timedelta(minutes=15)) for gid in watch_ids)
     # a game with an open leg starts later today: the watcher waits for it instead of ending (nothing else would start it
     # in time: GitHub runs the 5-minute cron only every few hours)
