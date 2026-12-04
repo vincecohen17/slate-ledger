@@ -252,11 +252,43 @@ def _window(sport, st, end):
 
 
 _HIST = {}
+# NFL stats are nflverse weekly rows, not daily box scores: market -> the columns that sum to it
+NFL_COLS = {"player_pass_yds": ["passing_yards"], "player_rush_yds": ["rushing_yards"], "player_reception_yds": ["receiving_yards"],
+            "player_receptions": ["receptions"], "player_pass_tds": ["passing_tds"], "player_sacks": ["def_sacks"],
+            "player_rush_reception_yds": ["rushing_yards", "receiving_yards"], "player_pass_interceptions": ["passing_interceptions"],
+            "player_rush_reception_tds": ["rushing_tds", "receiving_tds"], "player_rush_attempts": ["carries"]}
+
+
+def _nfl_mean(data_dir, market, player, last=8):
+    """per-game mean over the player's last `last` games this season (nflverse player_week), for a leg no prop row prices"""
+    cols = NFL_COLS.get(market)
+    if not cols:
+        return None
+    try:
+        import csv
+        import glob
+        key = ("nfl", datetime.now(timezone.utc).strftime("%Y-%m-%d"))
+        if _HIST.get("nfl", (None,))[0] != key:
+            fns = sorted(glob.glob(os.path.join(data_dir, "stats", "nfl", "nflverse", "player_week_*.csv")))
+            rows = list(csv.DictReader(open(fns[-1]))) if fns else []
+            by = {}
+            for r in rows:
+                if r.get("season_type") == "REG":
+                    by.setdefault(R.norm(r.get("player_display_name") or ""), []).append(r)
+            _HIST["nfl"] = (key, by)
+        games = sorted(_HIST["nfl"][1].get(R.norm(player)) or [], key=lambda r: int(r.get("week") or 0))[-last:]
+        if len(games) < 3:
+            return None
+        return round(sum(sum(float(r.get(c) or 0) for c in cols) for r in games) / len(games), 2)
+    except Exception:
+        return None
 
 
 def _hist_mean(data_dir, sport, market, player, pt=None):
     """a per-game mean from the player's own recent box scores (history.estimate), for legs no prop row prices; the
     logs are read once a day per sport (the watcher runs every minute)"""
+    if sport == "americanfootball_nfl":
+        return _nfl_mean(data_dir, market, player)
     try:
         import history as H
         day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
