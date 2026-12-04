@@ -296,6 +296,10 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   next watcher itself (_dispatch_watch(chain=True)), because GitHub runs the */5 cron only every few hours (Nov 2026: ~6 h).
   Its data snapshot is committed from a checkout up to 50 min old, so a conflicted rebase (alerts_state etc.) is finished by
   engine/snapmerge.py (JSON deep-merged, this run wins clashes; .jsonl lines unioned) instead of dropping the snapshot (Nov 15).
+  Off-board games (Dec 3): an open bet's game that isn't on the board (no odds feed for it) is built from the bet's own
+  matchup "Away @ Home", league and start (ls.betGameInfo, from the open-bets read) and followed on ESPN like any other:
+  score, clock and each leg's stat; a leg with no prop row projects from the player's last games (livebets._hist_mean ->
+  history.estimate, leg est "his last games"). No prices, model or grading finals for such games: they settle by hand.
   Live sports: NBA, WNBA, NCAAB (D-I scoreboard groups=50, halves 2 x 20), NHL, NFL, NCAAF, MLB, soccer, tennis.
   The watcher also stays up while any board game starts within 6 h and: (a) closes: a game starting within CLOSE_ASK_MIN
   (12) minutes whose prices are older than CLOSE_STALE_MIN gets an auto run (_closer), so closes don't depend on the cron;
