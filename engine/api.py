@@ -27,6 +27,7 @@ class OddsAPI:
         self.remaining = None
         self.used_total = None
         self.calls = []
+        self.refused = False        # the key itself was refused (401): the watcher backs off its auto dispatches
 
     def _get(self, path, params=None, est_cost=0):
         if est_cost:
@@ -47,6 +48,7 @@ class OddsAPI:
                         self.remaining = int(float(h["x-requests-remaining"]))
                         self.used_total = int(float(h.get("x-requests-used") or 0))
                     self.used_run += last
+                    self.refused = False
                     self.calls.append({"path": path, "cost": last})
                     return body
             except urllib.error.HTTPError as e:
@@ -59,6 +61,8 @@ class OddsAPI:
                     detail = e.read()[:400].decode("utf-8", "ignore").replace(self.key, "***")
                 except Exception:
                     detail = ""
+                if e.code == 401:
+                    self.refused = True
                 raise APIError(f"Odds API {e.code} on {path}", e.code, detail) from None
             except urllib.error.URLError:
                 if attempt < 2:

@@ -746,7 +746,7 @@ def watch():
         # closing prices: a game starting within CLOSE_ASK_MIN gets an auto run (its close capture pulls anything over
         # CLOSE_STALE_MIN old), whether or not the site is open. CLV and the report cards are only as good as the close.
         try:
-            board_soon = _closer(asked, st0)
+            board_soon = _closer(asked, st0, hold=_key_down() and time.time() - _DISPATCHED.get("auto", 0) < KEY_DOWN_ASK_MIN * 60)
         except Exception as e:
             log(f"watch: close check failed ({type(e).__name__})")
             board_soon = True
@@ -786,11 +786,17 @@ def watch():
         # hot games (picks, open bets, arbs, edges): an auto run every HOT_ASK_MIN refreshes whatever of them is past the
         # hot clock (the run decides; one that finds everything fresh spends nothing). Site open or not.
         hot_soon = _hot_soon()
-        if hot_soon and time.time() - last_hot > C.HOT_ASK_MIN * 60:
+        # Dec 7 audit: with the Odds API key refused (401) every hot refresh / close run failed at its first pull, 86 failed
+        # runs in a day (a dispatch every 6 min). While the watcher's own steam scan sees the key refused, ask at most
+        # every KEY_DOWN_ASK_MIN (one run is enough to notice the key is back; the alert already went out).
+        key_down = _key_down()
+        if key_down:
+            last_hot = max(last_hot, _DISPATCHED.get("auto", 0))     # a close run asked counts too
+        if hot_soon and time.time() - last_hot > (KEY_DOWN_ASK_MIN if key_down else C.HOT_ASK_MIN) * 60:
             if _dispatch("auto", f"hot refresh, {hot_soon} games"):
                 last_hot = time.time()
         # steam: a sharp move with Vince's venues still at the old price, caught within STEAM_EVERY_MIN
-        if time.time() - last_steam >= C.STEAM_EVERY_MIN * 60 - 5:
+        if time.time() - last_steam >= (KEY_DOWN_ASK_MIN if _key_down() else C.STEAM_EVERY_MIN) * 60 - 5:
             last_steam = time.time()
             try:
                 steam_cr += _steam_pass(steam_api or None)
@@ -818,6 +824,14 @@ def watch():
         time.sleep(max(5, 60 - (time.time() - t1)))
     log(f"watch: {passes[True]} full passes, {passes[False]} free passes in {round((time.time() - t0) / 60)} min"
         + (f", steam scans spent {steam_cr} credits" if steam_cr else ""))
+
+
+KEY_DOWN_ASK_MIN = 30      # while the Odds API refuses the key: one auto run (and steam scan) per this many minutes
+
+
+def _key_down():
+    """the watcher's own steam scan last saw the Odds API refuse the key (401)"""
+    return bool(_STEAM_API is not None and getattr(_STEAM_API, "refused", False))
 
 
 def LB_closing():
@@ -917,7 +931,7 @@ def _watch_wanted():
 CLOSE_ASK_MIN = 12          # ask for a close capture this long before a start
 
 
-def _closer(asked, st0):
+def _closer(asked, st0, hold=False):
     """dispatch an auto run when a board game starts within CLOSE_ASK_MIN minutes and its prices are older than the
     close threshold; returns whether any board game starts within WATCH_AHEAD_H hours (the watcher stays up for those)"""
     import glob
@@ -939,7 +953,9 @@ def _closer(asked, st0):
     if due:
         stale = [g for g in due if _age_min((st0.get("lines") or {}).get(g["sport"])) > C.CLOSE_STALE_MIN
                  or _age_min((st0.get("events") or {}).get(g["id"])) > C.CLOSE_STALE_MIN]
-        if stale and _dispatch("auto", f"close for {len(stale)} games"):
+        if stale and hold:
+            pass                # the key is refused and a run was asked within KEY_DOWN_ASK_MIN: asked again next pass
+        elif stale and _dispatch("auto", f"close for {len(stale)} games"):
             asked |= {g["id"] for g in due}
         elif not stale:
             asked |= {g["id"] for g in due}
