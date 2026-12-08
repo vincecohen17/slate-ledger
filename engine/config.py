@@ -205,6 +205,7 @@ MAKER_SCAN_DAY_MAX = 10000
 
 # Monthly pacing on the 5M plan: the billing cycle restarts on this day of the month; part of each cycle is kept for
 # historical-odds backtests; the rest is spread over the days left, weighted toward big slates.
+LIVE_BOARD_CLEAR_MIN = 360  # free watcher passes rewrite a live board older than this (Dec 8: a Dec 4 board stayed up)
 LIVE_DAY_CAP = 30_000     # credits a day for in-play prices (lines for every live game, props for the one being watched)
 LIVE_PROP_EVERY_MIN = 2   # live props for the watched game refresh at most this often
 CYCLE_DAY = 27

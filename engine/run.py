@@ -241,7 +241,7 @@ def live(watch=False, full=True, pres=None):
         ls = {}
     today = (NOW - timedelta(hours=7)).strftime("%Y-%m-%d")
     if ls.get("day") != today:
-        ls = {"day": today, "used": 0, "props": {}, **{k: ls[k] for k in ("betLegs", "betsAt", "liveBets", "rt", "rtBoardAt", "fsLiveCleared", "liveMeta") if k in ls}}
+        ls = {"day": today, "used": 0, "props": {}, **{k: ls[k] for k in ("betLegs", "betsAt", "liveBets", "rt", "rtBoardAt", "rtFullAt", "fsLiveCleared", "liveMeta") if k in ls}}
     room = C.LIVE_DAY_CAP - ls.get("used", 0)
     if full and room <= 0:
         if not watch:
@@ -582,7 +582,16 @@ def live(watch=False, full=True, pres=None):
     if firestore_db() and not full:
         import rt
         try:
-            sent, nw = rt.publish(docs, None, ls, DATA_DIR, partial=True)
+            if "board" in (ls.get("rt") or {}) and rt._stale(ls.get("rtBoardAt"), C.LIVE_BOARD_CLEAR_MIN):
+                # Dec 8 audit: free passes never touch the live board, so the last full pass's board (Dec 4 05:22 UTC,
+                # Wild @ Kings in the 3rd period) stayed up for 4 days: "Live 1" in the nav, a game long over shown in
+                # play. Once the board is that old, rewrite it from this pass (the watched games still in play, no
+                # prices) and drop the pieces of games that left; "updated" keeps the last full pull's time.
+                sent, nw = rt.publish(docs, {"games": summary, "edges": [], "opps": [], "updated": ls.get("rtFullAt") or ls.get("rtBoardAt"),
+                                             "creditsToday": ls.get("used", 0)}, ls, DATA_DIR)
+                log(f"watch: live board {C.LIVE_BOARD_CLEAR_MIN // 60}+ h old, rewritten from the free pass ({len(summary)} games in play, {nw} pieces)")
+            else:
+                sent, nw = rt.publish(docs, None, ls, DATA_DIR, partial=True)
             if nw:
                 log(f"watch: {nw} games' bet stats updated ({sent // 1024} KB)")
         except Exception as e:
@@ -600,6 +609,7 @@ def live(watch=False, full=True, pres=None):
             ls["rtOk"] = False
         else:
             ls["rtOk"] = True
+            ls["rtFullAt"] = iso(NOW)
             if True:              # cheap: only sends when the rules file changed (latest/rt_rules.json)
                 try:
                     code = rt.ensure_rules(DATA_DIR, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
