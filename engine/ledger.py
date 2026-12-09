@@ -40,6 +40,36 @@ def _snap(data_dir, gid):
     return None
 
 
+def _with_saved_finals(data_dir, fin_by_gid, gids):
+    """fin_by_gid plus any of these games' finals saved in finals/<PT day>.json past the 3 days finals.collect returns:
+    a pick or bet on an older game never saw its final, so the football zero rule (a player in the box with no row in
+    the stat's category had none) never applied and it stayed open (Bryce Young rush yards, Oct 29, open 6 weeks)"""
+    miss = [g for g in gids if g and g not in fin_by_gid]
+    if not miss:
+        return fin_by_gid
+    out = dict(fin_by_gid)
+    for gid in miss:
+        snap = _snap(data_dir, gid)
+        try:
+            start = datetime.fromisoformat(str((snap or {}).get("commence")).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        pt = start - timedelta(hours=8)
+        for day in {(pt + timedelta(days=k)).strftime("%Y-%m-%d") for k in (-1, 0, 1)}:
+            fn = os.path.join(data_dir, "finals", f"{day}.json")
+            if not os.path.exists(fn):
+                continue
+            try:
+                docs = json.load(open(fn))
+            except Exception:
+                continue
+            hit = next((d for d in docs.values() if isinstance(d, dict) and d.get("gameId") == gid), None)
+            if hit:
+                out[gid] = hit
+                break
+    return out
+
+
 _res_cache = {}
 
 
@@ -533,7 +563,7 @@ def grade_picks(data_dir, fin_by_gid, days=60, log=print):
             else:
                 am, dec = _pick_dec(p)
                 src = "goodAt"
-            g = grade_bet(data_dir, [leg], dec, fin_by_gid)
+            g = grade_bet(data_dir, [leg], dec, _with_saved_finals(data_dir, fin_by_gid, [leg.get("gameId")]))
             if not g:
                 continue
             if refill:          # keep the posted grade; re-measure CLV against the closing market consensus
@@ -674,7 +704,7 @@ def grade_bets(db, data_dir, fin_by_gid, log=print):
         if not legs:
             continue
         try:
-            g = grade_bet(data_dir, legs, b.get("dec"), fin_by_gid)
+            g = grade_bet(data_dir, legs, b.get("dec"), _with_saved_finals(data_dir, fin_by_gid, [x.get("gameId") for x in legs]))
         except Exception as e:
             log(f"ledger: bet skipped ({type(e).__name__})")
             continue
