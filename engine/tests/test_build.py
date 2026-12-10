@@ -516,6 +516,22 @@ def test_nfl_qb_carries_from_own_starts():
     assert m._qb_rates([{"attempts": "5", "carries": "9"}]) == {}          # no 15+ attempt start: team share path
 
 
+def test_nhl_goals_from_shrunk_shooting_pct():
+    import model_nhl
+    def game(pid, pos, toi, sog, g):
+        return {"date": "2026-11-01T00:00Z", "players": [{"id": pid, "name": pid, "team": "LA", "pos": pos, "timeOnIce": toi,
+                                                          "shotsTotal": sog, "goals": g, "assists": 0}]}
+    prior = [game("hot", "C", 20, 3, 1) for _ in range(60)] + [game("d1", "D", 20, 2, 0.1) for _ in range(60)]
+    cur = [game("hot", "C", 20, 3, 1) for _ in range(10)]
+    m = object.__new__(model_nhl.NHL)
+    m.cur, m.prior = cur, prior
+    m._players()
+    assert abs(m.lg_sh["F"] - 1 / 3) < 1e-9 and abs(m.lg_sh["D"] - 0.05) < 1e-9
+    r = m.rates("hot")
+    sh = (70 + model_nhl.K_SH * m.lg_sh["F"]) / (210 + model_nhl.K_SH)
+    assert abs(r["g"] - r["sog"] * sh) < 1e-12 and abs(r["pts"] - r["g"]) < 1e-12     # no assists: points = goals
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):
