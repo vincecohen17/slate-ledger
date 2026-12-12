@@ -283,6 +283,11 @@ def stat(sport, market, p):
                 "player_shots_on_goal": lambda: _v(p, "shotsTotal"), "player_blocked_shots": lambda: _v(p, "blockedShots"),
                 "player_total_saves": lambda: _v(p, "saves"), "player_goal_scorer_anytime": lambda: _v(p, "goals"),
                 "player_faceoffs_won": lambda: _v(p, "faceoffsWon"), "player_time_on_ice": lambda: _v(p, "timeOnIce"),
+                # pick'em-only markets (Chalkboard / PrizePicks / Underdog): hits, goalie goals against / shots against,
+                # takeaways, giveaways, penalty minutes (Dec 12 audit: hits and goals-against legs never graded)
+                "player_hits": lambda: _v(p, "hits"), "player_goals_against": lambda: _v(p, "goalsAgainst"),
+                "player_shots_against": lambda: _v(p, "shotsAgainst"), "player_takeaways": lambda: _v(p, "takeaways"),
+                "player_giveaways": lambda: _v(p, "giveaways"), "player_penalty_minutes": lambda: _v(p, "penaltyMinutes"),
                 # not in ESPN's box score: counted from the game's power-play scoring plays (stats.add_pp_points)
                 "player_power_play_points": lambda: _v(p, "powerPlayPoints")}.get(m, lambda: None)()
     if sport in ("americanfootball_nfl", "americanfootball_ncaaf"):
