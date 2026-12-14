@@ -2296,6 +2296,40 @@ def _record_failure(e):
         if MODE in ("auto", "refresh"):
             _refresh_stats()
             log("odds key refused: daily stats refreshed anyway")
+            _settle_only()
+
+
+def _settle_only():
+    """finals and grading with no Odds API call. Dec 14 audit: the key was deactivated ~3 AM PT Dec 12 and every auto /
+    refresh run died before publish(), and with no auto run no watcher or rebuild was ever dispatched: finals stopped at
+    Dec 11 and nothing could grade. The pre-game snapshots in track/open name the games still waiting, so ESPN finals
+    are collected for their sports and pending picks and bets graded as usual."""
+    try:
+        import glob
+        import finals
+        import tracker
+        import ledger
+        sports = set(_off_board_snaps())
+        for fn in glob.glob(os.path.join(DATA_DIR, "track", "open", "*.json")):
+            try:
+                s = json.load(open(fn)).get("sport")
+            except Exception:
+                continue
+            if s:
+                sports.add(s)
+        if not sports:
+            log("settle-only: no games waiting")
+            return
+        fin = finals.collect(DATA_DIR, sorted(sports), [], NOW, every_min=2, log=log)
+        tracker.grade(DATA_DIR, NOW)
+        fin_by = {d["gameId"]: d for d in fin.values() if d.get("gameId")}
+        n_p = ledger.grade_picks(DATA_DIR, fin_by, log=log)
+        n_b = 0
+        if os.environ.get("FIREBASE_SERVICE_ACCOUNT") and firestore_db():
+            n_b = ledger.grade_bets(firestore_db(), DATA_DIR, fin_by, log=log)
+        log(f"settle-only (odds key refused): {len(sports)} sports scanned, {n_p} picks / {n_b} bets graded")
+    except Exception as e:
+        log(f"settle-only failed: {type(e).__name__}")
 
 
 if __name__ == "__main__":
