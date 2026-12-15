@@ -1540,6 +1540,9 @@ def main():
     if MODE == "depthprobe":
         import depthprobe  # noqa: F401  (runs on import: where order-book depth can come from)
         return
+    if MODE == "polyprobe":
+        import polyprobe  # noqa: F401  (runs on import: how a Polymarket US quote maps to its gateway order book)
+        return
     if MODE == "stats":
         return run_stats(backfill="backfill" in open(os.path.join(os.path.dirname(__file__), "run-request")).read())
     if MODE == "rebuild":
