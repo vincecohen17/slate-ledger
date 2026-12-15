@@ -358,7 +358,7 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   polydepth.find maps a leg (h2h / spreads / totals / team_totals with _h1.._q4 periods, player props: Over x.5 = the 'x+0.5+'
   market's Yes, Under = No) and /v1/markets/<slug>/book gives the depth (long side at the offers, the other at 1 - bid; qty is
   shares). oppverify reads each Polymarket leg's book (best price and $ at it replace the feed's; unreadable = sizeUnknown) and
-  fails a pair that can't take $50 in all; annotate_edges sizes the top 10 Polymarket edges each run (availSrc book). Alerts skip
+  fails a pair that can't take $50 in all; annotate_edges sizes the 12 biggest sharp-priced Polymarket edges each run (unmuted first) (availSrc book). Alerts skip
   any Polymarket price with no size. Gateway: Cloudflare, one call per 2 s, 429s waited out. Mode polyprobe re-runs the mapping probe.
   Alerts need verified.ok (the alert says when); the Arbs tab shows the re-check line. GitHub Actions, no logins; the Arbs tab shows the rest under "Unverified" with check-in buttons. `site/js/arbs.js`: "Log both legs" (or Ledger >
   Log arb / middle, or pairing two bets in a bet's Edit sheet) saves both legs as normal bets sharing `group` {id, kind, i,

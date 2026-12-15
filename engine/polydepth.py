@@ -207,23 +207,24 @@ def leg_depth(gw, slug, leg, player=None):
     return d
 
 
-def annotate_edges(edges, data_dir, now, gw=None, top=10, log=print):
-    """the best Polymarket edges get their real size from the book (e['avail'], availSrc 'book'); edges whose book can't
-    be read are marked sizeUnknown. Only the top unmuted pre-game ones starting within 12 h, to stay inside the gateway's
-    rate limit."""
+def annotate_edges(edges, data_dir, now, gw=None, top=12, log=print):
+    """the biggest sharp-priced Polymarket edges (unmuted first) get their real size from the book (e['avail'], availSrc
+    'book'); edges whose book can't be read are marked sizeUnknown. Only pre-game ones starting within 12 h, top 12 a
+    run, to stay inside the gateway's rate limit."""
     from datetime import datetime
     gw = gw or Gateway(max_calls=top * 2 + 6, log=log)
     pm = []
     for e in edges:
-        if e.get("book") != "polymarket_us" or e.get("muted") or e.get("live") or e.get("avail") is not None:
-            continue
+        if e.get("book") != "polymarket_us" or e.get("live") or e.get("avail") is not None or e.get("pickem") or e.get("model") \
+                or e.get("est") or (e.get("fairWeight") or 0) < 2 or not (0.02 <= (e.get("edge") or 0) < 0.25):
+            continue        # the ones the Take orders tab and alerts can show: sharp-priced, 2%+ (muted kinds included)
         try:
             hrs = (datetime.fromisoformat(e["commence"].replace("Z", "+00:00")) - now).total_seconds() / 3600
         except Exception:
             continue
         if 0 < hrs < 12:
             pm.append(e)
-    pm.sort(key=lambda e: -(e.get("score") or 0))
+    pm.sort(key=lambda e: (bool(e.get("muted")), -(e.get("edge") or 0)))
     n = 0
     for e in pm[:top]:
         d = leg_depth(gw, slug_for_game(data_dir, e.get("gameId")), e, e.get("player"))
