@@ -39,6 +39,14 @@ def _sup(lo, hi):
     return lambda r: r.get("sup") is not None and lo <= r["sup"] < hi
 
 
+TAKE_VENUES = ("novig", "prophetx", "kalshi", "polymarket_us")
+
+
+def _take(r):
+    return (r.get("venue") in TAKE_VENUES and _mkt_edge(r) and r.get("kind") in ("line", "prop") and r["edge"] < 0.25
+            and (r.get("fw") is None or r["fw"] >= 2))
+
+
 def _mkt_edge(r):
     """an edge priced off the market itself (not a model-shaped alt fair, not a one-sided estimate)"""
     return not r.get("est") and not r.get("model")
@@ -62,6 +70,13 @@ METHODS = [
      lambda r: r.get("wk") == "lag"),
     ("moved_toward", "Line moved toward the edge", "A 1.5%+ edge on a side the market has been moving toward.", "edges",
      lambda r: r.get("wk") == "move" and r["edge"] >= 0.015),
+    # Take orders (Dec 15, Vince: "tracking on how the take screen does"): the Edges > Take orders tab's own rule, one side per
+    # bet at its best exchange price. fw / mu are on edge-card rows from Dec 15; older rows pass the fair-weight test unread.
+    ("take", "Take orders (exchanges)", "Taking a resting order on Novig, ProphetX, Kalshi or Polymarket US that sits 2%+ past the "
+     "sharp no-vig fair (market-priced, fair weight 2+, under 25 pts): the Take orders tab.", "edges",
+     lambda r: _take(r) and r["edge"] >= 0.02),
+    ("take_kept", "Take orders our rules keep", "The same, only the ones not muted by the edge policy or the record (rows from Dec 15 on).", "edges",
+     lambda r: _take(r) and r["edge"] >= 0.02 and "mu" in r and not r["mu"]),
     ("pickem_stale", "Stale pick'em line", "A pick'em app's line 3%+ off the market (Dabble, PrizePicks, Underdog...), at its per-pick payout.", "edges",
      lambda r: r.get("kind") == "pick'em" and r["edge"] >= 0.03),
     ("fade_public", "Fade the public", "The side with 30% or less of the bets at DraftKings.", "market",
@@ -345,6 +360,11 @@ def summarize(data_dir, now, log=print):
             # what these edges return: judged on results only
             m["live"] = _stats([{**r, "clv": None} for r in rows], now)
             m["status"] = _status(m["live"], use_clv=False)
+            if key.startswith("take"):      # the Take orders tab shows its record by venue and by edge size
+                m["byVenue"] = {v: _brief(_stats([{**r, "clv": None} for r in rows if r.get("venue") == v], now)) for v in TAKE_VENUES}
+                m["bySize"] = {k: _brief(_stats([{**r, "clv": None} for r in rows if lo <= r["edge"] < hi], now))
+                               for k, lo, hi in (("2-3%", .02, .03), ("3-5%", .03, .05), ("5-10%", .05, .10), ("10%+", .10, 1))}
+                m["byKind"] = {k: _brief(_stats([{**r, "clv": None} for r in rows if r.get("kind") == k], now)) for k in ("line", "prop")}
         else:
             m["live"] = _stats([r for r in paper if r.get("m") == key], now)
             # earlier record: every main-market side with this signal, at its closing no-vig price (no vig to beat)
@@ -364,6 +384,10 @@ def summarize(data_dir, now, log=print):
     ad = [m["name"] for m in out["methods"] if m["status"] == "adopted"]
     log(f"methods: {len(out['methods'])} on the board; adopted: {len(ad)}")
     return out
+
+
+def _brief(s):
+    return {k: s.get(k) for k in ("n", "games", "roi", "roiSE", "roiT", "win") if s.get(k) is not None}
 
 
 def _ok_edge(r):

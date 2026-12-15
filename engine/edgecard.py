@@ -111,6 +111,7 @@ def observe(data_dir, game_docs, prop_docs, edges, now, log=print):
         if v is None:
             ent["obs"][e["book"]] = {"dec": round(dec, 4), "fair": e["fair"], "edge": e["edge"], "t": t, "logic": e.get("logic"), "mp": e.get("modelP"), "steam": e.get("fairMove"), "fs": e.get("fairShift"), "mkt": e.get("mkt"), "wk": (e.get("why") or {}).get("k"),
                                      "model": e.get("model"), "est": e.get("est"), "pickem": bool(e.get("pickem")),
+                                     "fw": e.get("fairWeight"), "av": e.get("avail"), "mu": e.get("muted") or None,     # Take orders record (Dec 15)
                                      "best": round(dec, 4), "bestT": t, "last": round(dec, 4), "lastT": t}
             new += 1
         else:
@@ -190,7 +191,7 @@ def grade(data_dir, fin_by_gid, now, log=print):
             row = {"d": ent["commence"][:10], "sport": ent.get("sport"), "league": ent.get("league"), "venue": venue,
                    "mk": ent["market"], "kind": kind, "main": ent.get("main", False), "est": bool(v.get("est")), "model": bool(v.get("model")),
                    "logic": v.get("logic"), "mp": v.get("mp"), "steam": v.get("steam"), "mkt": v.get("mkt"), "wk": v.get("wk"), "edge": v["edge"],
-                   "gid": ent["gid"], "side": ent["side"], "pt": ent.get("point"), "player": ent.get("player"), "fs": v.get("fs"), "hrs": round(hrs, 2), "dec": v["dec"], "fair": v["fair"], "close": close,
+                   "gid": ent["gid"], "side": ent["side"], "pt": ent.get("point"), "player": ent.get("player"), "fs": v.get("fs"), "fw": v.get("fw"), "av": v.get("av"), "mu": v.get("mu"), "hrs": round(hrs, 2), "dec": v["dec"], "fair": v["fair"], "close": close,
                    "clv": round(close * v["dec"] - 1, 4), "clvLast": round(close * v["last"] - 1, 4), "clvBest": round(close * v["best"] - 1, 4),
                    "y": y, "pnl": None if y is None else round(y * (v["dec"] - 1) - (1 - y), 4), "ca": g.get("age")}
             if v.get("mp") is not None and v["fair"] - 1 / v["dec"] >= 0.005:     # support ratio at the flag (see build.edges)

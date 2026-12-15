@@ -752,3 +752,6 @@ table.st th[data-dir="a"]::after { content: " ▲"; font-size: 9px; } table.st t
 .tk-tbl tr.tk-me td { background: color-mix(in srgb, var(--accent, #4a7) 12%, transparent); }
 .tk-tbl tr.tk-out td { opacity: .6; }
 .tk-steps { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: 3px; }
+.tk-rec { margin-bottom: 10px; display: flex; flex-direction: column; gap: 6px; }
+.tk-rec table { min-width: 340px; }
+.tk-rec tr.tk-grp td { font-weight: 600; padding-top: 10px; color: var(--muted); }
