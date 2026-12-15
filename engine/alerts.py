@@ -44,7 +44,8 @@ def _post(cfg, title, body, tags="", priority=3, click=None):
 
 
 def _quiet(cfg, now):
-    h = (now - timedelta(hours=7)).hour       # Pacific (PDT); an hour off in winter is fine for quiet hours
+    from zoneinfo import ZoneInfo
+    h = now.astimezone(ZoneInfo("America/Los_Angeles")).hour       # Pacific, standard and daylight time
     a, b = cfg.get("quietStart", 23), cfg.get("quietEnd", 7)
     return (h >= a or h < b) if a > b else (a <= h < b)
 
@@ -69,6 +70,8 @@ def send(data_dir, now, edges=(), opps=(), graded=(), log=print):
                 continue           # thin: the exchanges only fill a few dollars; unconfirmed: one pull, a proxy venue or an old price
             if not (o.get("verified") or {}).get("ok"):
                 continue           # Nov 29: only opps re-pulled live from both venues this run (oppverify.py) go out
+            if any(l.get("book") == "polymarket_us" and l.get("avail") is None for l in o.get("legs") or []):
+                continue           # Dec 14: a Polymarket price with no size read from its book can hold only cents
             k = "o|" + o["kind"] + "|" + "|".join(l["book"] + l["label"] for l in o["legs"])
             if k in st["sent"]:
                 continue
@@ -109,7 +112,8 @@ def send(data_dir, now, edges=(), opps=(), graded=(), log=print):
                 strong = policy.core(e) and (e.get("pickem") or (e.get("edge") or 0) >= policy.CORE or policy.backed(e)) \
                     and (not e.get("player") or e.get("logic") == "agrees")       # game lines: no model vote (policy.py)
                 if e.get("live") or e.get("est") or not strong or e.get("supBand") in ("below", "beyond") or e.get("avoid") or (e.get("score") or 0) < cfg.get("minScore", 0.04) \
-                        or (e.get("avail") is not None and e["avail"] < THIN):   # an exchange price with only a few dollars behind it
+                        or (e.get("avail") is not None and e["avail"] < THIN) \
+                        or (e.get("book") == "polymarket_us" and e.get("avail") is None):   # a few dollars behind it, or size unknown
                     continue
                 tr = e.get("track") or {}
                 if (tr.get("gap") if tr.get("gap") is not None else tr.get("clv", 0)) < 0:     # that kind of edge loses more than its fair says
@@ -133,7 +137,7 @@ def send(data_dir, now, edges=(), opps=(), graded=(), log=print):
             for e in edges:
                 w = e.get("why") or {}
                 if w.get("k") != "lag" or e.get("live") or e.get("muted") or e.get("avoid") or e.get("est") or (e.get("edge") or 0) < cfg.get("lagMinEdge", 0.02) \
-                        or (e.get("avail") is not None and e["avail"] < THIN):
+                        or (e.get("avail") is not None and e["avail"] < THIN) or (e.get("book") == "polymarket_us" and e.get("avail") is None):
                     continue
                 k = f"lag|{e['gameId']}|{e['label']}|{e['book']}"
                 if k not in st["sent"]:

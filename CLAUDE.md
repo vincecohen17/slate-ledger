@@ -349,6 +349,14 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   legs' venues (1-2 credits; VERIFY_MAX 8 a run, VERIFY_DAY_MAX 3k credits, RECHECK_MIN 8, latest/oppverify_state.json),
   legs re-priced all-in -> o.verified {at, ok, profit|ev, why, legs [{book, am, cost, avail, bookAge}]}; ok clears the
   freshness reasons and moves legs / stakes to the re-pulled prices, a miss adds "re-checked live: ..." to o.why.
+  Polymarket size (`engine/polydepth.py`, Dec 14): the Odds API sends Polymarket US bet limits only on main lines, so alt and prop
+  prices could hold cents. Event calls ask includeLinks (free); the Polymarket bookmaker link gives the gateway event slug
+  (gateway.polymarket.us/v1/events/slug/<slug>: every market with sportsMarketType, line, question, marketSides long/team),
+  polydepth.find maps a leg (h2h / spreads / totals / team_totals with _h1.._q4 periods, player props: Over x.5 = the 'x+0.5+'
+  market's Yes, Under = No) and /v1/markets/<slug>/book gives the depth (long side at the offers, the other at 1 - bid; qty is
+  shares). oppverify reads each Polymarket leg's book (best price and $ at it replace the feed's; unreadable = sizeUnknown) and
+  fails a pair that can't take $50 in all; annotate_edges sizes the top 10 Polymarket edges each run (availSrc book). Alerts skip
+  any Polymarket price with no size. Gateway: Cloudflare, one call per 2 s, 429s waited out. Mode polyprobe re-runs the mapping probe.
   Alerts need verified.ok (the alert says when); the Arbs tab shows the re-check line. GitHub Actions, no logins; the Arbs tab shows the rest under "Unverified" with check-in buttons. `site/js/arbs.js`: "Log both legs" (or Ledger >
   Log arb / middle, or pairing two bets in a bet's Edit sheet) saves both legs as normal bets sharing `group` {id, kind, i,
   window?, pMiddle?}; `unify()` folds each pair into one row (net profit, total stake, expected profit from the legs' fairs)

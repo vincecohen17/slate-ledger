@@ -11,7 +11,7 @@ const F = { league: "All", type: "All", min: 0.015, venue: "All", logic: "All", 
 // arbs and middles across your venues (all-in prices), with the stake split for a chosen total
 let oppTotal = 100;
 let OPPS = [];
-const availPill = (l, stake) => l.avail == null ? (l.exch ? ` <span class="pill" title="an exchange: the price shown is the best one on offer, often only for a small amount. A bigger stake can fill at worse prices; check the price for your size before placing">price moves with size</span>` : "")
+const availPill = (l, stake) => l.avail == null ? (l.book === "polymarket_us" ? ` <span class="pill warn" title="Polymarket didn't say how much is on offer and its book wasn't read: it can hold only cents. Check the app">size unknown</span>` : l.exch ? ` <span class="pill" title="an exchange: the price shown is the best one on offer, often only for a small amount. A bigger stake can fill at worse prices; check the price for your size before placing">price moves with size</span>` : "")
   : ` <span style="text-transform:none" class="pill ${stake != null && stake > l.avail ? "neg" : l.avail < 25 ? "warn" : ""}" title="what the exchange has on offer at this exact price right now; past it you fill at worse prices">${kUsd(l.avail)} at this price</span>`;
 // a leg's age now: its age at publish (l.age) plus the time since the board was published (o.at)
 const legAge = (o, l) => (l.age || 0) + (o.at ? Math.max(0, (Date.now() - Date.parse(o.at)) / 60000) : 0);

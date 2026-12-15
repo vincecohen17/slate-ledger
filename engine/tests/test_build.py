@@ -532,6 +532,40 @@ def test_nhl_goals_from_shrunk_shooting_pct():
     assert abs(r["g"] - r["sog"] * sh) < 1e-12 and abs(r["pts"] - r["g"]) < 1e-12     # no assists: points = goals
 
 
+def test_polymarket_depth_from_book():
+    import polydepth as P
+    import oppverify as V
+    side = lambda d, long, team: {"description": d, "long": long, "team": {"name": team} if team else None}
+    mk = [{"slug": "aec-g", "sportsMarketType": "football_team_full_game_winner", "sportsMarketTypeV2": "SPORTS_MARKET_TYPE_MONEYLINE",
+           "line": None, "marketSides": [side("Steelers", True, "Pittsburgh Steelers"), side("Jaguars", False, "Jacksonville Jaguars")]},
+          {"slug": "asc-g-pos-5pt5", "sportsMarketType": "football_team_full_game_spread", "sportsMarketTypeV2": "SPORTS_MARKET_TYPE_SPREAD",
+           "line": 5.5, "marketSides": [side("+5.50", True, "Pittsburgh Steelers"), side("-5.50", False, "Jacksonville Jaguars")]},
+          {"slug": "asc-g-1h-pos-5pt5", "sportsMarketType": "football_team_first_half_spread", "sportsMarketTypeV2": "SPORTS_MARKET_TYPE_SPREAD",
+           "line": 5.5, "marketSides": [side("+5.50", True, "Pittsburgh Steelers"), side("-5.50", False, "Jacksonville Jaguars")]},
+          {"slug": "astatc-g-recyd-trahun-gte30", "sportsMarketType": "football_player_receiving_yards", "sportsMarketTypeV2": "SPORTS_MARKET_TYPE_PROP",
+           "line": 30, "question": "Will Travis Hunter record 30+ receiving yards?", "marketSides": [side("Yes", True, None), side("No", False, None)]}]
+    m, long = P.find(mk, {"market": "spreads", "side": "Jacksonville Jaguars", "point": -5.5})
+    assert m["slug"] == "asc-g-pos-5pt5" and long is False
+    m, long = P.find(mk, {"market": "spreads_h1", "side": "Pittsburgh Steelers", "point": 5.5})
+    assert m["slug"] == "asc-g-1h-pos-5pt5" and long is True
+    m, long = P.find(mk, {"market": "player_reception_yds_alternate", "side": "Under", "point": 29.5}, "Travis Hunter")
+    assert m["slug"].endswith("gte30") and long is False
+    assert P.find(mk, {"market": "h2h", "side": "Pittsburgh Steelers"})[1] is True
+    book = {"bids": [{"px": {"value": "0.86"}, "qty": "0.10"}, {"px": {"value": "0.80"}, "qty": "500"}],
+            "offers": [{"px": {"value": "0.14"}, "qty": "300"}, {"px": {"value": "0.15"}, "qty": "1000"}]}
+    d = P.depth(book, True)
+    assert d["px"] == 0.14 and d["avail"] == 42 and d["avail1c"] == 192, d
+    d = P.depth(book, False)       # the short side is bought at 1 - bid: 14c, but only 0.10 shares there
+    assert d["px"] == 0.14 and d["avail"] == 0, d
+    # a Polymarket leg holding cents fails the live re-check on size, a leg with no readable book can't pass either
+    o = {"legs": [{"book": "polymarket_us", "name": "Polymarket US"}, {"book": "novig", "name": "Novig"}]}
+    ok, why = V._size_ok(o, [{"cost": 0.14, "avail": 0}, {"cost": 0.86, "avail": 300}])
+    assert not ok and "only has $0" in why, why
+    ok, why = V._size_ok(o, [{"cost": 0.14, "avail": None, "sizeUnknown": True}, {"cost": 0.86, "avail": 300}])
+    assert not ok and "couldn't read" in why
+    assert V._size_ok(o, [{"cost": 0.14, "avail": 200}, {"cost": 0.86, "avail": 300}])[0]
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):

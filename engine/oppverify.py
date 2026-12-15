@@ -117,6 +117,39 @@ def match_leg(payload, leg, player=None, now=None):
     return None
 
 
+def _poly_books(payload, o, quotes, gw, log=print):
+    """Polymarket legs: the Odds API rarely says how much is on offer, so read the leg's own order book on the gateway
+    (polydepth.py). The book's best price and the dollars at it replace the feed's quote; a book that can't be read
+    marks the leg sizeUnknown (it can't alert)."""
+    import polydepth
+    slug = None
+    for l, q in zip(o["legs"], quotes):
+        if l.get("book") != "polymarket_us" or q is None:
+            continue
+        slug = slug or polydepth.slug_from_payload(payload)
+        d = polydepth.leg_depth(gw, slug, l, o.get("player")) if slug else None
+        if d:
+            q.update(cost=d["cost"], am=d["am"], avail=d["avail"], avail1c=d["avail1c"], availSrc="book")
+        elif q.get("avail") is None:
+            q["sizeUnknown"] = True
+
+
+def _size_ok(o, quotes):
+    """(ok, why) on size: every exchange leg must say how much it fills, and the pair must take $50+ in all"""
+    from opps import THIN
+    names = [l.get("name") or l["book"] for l in o["legs"]]
+    unk = [n for n, q in zip(names, quotes) if q and q.get("sizeUnknown")]
+    if unk:
+        return False, f"{', '.join(unk)}: couldn't read how much is on offer"
+    caps = [(q["avail"] / q["cost"], n, q["avail"]) for n, q in zip(names, quotes) if q and q.get("avail") is not None and q["cost"]]
+    if caps:
+        mp, n, av = min(caps)
+        S = sum(q["cost"] for q in quotes)
+        if mp * S < 2 * THIN:
+            return False, f"{n} only has ${av:,.0f} at this price"
+    return True, ""
+
+
 def judge(o, quotes):
     """(ok, numbers, reason) for the opp at the re-pulled leg prices"""
     names = [l.get("name") or l["book"] for l in o["legs"]]
@@ -152,6 +185,8 @@ def run(opps, sport_of, data_dir, now, key=None, log=print, api=None):
         from api import OddsAPI
         api = OddsAPI(key, max_credits=max(0, VERIFY_DAY_MAX - st["credits"]))
     n = 0
+    import polydepth
+    gw = polydepth.Gateway(max_calls=VERIFY_MAX * 3 + 4, log=log)
     for o in candidates(opps):
         k = o.get("key") or ""
         prev = seen.get(k)
@@ -178,7 +213,10 @@ def run(opps, sport_of, data_dir, now, key=None, log=print, api=None):
         st["credits"] += api.used_run - before
         n += 1
         quotes = [match_leg(payload, l, o.get("player"), now) for l in o["legs"]]
+        _poly_books(payload, o, quotes, gw, log)
         ok, nums, why = judge(o, quotes)
+        if ok:
+            ok, why = _size_ok(o, quotes)
         ver = dict(nums, at=now.isoformat(), ok=ok, why=why, legs=quotes)
         seen[k] = ver
         _apply(o, ver)
@@ -201,12 +239,21 @@ def _apply(o, ver):
         for l, q in zip(o["legs"], ver.get("legs") or []):
             if q:
                 l.update(am=q["am"], dec=round(1 / q["cost"], 4), avail=q.get("avail"), bookAge=q.get("bookAge"), age=0)
+                if q.get("availSrc"):
+                    l["availSrc"] = q["availSrc"]
         S = sum(1 / l["dec"] for l in o["legs"])
         o["stakes"] = [round((1 / l["dec"]) / S, 4) for l in o["legs"]]
         if o["kind"] == "arb":
             o["profit"] = ver.get("profit", o.get("profit"))
         else:
             o["ev"], o["worst"] = ver.get("ev", o.get("ev")), ver.get("worst", o.get("worst"))
+        caps = [l["avail"] * l["dec"] for l in o["legs"] if l.get("avail") is not None]
+        if caps:            # size from the prices just read (Polymarket from its own book)
+            from opps import THIN
+            mp = min(caps)
+            o["maxPay"], o["maxStake"] = round(mp, 2), round(mp * S, 2)
+            o["maxProfit"] = round(mp * (1 - S), 2) if o["kind"] == "arb" else round(mp * (o.get("ev") or 0), 2)
+            o["thin"] = mp * S < 2 * THIN
     else:
         why.append("re-checked live: " + (ver.get("why") or "gone"))
     o["why"] = why

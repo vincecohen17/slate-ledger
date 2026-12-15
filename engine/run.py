@@ -1931,6 +1931,11 @@ def publish(game_docs, prop_docs, status, stamp):
         except Exception as e:
             log(f"opp verify failed: {type(e).__name__}: {str(e)[:80]}")
         status["opps"] = len(opp_list)
+        try:        # the best Polymarket edges get their real size from the order book (polydepth.py, Dec 14)
+            import polydepth
+            polydepth.annotate_edges(edge_list, DATA_DIR, NOW, log=log)
+        except Exception as e:
+            log(f"polymarket depth failed: {type(e).__name__}: {str(e)[:80]}")
         n_al = alerts.send(DATA_DIR, NOW, edges=edge_list[:60], opps=opp_list, log=log)
         try:
             if firestore_db() and alerts.share_topic(firestore_db(), DATA_DIR):
