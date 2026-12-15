@@ -89,6 +89,9 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   with under 30 paper games is dropped / promising on its close record (100+ games, |t| >= 2). Runbook 3a: bet and floor
   picks need an adopted method (evidence.methods); dropped methods are never a reason. Recomputed when anything grades or
   hourly.
+- Take orders (Edges > "Take orders" tab, `site/js/views/takes.js`, Dec 14): resting orders on the person-to-person exchanges
+  (Novig, ProphetX, Kalshi, Polymarket US) that beat the sharp no-vig fair now, from S.edges (no model / estimated fairs, fairWeight 2+,
+  edge under 25 pts), ranked by expected $ at the size on offer (capped $1k) or EV %; muted kinds stay listed with the record's reason.
 - Maker orders (`engine/makers.py`, Nov 17 -> rep.makers, Edges > "Make orders" tab `views/makers.js`, Methods board key
   "maker" src "paper"): limit orders on Kalshi / Polymarket US / Novig / ProphetX, every market-priced two-way market (game
   lines incl. alternates / periods / team totals with fairSource sharp, props with a sharp fair or 3+ books; no model or

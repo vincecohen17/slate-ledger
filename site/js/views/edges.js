@@ -5,6 +5,7 @@ import { edgeCard, bindLog } from "./common.js";
 import { arbSheet } from "../arbs.js";
 import { fundStake } from "../arbfund.js";
 import { makersHtml, bindMakers } from "./makers.js";
+import { takesHtml, bindTakes, takeItems } from "./takes.js";
 
 const F = { league: "All", type: "All", min: 0.015, venue: "All", logic: "All", tab: "edges" };
 
@@ -123,7 +124,14 @@ export function renderEdges(el) {
     return (F.league === "All" || e.league === F.league) && (F.venue === "All" || e.bookName === F.venue) && e.edge >= F.min &&
       (F.type === "All" || (F.type === "Lines" && isLine(e)) || (F.type === "Props" && !isLine(e) && !e.pickem) || (F.type === "Pick'em" && e.pickem));
   }).sort((a, b) => (b.score ?? b.edge) - (a.score ?? a.edge));
-  const tabs = `<div class="bar"><button class="chip ${F.tab === "edges" ? "on" : ""}" data-tab="edges">Edges</button><button class="chip ${F.tab === "opps" ? "on" : ""}" data-tab="opps">Arbs & middles${nOpp ? ` <span class="pill pos">${nOpp}</span>` : ""}</button><button class="chip ${F.tab === "makers" ? "on" : ""}" data-tab="makers">Make orders${S.reports?.makers?.nBarComp ? ` <span class="pill s">${S.reports.makers.nBarComp}</span>` : ""}</button></div>`;
+  const tabs = `<div class="bar"><button class="chip ${F.tab === "edges" ? "on" : ""}" data-tab="edges">Edges</button><button class="chip ${F.tab === "opps" ? "on" : ""}" data-tab="opps">Arbs & middles${nOpp ? ` <span class="pill pos">${nOpp}</span>` : ""}</button><button class="chip ${F.tab === "takes" ? "on" : ""}" data-tab="takes">Take orders${(() => { const n = takeItems().filter((e) => (e.ev ?? 0) >= 0.03 && !e.muted).length; return n ? ` <span class="pill pos">${n}</span>` : ""; })()}</button><button class="chip ${F.tab === "makers" ? "on" : ""}" data-tab="makers">Make orders${S.reports?.makers?.nBarComp ? ` <span class="pill s">${S.reports.makers.nBarComp}</span>` : ""}</button></div>`;
+  if (F.tab === "takes") {
+    el.innerHTML = tabs + takesHtml();
+    $$("[data-tab]", el).forEach((b) => b.onclick = () => { F.tab = b.dataset.tab; renderEdges(el); });
+    bindTakes(el, () => renderEdges(el));
+    bindLog(el);
+    return;
+  }
   if (F.tab === "makers") {
     el.innerHTML = tabs + makersHtml();
     $$("[data-tab]", el).forEach((b) => b.onclick = () => { F.tab = b.dataset.tab; renderEdges(el); });
