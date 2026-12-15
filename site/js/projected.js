@@ -16,7 +16,7 @@ function erf(x) { const s = Math.sign(x); x = Math.abs(x); const t = 1 / (1 + 0.
   return s * (1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x)); }
 
 // the line in a game doc for this leg (spreads are stored as the home side's handicap)
-function findLine(lines, home, leg) {
+export function findLine(lines, home, leg) {
   const base = (leg.market || "").replace("alternate_", "");
   for (const l of lines || []) {
     if ((l.market || "").replace("alternate_", "") !== base) continue;
@@ -33,7 +33,7 @@ function findLine(lines, home, leg) {
 }
 const sideKey = (obj, side) => obj ? Object.keys(obj).find((k) => N(k) === N(side)) : null;
 
-function findProp(docs, leg) {
+export function findProp(docs, leg) {
   for (const d of docs || []) {
     if (d.market !== leg.market) continue;
     for (const r of d.rows || []) {

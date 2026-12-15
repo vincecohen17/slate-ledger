@@ -123,12 +123,28 @@ def _finish_line(line, quotes, outcomes):
                 if ok and (o not in bucket or pe["cost"] < bucket[o]["cost"]):
                     bucket[o] = {"book": b["key"], "name": b["name"], "am": pe.get("allInAm", pe["am"]),
                                  "cost": pe["cost"], "edge": pe.get("edge"), "avail": pe.get("avail")}
-        out_quotes.append({
+        oq = {
             "book": b["key"], "name": b["name"], "kind": b["kind"],
             "venue": bool(b.get("venue")), "stale": stale,
             "updated": q["updated"].isoformat() if q["updated"] else None,
             "prices": prices,
-        })
+        }
+        # how this quote went into the fair (Take orders "show the math", Dec 14): its own no-vig split and its weight in
+        # the consensus (_consensus: two-sided quotes whose implied sum is in [MIN_BOOK, MAX_BOOK], weighted by book weight,
+        # every complete book at 1 when no weighted book quotes it); w 0 = shown but left out, with the reason in wx
+        if all(o in q["probs"] for o in outcomes):
+            tot = sum(q["probs"][o] for o in outcomes)
+            oq["nv"] = {o: _r(q["probs"][o] / tot) for o in outcomes} if tot > 0 else None
+            oq["vig"] = _r(tot - 1)
+            if not (C.MIN_BOOK <= tot <= C.MAX_BOOK):
+                oq["w"], oq["wx"] = 0, "crossed" if tot < C.MIN_BOOK else "too wide"
+            else:
+                oq["w"] = 1.0 if source == "all books" else b["weight"]
+                if oq["w"] <= 0:
+                    oq["wx"] = "not weighted"
+        else:
+            oq["w"], oq["wx"] = 0, "one side only"
+        out_quotes.append(oq)
     kind_order = {"sharp": 0, "exchange": 1, "book": 2, "dfs": 3, "other": 4}
     out_quotes.sort(key=lambda x: (not x["venue"], kind_order.get(x["kind"], 9), x["name"]))
     line.update({
