@@ -302,6 +302,8 @@ def checks(db, data_dir=None, now=None):
                 json.dump({"at": now.isoformat(), "docs": docs}, open(fn, "w"), default=str)
             except Exception:
                 pass
+    import re
+    seen = set()
     try:
         for x in docs:
             x = x or {}
@@ -311,6 +313,13 @@ def checks(db, data_dir=None, now=None):
             bad = set(x.get("badLegs") or [])        # which leg(s) failed, when he said; else every leg shares the blame
             for l in x.get("legs") or []:
                 k = (l.get("book"), x.get("kind") or "line")
+                # Dec 15: one vote per venue x subject (player / team) x verdict. Five check-ins on the same stale Murauskas
+                # prop at Bovada read as "1 of 8 real" and hid every Bovada prop arb (95% of 3%+ arbs) from the confirmed list.
+                subj = re.split(r" (?:Over|Under)\b| [+-]?\d", l.get("label") or "")[0].strip().lower()
+                vk = (k, subj, v)
+                if subj and vk in seen:
+                    continue
+                seen.add(vk)
                 r = out.setdefault(k, [0, 0])
                 if v == "real":
                     r[0] += 1

@@ -345,7 +345,7 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   (DK Predictions / FanDuel Predicts prices borrowed from their sportsbooks); Vince's check-ins (Firestore oppcheck/{id}:
   verdict real / fake, badLegs) pool into a real rate per venue x prop/line. confirmed = 2+ pulls, no proxy leg, book prices
   under 10 min old and our pulls under 10 min (Nov 20, were 30 / 45), not moving (opps._moves: the sharp market changed its main
-  number or moved 3+ pts in the last 45 min per track/fairhist.json; o.moving, logged on the arb record), not suspect or thin, no venue-kind with 3+ checks under 35% real; o.why lists what failed. Only confirmed
+  number or moved 3+ pts in the last 45 min per track/fairhist.json; o.moving, logged on the arb record), not suspect or thin, no venue-kind with 3+ checks under 35% real (check-ins count once per venue x player/team x verdict since Dec 15: five check-ins on one stale Bovada prop had hidden every Bovada prop arb); o.why lists what failed. Only confirmed
   opps rank first and alert (o.at = publish time: the site ticks leg ages forward, red past 5 min);
   live re-check (`engine/oppverify.py`, Nov 29): after annotate, each alert-worthy candidate (arb 1%+, middle 2%+ or
   no-risk; not suspect / thin / proxy / low-trust venue) gets its own event re-pull of just its market(s) from just its
