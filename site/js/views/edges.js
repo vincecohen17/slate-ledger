@@ -62,7 +62,8 @@ function alertsCard() {
       <li>Install the free <b>ntfy</b> app (App Store or Google Play).</li>
       <li>Tap <b>+</b> (Subscribe to topic), type this topic exactly, and keep the server as ntfy.sh:<div class="row" style="gap:6px;margin:4px 0"><code class="al-topic">${esc(a.topic)}</code><button class="btn sm ghost" id="al-copy">Copy</button></div></li>
       <li>Allow notifications for ntfy when your phone asks (iPhone: Settings › Notifications › ntfy › Allow).</li>
-      <li>Tap <b>Send a test</b> above: it should buzz within a few seconds.</li></ol>
+      <li>iPhone: in Settings › Notifications › ntfy, turn on <b>Lock Screen</b>, <b>Banners</b> and <b>Time Sensitive</b>, and check no Focus mode is silencing it.</li>
+      <li>Close the ntfy app (iPhone shows no banner for the app that's open), then tap <b>Send a test</b> above: it should buzz within a few seconds.</li></ol>
       <div class="tiny muted">The topic name is the only key, so keep it to yourself. On a computer you can also open <a href="https://ntfy.sh/${encodeURIComponent(a.topic)}" target="_blank" rel="noopener">ntfy.sh/${esc(a.topic.slice(0, 14))}…</a> in a browser.</div>` : ""}
   </div>`;
 }

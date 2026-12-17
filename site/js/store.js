@@ -275,8 +275,11 @@ onSnapshot(doc(db, "private", "dispatch"), (d) => { dispatchToken = d.exists() ?
 onSnapshot(doc(db, "private", "alerts"), (d) => { S.alerts = d.exists() ? d.data() : null; changed(); }, () => { S.alerts = null; });
 export function testAlert() {
   if (!S.alerts?.topic) return Promise.reject(new Error("no topic yet"));
-  return fetch(`https://ntfy.sh/${encodeURIComponent(S.alerts.topic)}`, { method: "POST",
-    headers: { Title: "Slate Ledger test alert", Tags: "white_check_mark", Priority: "4", Click: "https://slate-ledger.web.app/#/edges" },
+  // Dec 16: title / tags / priority / click go in the query string, not custom headers. Custom headers make the browser send a
+  // CORS preflight first, and iPhone browsers (WebKit, Chrome included) failed it with "Load failed"; a plain-text POST with
+  // no custom headers is a simple request and goes straight through (ntfy reads the same fields from the query string).
+  const q = new URLSearchParams({ title: "Slate Ledger test alert", tags: "white_check_mark", priority: "4", click: "https://slate-ledger.web.app/#/edges" });
+  return fetch(`https://ntfy.sh/${encodeURIComponent(S.alerts.topic)}?${q}`, { method: "POST",
     body: "Alerts are on. You'll get arbs, middles (no-risk ones first, loudest) and strong new edges here." })
     .then((r) => { if (!r.ok) throw new Error(`ntfy said ${r.status}`); });
 }
