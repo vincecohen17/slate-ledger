@@ -53,6 +53,45 @@ def paged(path, key, params=None, pages=10):
     return out
 
 
+def _levels(rows):
+    out = []
+    for r in rows or []:
+        try:
+            p, q = float(r[0]), float(r[1])
+        except Exception:
+            continue
+        out.append((p / 100 if p > 1 else p, q))        # dollars ("0.1700") or cents (17)
+    return sorted(out)
+
+
+def book(ticker, depth=20):
+    """{"yes": [(price, contracts)...], "no": [...]} resting bids, ascending (best bid last), or None"""
+    d = get(f"/markets/{ticker}/orderbook", {"depth": depth})
+    ob = d.get("orderbook_fp") or d.get("orderbook")
+    if not isinstance(ob, dict):
+        return None
+    return {"yes": _levels(ob.get("yes_dollars") or ob.get("yes")), "no": _levels(ob.get("no_dollars") or ob.get("no"))}
+
+
+def trades(ticker, min_ts, pages=3):
+    """the tape since min_ts (seconds): [{t (seconds), yes (price of yes, dollars), n (contracts), taker ("yes" | "no")}]"""
+    from datetime import datetime
+    out = []
+    for t in paged("/markets/trades", "trades", {"ticker": ticker, "min_ts": int(min_ts), "limit": 1000}, pages=pages):
+        if not isinstance(t, dict) or "_error" in t:
+            continue
+        yp = t.get("yes_price_dollars")
+        if yp is None and t.get("yes_price") is not None:
+            yp = float(t["yes_price"]) / 100
+        n = t.get("count_fp") if t.get("count_fp") is not None else t.get("count")
+        try:
+            ts = datetime.fromisoformat(str(t.get("created_time")).replace("Z", "+00:00")).timestamp()
+            out.append({"t": ts, "yes": float(yp), "n": float(n), "taker": t.get("taker_side")})
+        except Exception:
+            continue
+    return out
+
+
 def probe(data_dir, log=print):
     """what the public API returns for sports: series, events with their markets, one order book, one tape"""
     import os

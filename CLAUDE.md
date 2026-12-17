@@ -156,6 +156,23 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   and sides under 35% x0.5 (o.fav / o.sideW, pills on the Make orders cards). ncaab_road (market method, road team ATS: 53.9%
   at the close over 864 games, t 2.3, one of 18 cells scanned) is on the board as a forward test; market-method rules now see
   league / mk / side. Proof still needed: real fills (maker cards log with source "maker").
+- Shadow orders (`engine/shadow.py` + `engine/kalshi.py`, Dec 16 -> rep.shadow, top of Edges > Make orders; Methods key
+  shadow_kalshi, paper): the proof step before any live order. PLACES NOTHING. kalshi.py reads Kalshi's public REST
+  (api.elections.kalshi.com/trade-api/v2, no key: /markets/{ticker}/orderbook = resting bids a side in dollars, best last,
+  ask = 1 - the other side's best bid; /markets/trades = the tape). The feed's Kalshi bet link carries the market ticker and
+  side (pulls ask includeLinks; build keeps it as prices[o].kt "TICKER:yes"), so no market matching is needed. Each pre-game
+  run: candidates = Kalshi sides on two-way market-priced lines, fair 25-75%, 15 min to 48 h out; post = best real bid + 1c,
+  under the ask, 5%+ over the fair after the maker fee ($50 an order, 60 new books a run on a rotating cursor, 150 open);
+  fill = tape trades after posting where a taker sold our side at our price or lower; re-quote one tick ahead when outbid
+  and still 5%+, else cancel; cancel under 0.5% edge or 2 min before the start. track/shadow/{open,state}.json, log.jsonl
+  (post / fill / requote / cancel / expire); fills graded with closing-market CLV into track/methods/graded.jsonl (m shadow:
+  fair, fairFill, close, clv, frac, requotes). Mode exchprobe re-dumps what the public API returns (latest/exch/). Next:
+  Polymarket US (gateway book is read already by polydepth; its tape is not), Novig and ProphetX (need Vince's read-only
+  API keys as GitHub secrets). Live order placement is not built; if it is, it runs on Vince's keys and switch only.
+- Venue links and Novig's fee (Dec 16): game / prop docs carry links {venue: its page for the game}, ProphetX prices carry
+  lid (its bet-slip line id); edges carry lid / vl and edge cards an "Bet slip" / "Open" button (common.js openBtn: opens the
+  app, nothing is placed). Novig takers pay 0.03 p (1 - p) (oddsmath.novig_fee, from two of Vince's fills): its costs,
+  edges and arb legs are all-in now; makers pay nothing.
 - Teasers (`engine/teasers.py`, Dec 16 -> rep.teasers, Edges > "Teasers" tab `views/teasers.js`): each NFL side's chance at its
   spread moved 6 / 6.5 / 7 points, read off the board's sharp alternate-spread fair at that number (exact row, else between
   neighbours within a point; fairWeight 1.5+), against the break-even of a two-team teaser at -110 / -120 / -130 / -135

@@ -88,6 +88,7 @@ class OddsAPI:
             units = len(regions)
         p.update(kw)
         p.setdefault("includeBetLimits", "true")   # exchanges: the dollars on offer at each quoted price (free, same cost)
+        p.setdefault("includeLinks", "true")       # free: Kalshi market tickers, ProphetX line ids, each venue's game page (Dec 16)
         return self._get(f"/sports/{sport}/odds", p, est_cost=len(markets) * units)
 
     def event_odds(self, sport, event_id, markets, regions=None, bookmakers=None):

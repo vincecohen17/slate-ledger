@@ -1910,6 +1910,13 @@ def publish(game_docs, prop_docs, status, stamp):
         mk_board = makers.run(DATA_DIR, game_docs, prop_docs, {d["gameId"]: d for d in (fin or {}).values() if d.get("gameId")}, NOW, log=log)
     except Exception as e:
         log(f"makers failed: {type(e).__name__}: {str(e)[:100]}")
+    sh_board, n_sh = None, 0
+    try:            # shadow maker orders on Kalshi: real book, real tape, nothing placed (engine/shadow.py)
+        import shadow
+        sh_board = shadow.run(DATA_DIR, game_docs, prop_docs, {d["gameId"]: d for d in (fin or {}).values() if d.get("gameId")}, NOW, log=log)
+        n_sh = sh_board.get("graded") or 0
+    except Exception as e:
+        log(f"shadow failed: {type(e).__name__}: {str(e)[:120]}")
     tz_board, n_tz = None, 0
     try:            # NFL teaser legs priced off the sharp alternate-spread ladder (paper-tracked)
         import teasers
@@ -1923,7 +1930,7 @@ def publish(game_docs, prop_docs, status, stamp):
         n_mt = methods.grade(DATA_DIR, {d["gameId"]: d for d in (fin or {}).values() if d.get("gameId")}, NOW, log=log)
         mfn = os.path.join(DATA_DIR, "stats", "methods.json")
         old = json.load(open(mfn)) if os.path.exists(mfn) else None
-        if n_mt or n_eg or n_tz or not old or (NOW - datetime.fromisoformat(old["updated"])).total_seconds() > 3600:
+        if n_mt or n_eg or n_tz or n_sh or not old or (NOW - datetime.fromisoformat(old["updated"])).total_seconds() > 3600:
             mboard_m = methods.summarize(DATA_DIR, NOW, log=log)
         else:
             mboard_m = old
@@ -2003,6 +2010,8 @@ def publish(game_docs, prop_docs, status, stamp):
             rep["makers"] = mk_board
         if tz_board:
             rep["teasers"] = tz_board
+        if sh_board:
+            rep["shadow"] = sh_board
         if opp_rep:
             rep["oppreport"] = opp_rep
         if ecard:

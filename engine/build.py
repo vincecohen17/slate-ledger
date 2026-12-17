@@ -139,6 +139,8 @@ def _finish_line(line, quotes, outcomes):
                 pe["avail"] = int(round(lim))
             if (q.get("lk") or {}).get(o):
                 pe["lid"] = q["lk"][o]
+            if (q.get("kt") or {}).get(o):
+                pe["kt"] = q["kt"][o]
             prices[o] = pe
             if stale:
                 continue
@@ -231,6 +233,10 @@ def _collect(bookmakers, market_key, keyfn):
             q["dec"][lab] = o["price"]
             if b["key"] == "prophetx" and "lineID=" in (o.get("link") or ""):     # its bet-slip id for this exact line
                 q.setdefault("lk", {})[lab] = o["link"].split("lineID=")[1].split("&")[0]
+            elif b["key"] == "kalshi" and "marketTicker=" in (o.get("link") or ""):  # its own market and side: "TICKER:yes"
+                lk = o["link"]
+                q.setdefault("kt", {})[lab] = (lk.split("marketTicker=")[1].split("&")[0] + ":" +
+                                               (lk.split("orderSide=")[1].split("&")[0] if "orderSide=" in lk else "yes"))
             if o.get("bet_limit") is not None:   # exchanges: dollars on offer at this price
                 q.setdefault("lim", {})[lab] = o["bet_limit"]
             back_p = M.implied_from_decimal(o["price"])

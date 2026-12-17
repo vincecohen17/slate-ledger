@@ -36,6 +36,20 @@ function card(o) {
   </div>`;
 }
 
+// Shadow orders (engine/shadow.py): maker orders decided against Kalshi's real book and filled only by its real trade tape.
+// Nothing is placed. This is the proof step before any live order.
+function shadowHtml() {
+  const H = S.reports?.shadow;
+  if (!H) return "";
+  const t = H.tot || {}, m = (S.reports?.methods?.methods || []).find((x) => x.key === "shadow_kalshi"), L = m?.live;
+  const c = (x) => `${(x * 100).toFixed(0)}c`;
+  const rec = L?.n ? `Graded fills: <b>${L.n}</b> over ${L.games ?? "?"} games, <b class="${(L.roi ?? 0) >= 0 ? "pos" : "neg"}">${((L.roi ?? 0) * 100).toFixed(1)}%</b>${L.roiT != null ? ` (t ${L.roiT})` : ""}${L.clv != null ? `, CLV ${(L.clv * 100).toFixed(1)}%` : ""}.` : "No graded fills yet.";
+  const rows = (H.orders || []).slice(0, 8).map((o) => `<tr><td>${esc(o.label)}<div class="tiny muted">${esc(o.league || "")} · ${esc(o.matchup || "")} · ${fmtTime(o.commence)}</div></td><td class="num">bid ${c(o.bid)}<div class="tiny muted">ask ${c(o.ask)}</div></td><td class="num">${prob(o.fairNow ?? o.fair, 1)}</td><td class="num pos">+${((o.ev || 0) * 100).toFixed(1)}%</td><td class="num">${o.filled ? `${Math.round(o.filled)} of ${Math.round(o.size)}` : "-"}</td></tr>`).join("");
+  return `<div class="card" style="margin:10px 0"><div><b>Shadow orders on Kalshi</b> <span class="pill">nothing is placed</span></div>
+    <div class="tiny" style="margin-top:4px">Each run decides what it would post, re-quote and cancel against Kalshi's real order book, then reads Kalshi's public trade tape: a shadow order fills only when a real taker sold at its price or lower. <b>${H.resting ?? 0}</b> resting now of ${H.candidates ?? 0} linked sides · posted ${t.post ?? 0} · fills ${t.fill ?? 0} · re-quotes ${t.requote ?? 0} · cancels ${t.cancel ?? 0} · expired ${t.expire ?? 0}. ${rec}</div>
+    ${rows ? `<div class="tk-tbl" style="margin-top:8px"><table><thead><tr><th>Order</th><th>Price</th><th>Fair</th><th>If it fills</th><th>Filled</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}</div>`;
+}
+
 export function makersHtml() {
   const M = S.reports?.makers;
   if (!M) return `<div class="card note">Builds on the next engine run.</div>`;
@@ -51,7 +65,7 @@ export function makersHtml() {
   const meth = (S.reports?.methods?.methods || []).find((m) => m.key === "maker");
   const P = M.paper || {}, L = meth?.live || {};
   const r = M.rules || {};
-  return `<p class="note"><b>Where the big ones are:</b> the gap between the price you can make and the price takers pay is widest early and off the main lines: main lines run about 1c inside 6 hours but 2.5-3c a day or more out, alts and periods 2.5-5c, props 4.5-8c (Nov 8-17). The catch is the fill: a 10%+ bid only gets taken by someone paying 10%+ over the fair for the other side, so the ones worth posting are the ones where no sportsbook sells that side cheaper (on by default).</p>
+  return shadowHtml() + `<p class="note"><b>Where the big ones are:</b> the gap between the price you can make and the price takers pay is widest early and off the main lines: main lines run about 1c inside 6 hours but 2.5-3c a day or more out, alts and periods 2.5-5c, props 4.5-8c (Nov 8-17). The catch is the fill: a 10%+ bid only gets taken by someone paying 10%+ over the fair for the other side, so the ones worth posting are the ones where no sportsbook sells that side cheaper (on by default).</p>
     <p class="note">A <b>maker order</b> is a limit order you leave resting: you post a price and wait for a taker. The rule: an arb is always locked; otherwise only a side that's +EV on its own is ever bet. So each order says whether to post one side or both, and what to do the moment it fills: take the other side if that locks a profit (or is +EV itself), else hold it. These are every two-way market on your exchanges that the board prices off the market (main lines, alts, periods, team totals, props), up to ${Math.round((r.aheadH ?? 96) / 24)} days out. Each bid is one tick ahead of the best price there, so the next taker on the other side hits you first. Fill chances are a rough ceiling: how often the order behind a level like this disappeared on each venue (Nov 8-17), which on thin books includes makers moving their own orders. The paper record below is what will tell us the real rate.</p>
     <div class="card" style="margin-bottom:10px"><b>Paper record</b> <span class="tiny muted">every suggestion followed as if posted</span>
       <div class="row small" style="gap:14px;flex-wrap:wrap;margin-top:6px">
