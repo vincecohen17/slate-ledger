@@ -71,6 +71,22 @@ def _clip(x, n=3):
     return x
 
 
+def _upcoming(data_dir, n=40):
+    """raw feed events that haven't started, soonest first (a checkout resets mtimes, so go by the start time)"""
+    import glob
+    from datetime import datetime, timedelta, timezone
+    lo = (datetime.now(timezone.utc) + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    evs = []
+    for fn in glob.glob(os.path.join(data_dir, "latest", "raw", "event_*.json")):
+        try:
+            ev = json.load(open(fn))
+        except Exception:
+            continue
+        if isinstance(ev, dict) and str(ev.get("commence_time") or "") > lo:
+            evs.append(ev)
+    return sorted(evs, key=lambda e: e["commence_time"])[:n]
+
+
 def feed_ids(ev):
     """from a raw feed event: (Novig event id from the bookmaker link, [(market key, outcome name, point, description, id in the outcome link)])"""
     bm = next((b for b in ev.get("bookmakers") or [] if b.get("key") == "novig"), None)
@@ -88,19 +104,19 @@ def feed_ids(ev):
 
 def _match_probe(data_dir):
     """do the feed's Novig ids match the catalog's? one board event: its catalog markets, where the feed ids land, a real book and tape"""
-    import glob
-    for fn in sorted(glob.glob(os.path.join(data_dir, "latest", "raw", "event_*.json")), key=os.path.getmtime, reverse=True)[:60]:
-        try:
-            ev = json.load(open(fn))
-        except Exception:
-            continue
+    tried = 0
+    for ev in _upcoming(data_dir):
         eid, outs = feed_ids(ev)
         if not eid or not outs:
             continue
         mk = get("/v3/catalog/markets", {"event": eid, "limit": 2000})
         items = mk.get("items") if isinstance(mk, dict) else None
         if not items:
-            return {"eventId": eid, "error": _clip(mk)}
+            last = {"eventId": eid, "game": f"{ev.get('away_team')} @ {ev.get('home_team')}", "error": _clip(mk)}
+            tried += 1
+            if tried < 4:
+                continue
+            return last
         ids = {}
         for m in items:
             ids[m.get("marketId")] = ("marketId", m.get("marketType"), m.get("strike"), None)

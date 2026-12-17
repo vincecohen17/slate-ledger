@@ -18,6 +18,8 @@ import urllib.request
 
 BASE = "https://cash.api.prophetx.co/partner"
 _tok = {}
+GAP = 1.15
+_last = [0.0]
 
 
 def mode():
@@ -34,6 +36,10 @@ def _req(path, params=None, headers=None, body=None, timeout=15):
     data = json.dumps(body).encode() if body is not None else None
     if data:
         hdr["Content-Type"] = "application/json"
+    wait = GAP - (time.time() - _last[0])        # ProphetX allows one request a second
+    if wait > 0:
+        time.sleep(wait)
+    _last[0] = time.time()
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=hdr, data=data), timeout=timeout) as r:
             return json.loads(r.read().decode())
@@ -62,6 +68,22 @@ def _clip(x, n=3):
     if isinstance(x, dict):
         return {k: _clip(v, n) for k, v in list(x.items())[:40]}
     return x
+
+
+def _upcoming(data_dir, n=40):
+    """raw feed events that haven't started, soonest first (a checkout resets mtimes, so go by the start time)"""
+    import glob
+    from datetime import datetime, timedelta, timezone
+    lo = (datetime.now(timezone.utc) + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    evs = []
+    for fn in glob.glob(os.path.join(data_dir, "latest", "raw", "event_*.json")):
+        try:
+            ev = json.load(open(fn))
+        except Exception:
+            continue
+        if isinstance(ev, dict) and str(ev.get("commence_time") or "") > lo:
+            evs.append(ev)
+    return sorted(evs, key=lambda e: e["commence_time"])[:n]
 
 
 def feed_ids(ev):
@@ -95,12 +117,7 @@ def _find(x, want, path="", out=None):
 
 def _match_probe(data_dir, hdr, p4):
     """do the feed's ProphetX line ids appear in the event's markets, and under which field? one board event"""
-    import glob
-    for fn in sorted(glob.glob(os.path.join(data_dir, "latest", "raw", "event_*.json")), key=os.path.getmtime, reverse=True)[:60]:
-        try:
-            ev = json.load(open(fn))
-        except Exception:
-            continue
+    for ev in _upcoming(data_dir):
         eid, outs = feed_ids(ev)
         lids = {x[4] for x in outs if x[4]}
         if not eid or not lids:
