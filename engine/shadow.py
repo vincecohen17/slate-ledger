@@ -163,7 +163,7 @@ def run(data_dir, game_docs, prop_docs, fin_by_gid, now, log=print):
     fresh = sorted((c for k, c in cands.items() if k not in op or op[k].get("status") in ("cancelled",)), key=lambda c: c["commence"])
     cooled = [c for c in fresh if ts - (op.get(c["key"]) or {}).get("checkedTs", 0) > 1800]     # a cancelled one waits 30 min
     start_i = st.get("cursor", 0) % max(1, len(cooled))
-    looked = 0
+    looked, why, samples, gaps = 0, {}, [], []
     for c in (cooled[start_i:] + cooled[:start_i])[:MAX_NEW_BOOKS]:
         if resting >= MAX_OPEN:
             break
@@ -171,14 +171,26 @@ def run(data_dir, game_docs, prop_docs, fin_by_gid, now, log=print):
         n_calls += 1
         looked += 1
         if not bk:
+            why["no book"] = why.get("no book", 0) + 1
             continue
         best, ask, at_best = _quote(bk, c["yn"])
         bid = round(best + TICK, 2)
-        if not 0.25 <= bid <= 0.75 or bid >= ask - 1e-9:
-            continue
         cost = _cost(bid)
         edge = c["fair"] / cost - 1
+        if len(samples) < 6:
+            samples.append({"t": c["ticker"], "yn": c["yn"], "label": c["label"], "fair": c["fair"], "best": best, "ask": round(ask, 4), "edge": round(edge, 4)})
+        if best <= 0:
+            why["no bid on our side"] = why.get("no bid on our side", 0) + 1
+            continue
+        if bid >= ask - 1e-9:
+            why["no room under the ask"] = why.get("no room under the ask", 0) + 1
+            continue
+        if not 0.25 <= bid <= 0.75:
+            why["bid outside 25-75c"] = why.get("bid outside 25-75c", 0) + 1
+            continue
+        gaps.append(edge)
         if edge < MIN_EDGE:
+            why["under 5% one tick ahead"] = why.get("under 5% one tick ahead", 0) + 1
             continue
         o = {**c, "bid": bid, "cost": round(cost, 4), "ev": round(edge, 4), "size": round(SIZE / cost, 2), "filled": 0.0, "status": "resting",
              "postedAt": now.isoformat(), "postedTs": ts, "checkedTs": ts, "ask": round(ask, 4), "bestBehind": round(best, 4),
@@ -235,13 +247,20 @@ def run(data_dir, game_docs, prop_docs, fin_by_gid, now, log=print):
     for e in ev:
         tot[e["ev"]] = tot.get(e["ev"], 0) + 1
     st["lastAt"], st["calls"] = now.isoformat(), n_calls
+    st["why"], st["samples"] = why, samples
+    wt = st.setdefault("whyTot", {})
+    for k_, v_ in why.items():
+        wt[k_] = wt.get(k_, 0) + v_
+    if gaps:
+        gs = sorted(gaps)
+        st["edgeOneTickAhead"] = {"n": len(gs), "median": round(gs[len(gs) // 2], 4), "best": round(gs[-1], 4)}
     if kalshi.SAMPLE:
         st["tape"] = {**st.get("tape", {}), **kalshi.SAMPLE}      # one raw trade, trades seen / parsed this run
     json.dump(st, open(_p(data_dir, "state.json"), "w"))
     rest = [o for o in op.values() if o.get("status") == "resting"]
     board = {"updated": now.isoformat(), "venue": VENUE, "candidates": len(cands), "resting": len(rest),
              "waitingGrade": sum(1 for o in op.values() if o.get("status") != "resting" and o["filled"] > 0),
-             "tot": tot, "graded": len(rows), "calls": n_calls,
+             "tot": tot, "graded": len(rows), "calls": n_calls, "why": st.get("whyTot"), "edgeOneTickAhead": st.get("edgeOneTickAhead"),
              "orders": sorted(({k: o.get(k) for k in ("label", "matchup", "league", "commence", "bid", "cost", "fair", "fairNow", "ev", "filled", "size", "postedAt", "requotes", "ask", "kind")}
                                for o in rest), key=lambda o: -(o.get("ev") or 0))[:40]}
     log(f"shadow: {len(cands)} Kalshi sides linked, {n_calls} book/tape reads, {len(rest)} resting, "
