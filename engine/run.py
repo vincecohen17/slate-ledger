@@ -874,7 +874,7 @@ def _fast_pass():
     r = _FAST[0].step()
     _FAST[1] += 1
     if r and _FAST[1] % 10 == 1:
-        log(f"watch: fast books {r[0]} priced, {r[1]} gone, {r[2]} s")
+        log(f"watch: fast books {r[0]} priced, {r[1]} gone, {r[2]} s ({r[3]})")
     return r
 
 
@@ -895,7 +895,7 @@ def fastloop():
             r = lp.step()
             n, bad = n + 1, 0
             if once or n % 30 == 1:
-                log(f"fast loop: {'nothing to price' if not r else f'{r[0]} priced, {r[1]} gone, {r[2]} s'}")
+                log(f"fast loop: {'nothing to price' if not r else f'{r[0]} priced, {r[1]} gone, {r[2]} s ({r[3]})'}")
         except Exception as e:
             bad += 1
             log(f"fast loop: pass failed ({type(e).__name__}: {str(e)[:100]})")

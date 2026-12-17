@@ -132,7 +132,7 @@ class Loop:
             return False
 
     def step(self):
-        """one pass; returns (sides priced, sides gone, seconds) or None when there was nothing to do"""
+        """one pass; returns (sides priced, sides gone, seconds, "venue read/asked, ...") or None when there was nothing to do"""
         import novig
         import rt
         t0 = time.time()
@@ -156,7 +156,10 @@ class Loop:
         # written every pass: the time moves, and the site shows how fresh the read is
         self._ref("pre").update({"fast": rt.z({"at": iso, "src": at, "by": self.who, "ok": [v for v in VENUES if bk.ok.get(v)], "q": q}),
                                  "fastAt": f"{self.who}|{iso}"})
-        return len([1 for x in q.values() if x]), len([1 for x in q.values() if not x]), round(time.time() - t0, 1)
+        rows = self.src["rows"]
+        by = {v: [len([1 for r in rows if r["v"] == v and r["k"] in q]), len([1 for r in rows if r["v"] == v])] for v in VENUES}
+        detail = ", ".join(f"{v} {a}/{b}" for v, (a, b) in by.items() if b)
+        return len([1 for x in q.values() if x]), len([1 for x in q.values() if not x]), round(time.time() - t0, 1), detail
 
 
 def publish_source(edges, opps, data_dir, now_iso, log=print):
