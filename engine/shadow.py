@@ -62,14 +62,25 @@ def _tail(link):
     return (link or "").split("?")[0].rstrip("/").split("/")[-1]
 
 
-class Kalshi:
-    name, tick, max_new, fill_src = "kalshi", 0.01, 60, "tape"
+class _Venue:
+    """one exchange: ids from the feed's links, quotes from the run's direct Books, fills from the venue's own evidence"""
+    max_new = 10 ** 6
 
-    def __init__(self):
-        self.calls = 0
+    def __init__(self, books):
+        self.bk, self.calls = books, 0
 
     def ready(self):
-        return True
+        return self.bk.ok.get(self.name)
+
+    def prepare(self, cands, orders):
+        pass
+
+    def quote(self, c):
+        return self.bk.make(self.name, c)
+
+
+class Kalshi(_Venue):
+    name, tick, fill_src = "kalshi", 0.01, "tape"
 
     def ids(self, pe, pe_opp, doc):
         kt = pe.get("kt")
@@ -78,22 +89,20 @@ class Kalshi:
         ticker, side = kt.rsplit(":", 1)
         return {"key": kt, "ticker": ticker, "yn": side}
 
-    def prepare(self, cands, orders):
-        pass
-
     def cost(self, bid):
         return MK._cost("kalshi", bid)
 
-    def quote(self, c):
-        bk = kalshi.book(c["ticker"])
-        self.calls += 1
-        if not bk:
-            return None
-        mine, other = bk[c["yn"]], bk["no" if c["yn"] == "yes" else "yes"]
-        best = mine[-1] if mine else (0.0, 0.0)
-        return best[0], (1 - other[-1][0] if other else 1.0), best[1]
+    def _vol(self, o):
+        return (self.bk.k.get(o["ticker"]) or {}).get("volume_fp")
+
+    def posted(self, o):
+        o["vol"] = self._vol(o)
 
     def fills(self, o, since):
+        vol = self._vol(o)
+        if vol is not None and vol == o.get("vol"):       # the market's volume hasn't moved: nothing traded, no tape read
+            return 0.0, since
+        o["vol"] = vol
         tape = kalshi.trades(o["ticker"], since - 2)
         self.calls += 1
         n = 0.0
@@ -106,78 +115,37 @@ class Kalshi:
         return n, max([since] + [t["t"] for t in tape])
 
 
-class Novig:
-    name, tick, max_new, fill_src = "novig", 0.005, 10 ** 6, "tape"
-    MAX_EVENTS, QTY = 90, 0.01          # events read a run; qty units -> $1 contracts (assumed cents of payout)
-
-    def __init__(self):
-        self.calls, self.top, self.mid, self.seen, self.sample, self.vol = 0, {}, {}, set(), None, {}
-
-    def ready(self):
-        return novig.have_key()
+class Novig(_Venue):
+    name, tick, fill_src = "novig", 0.005, "tape"
 
     def ids(self, pe, pe_opp, doc):
         nid, opp, eid = pe.get("nid"), pe_opp.get("nid"), _tail((doc.get("links") or {}).get("novig"))
         if not (nid and opp and len(eid) > 20):
             return None
-        if self.sample is None and pe_opp.get("avail"):
-            self.sample = {"oid": nid, "feedAvailOpp": pe_opp["avail"], "feedOppPrice": pe_opp.get("p") or pe_opp.get("am")}
         return {"key": "novig:" + nid, "oid": nid, "opp": opp, "eid": eid}
-
-    def prepare(self, cands, orders):
-        eids = []
-        for x in list(orders) + sorted(cands.values(), key=lambda c: c["commence"]):
-            if x.get("eid") and x["eid"] not in eids:
-                eids.append(x["eid"])
-        t0 = time.time()
-        for eid in eids[:self.MAX_EVENTS]:
-            if time.time() - t0 > BUDGET_S:
-                break
-            d = novig.get("/v3/catalog/markets", {"event": eid, "limit": 2000})
-            self.calls += 1
-            time.sleep(0.08)
-            for m in (d.get("items") or []) if isinstance(d, dict) else []:
-                for o in m.get("outcomes") or []:
-                    oid = o.get("outcomeId")
-                    self.seen.add(oid)
-                    self.mid[oid] = m.get("marketId")
-                    self.vol[oid] = m.get("volume")
-                    b = o.get("bid") or {}
-                    try:
-                        self.top[oid] = (float(b["price"]), float(b.get("qty") or 0) * self.QTY)
-                    except Exception:
-                        pass
-        if self.sample and self.sample["oid"] in self.top:       # units check: our bid qty on a side vs the feed's dollars on offer
-            self.sample["bookBid"] = self.top[self.sample["oid"]]
 
     def cost(self, bid):
         return bid                      # makers pay nothing pre-game (the market's own fee.preGame.makerCredit is 0)
 
-    def quote(self, c):
-        if c["oid"] not in self.seen:
-            return None
-        own, opp = self.top.get(c["oid"]), self.top.get(c["opp"])
-        return (own[0] if own else 0.0), (1 - opp[0] if opp else 1.0), (own[1] if own else 0.0)
-
     def posted(self, o):
-        o["vol"] = self.vol.get(o["oid"])
+        o["vol"] = self.bk.nvol.get(o["oid"])
 
     def fills(self, o, since):
-        mid = self.mid.get(o["oid"]) or o.get("mid")
+        mid = self.bk.nmid.get(o["oid"]) or o.get("mid")
         if not mid:
             return 0.0, since
         o["mid"] = mid
-        vol = self.vol.get(o["oid"])
+        vol = self.bk.nvol.get(o["oid"])
         if vol is not None and vol == o.get("vol"):       # the market's volume hasn't moved: nothing traded, no tape read
             return 0.0, since
         o["vol"] = vol
         d = novig.get(f"/v3/catalog/markets/{mid}/trades", {"limit": 500})
         self.calls += 1
-        time.sleep(0.12)
+        time.sleep(0.08)
         n, last = 0.0, since
         for t in (d.get("items") or []) if isinstance(d, dict) else []:
             try:
-                ts, px, q = float(t["ts"]) / 1000, float(t["price"]), float(t["qty"]) * self.QTY
+                ts, px, q = float(t["ts"]) / 1000, float(t["price"]), float(t["qty"]) * 0.01
             except Exception:
                 continue
             last = max(last, ts)
@@ -187,15 +155,9 @@ class Novig:
         return n, last
 
 
-class ProphetX:
-    name, tick, max_new, fill_src = "prophetx", 0.005, 10 ** 6, "inferred"
-    MAX_EVENTS, FEE = 30, 0.005
-
-    def __init__(self):
-        self.calls, self.lad, self.seen_ev = 0, {}, set()
-
-    def ready(self):
-        return bool(prophetx.mode())
+class ProphetX(_Venue):
+    name, tick, fill_src = "prophetx", 0.005, "inferred"
+    FEE = 0.005
 
     def ids(self, pe, pe_opp, doc):
         lid, opp, eid = pe.get("lid"), pe_opp.get("lid"), _tail((doc.get("links") or {}).get("prophetx")).split("-")[-1]
@@ -203,48 +165,25 @@ class ProphetX:
             return None
         return {"key": "prophetx:" + lid, "sid": lid, "opp": opp, "eid": int(eid)}
 
-    def prepare(self, cands, orders):
-        eids = []
-        for x in list(orders) + sorted(cands.values(), key=lambda c: c["commence"]):
-            if x.get("eid") and x["eid"] not in eids:
-                eids.append(x["eid"])
-        t0 = time.time()
-        for eid in eids[:self.MAX_EVENTS]:
-            if time.time() - t0 > BUDGET_S:
-                break
-            mk = prophetx.markets(eid)
-            self.calls += 1
-            if mk is None:
-                continue
-            self.seen_ev.add(eid)
-            self.lad.update(prophetx.ladders(mk))
-
     def cost(self, bid):
         return bid * (1 + self.FEE)
 
     def _behind(self, c):
         """(the best maker bid on our side, $1 contracts resting there, the market's matched total) from the other side's ladder"""
-        opp = self.lad.get(c["opp"])
+        opp = self.bk.px.get(c["opp"])
         if not opp or not opp["lv"]:
-            return 0.0, 0.0, (opp or self.lad.get(c["sid"]) or {}).get("tfq")
+            return 0.0, 0.0, (opp or self.bk.px.get(c["sid"]) or {}).get("tfq")
         return round(1 - opp["lv"][0][0], 4), opp["lv"][0][1], opp.get("tfq")
-
-    def quote(self, c):
-        if c["eid"] not in self.seen_ev:
-            return None
-        own = self.lad.get(c["sid"])
-        best, size, _ = self._behind(c)
-        return best, (own["lv"][0][0] if own and own["lv"] else 1.0), size
 
     def posted(self, o):
         best, size, tfq = self._behind(o)
         o["px"] = {"p": best, "n": size, "tfq": tfq}
 
     def fills(self, o, since):
-        if o["eid"] not in self.seen_ev or "px" not in o:
+        if o["eid"] not in self.bk.px_ev or "px" not in o:
             return 0.0, since
         was = o["px"]
-        opp = self.lad.get(o["opp"]) or {"lv": []}
+        opp = self.bk.px.get(o["opp"]) or {"lv": []}
         now_n = sum(n for p, n in opp["lv"] if abs((1 - p) - was["p"]) < 1e-4)      # what still rests at the level we stepped ahead of
         _, _, tfq = self._behind(o)
         got = 0.0
@@ -259,6 +198,10 @@ class ProphetX:
 
 
 ADAPTERS = (Kalshi, Novig, ProphetX)
+
+
+def books_calls(ad):
+    return ad.bk.calls.get(ad.name, 0)
 
 
 def candidates(game_docs, prop_docs, now, ad):
@@ -403,36 +346,38 @@ def _venue(ad, op, vs, game_docs, prop_docs, now, ev):
             mine[c["key"]] = o
             resting += 1
             logev("post", o, edge=o["ev"], ask=o["ask"])
-    vs["cursor"] = (start_i + looked) % max(1, len(cooled)) if cooled and ad.max_new < 10 ** 5 else 0
+    vs["cursor"] = 0
     vs["why"], vs["samples"], vs["calls"], vs["skipped"], vs["secs"] = why, samples, ad.calls, skipped, round(time.time() - t0, 1)
     if ad.name == "novig":
         vs["api"] = dict(novig.STATE)
+    vs["calls"] = ad.calls + books_calls(ad)
     wt = vs.setdefault("whyTot", {})
     for k_, v_ in why.items():
         wt[k_] = wt.get(k_, 0) + v_
     if gaps:
         gs = sorted(gaps)
         vs["edgeOneTickAhead"] = {"n": len(gs), "median": round(gs[len(gs) // 2], 4), "best": round(gs[-1], 4)}
-    if getattr(ad, "sample", None):
-        vs["unitsCheck"] = ad.sample
     tot = vs.setdefault("tot", {})
     for e in ev:
         if e["venue"] == ad.name and not e.get("_c"):
             tot[e["ev"]] = tot.get(e["ev"], 0) + 1
             e["_c"] = 1
     return {"candidates": len(cands), "resting": resting, "tot": tot, "why": wt, "edgeOneTickAhead": vs.get("edgeOneTickAhead"),
-            "calls": ad.calls, "fillSrc": ad.fill_src, "secs": vs["secs"], "skipped": skipped}
+            "calls": ad.calls + books_calls(ad), "fillSrc": ad.fill_src, "secs": vs["secs"], "skipped": skipped}
 
 
-def run(data_dir, game_docs, prop_docs, fin_by_gid, now, log=print):
+def run(data_dir, game_docs, prop_docs, fin_by_gid, now, log=print, books=None):
     os.makedirs(_p(data_dir), exist_ok=True)
+    if books is None:
+        import direct
+        books = direct.load(game_docs, prop_docs, now, log=log)
     op = _load(_p(data_dir, "open.json"), {})
     st = _load(_p(data_dir, "state.json"), {})
     if "v" not in st:           # the Kalshi-only state from Dec 16
         st = {"v": {"kalshi": {k: st[k] for k in ("cursor", "tot", "whyTot") if k in st}}}
     ev, ts, venues = [], now.timestamp(), {}
     for cls in ADAPTERS:
-        ad = cls()
+        ad = cls(books)
         if not ad.ready():
             continue
         try:

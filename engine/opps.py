@@ -51,7 +51,9 @@ def _side_quotes(line, side):
         if c and 0 < c < 1:
             am = pe.get("allInAm", pe.get("am"))
             bage = _age(q.get("updated"))
-            _META[(q["book"], c)] = {"age": None if age is None else round(age, 1), "exch": q.get("kind") == "exchange", "avail": pe.get("avail"),
+            # a price read from the venue's own book this run (direct.py) is as fresh as it gets, whatever the feed pull's age
+            _META[(q["book"], c)] = {"age": 0.0 if pe.get("src") == "direct" else None if age is None else round(age, 1),
+                                     "direct": pe.get("src") == "direct", "exch": q.get("kind") == "exchange", "avail": pe.get("avail"),
                                      "bookAge": None if bage is None else round(bage, 1)}
             out.append((c, q["book"], q["name"], am))
     return sorted(out)
@@ -74,6 +76,7 @@ def _leg(book, name, am, cost, label, fair=None, spec=None, limit=None):
     return dict({"book": book, "name": name, "am": am, "dec": round(1 / cost, 4), "label": label,
                  "fair": fair, "off": None if fair is None else round(fair - cost, 4),
                  "age": m.get("age"), "exch": bool(m.get("exch")), "avail": m.get("avail"), "bookAge": m.get("bookAge"),
+                 **({"direct": True} if m.get("direct") else {}),
                  "proxy": book in PROXY,
                  "holdTo": _am_of_cost(limit) if limit else None}, **(spec or {}))
 

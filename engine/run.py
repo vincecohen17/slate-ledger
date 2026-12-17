@@ -1848,6 +1848,13 @@ def publish(game_docs, prop_docs, status, stamp):
     except Exception as e:
         log(f"history failed: {type(e).__name__}")
     n_cal = tracker.apply(params, game_docs, prop_docs)
+    books, direct_st = None, None
+    try:        # each exchange's own top of book over the feed's prices (engine/direct.py): real prices and size for edges and arbs
+        import direct
+        books = direct.load(game_docs, prop_docs, NOW, log=log)
+        direct_st = direct.overlay(game_docs, prop_docs, books, NOW, log=log)
+    except Exception as e:
+        log(f"direct books failed: {type(e).__name__}: {str(e)[:120]}")
     edge_list = build.edges(game_docs, prop_docs)
     import edgecard
     n_moved = 0
@@ -1925,7 +1932,7 @@ def publish(game_docs, prop_docs, status, stamp):
     sh_board, n_sh = None, 0
     try:            # shadow maker orders on Kalshi: real book, real tape, nothing placed (engine/shadow.py)
         import shadow
-        sh_board = shadow.run(DATA_DIR, game_docs, prop_docs, {d["gameId"]: d for d in (fin or {}).values() if d.get("gameId")}, NOW, log=log)
+        sh_board = shadow.run(DATA_DIR, game_docs, prop_docs, {d["gameId"]: d for d in (fin or {}).values() if d.get("gameId")}, NOW, log=log, books=books)
         n_sh = sh_board.get("graded") or 0
     except Exception as e:
         log(f"shadow failed: {type(e).__name__}: {str(e)[:120]}")
@@ -2024,6 +2031,8 @@ def publish(game_docs, prop_docs, status, stamp):
             rep["teasers"] = tz_board
         if sh_board:
             rep["shadow"] = sh_board
+        if direct_st:
+            rep["direct"] = {"at": iso(NOW), "venues": direct_st}
         if opp_rep:
             rep["oppreport"] = opp_rep
         if ecard:
