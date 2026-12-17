@@ -92,9 +92,9 @@ def _cost(bid):
 
 def _fills(o, tape):
     """contracts of ours the tape would have filled: takers selling our side at our price or lower, after we posted"""
-    n = 0.0
+    n, since = 0.0, max(o["postedTs"], o.get("tapeTs", 0))      # each trade counts once (Dec 17: min_ts alone re-read old trades)
     for t in tape:
-        if t["t"] <= o["postedTs"]:
+        if t["t"] <= since:
             continue
         px = t["yes"] if o["yn"] == "yes" else 1 - t["yes"]             # the price paid for OUR side in that trade
         sold_ours = t["taker"] == ("no" if o["yn"] == "yes" else "yes")   # the taker bought the other side = sold ours
@@ -120,7 +120,15 @@ def run(data_dir, game_docs, prop_docs, fin_by_gid, now, log=print):
         if o.get("status") != "resting":
             continue
         start = _iso(o["commence"])
-        tape = kalshi.trades(o["ticker"], o["checkedTs"] - 2)
+        if "tapeTs" not in o and o.get("fills"):      # orders from before the fix: the same trade was counted every run
+            seen, keep = set(), []
+            for f in o["fills"]:
+                if f["n"] not in seen:
+                    seen.add(f["n"])
+                    keep.append(f)
+            o["fills"], o["filled"] = keep, round(sum(f["n"] for f in keep), 2)
+            o["tapeTs"] = o["checkedTs"]
+        tape = kalshi.trades(o["ticker"], max(o["postedTs"], o.get("tapeTs", 0)) - 2)
         n_calls += 1
         got = min(o["size"] - o["filled"], _fills(o, tape))
         c = cands.get(k)
@@ -131,6 +139,7 @@ def run(data_dir, game_docs, prop_docs, fin_by_gid, now, log=print):
             o.setdefault("fills", []).append({"at": now.isoformat(), "n": round(got, 2), "fair": o.get("fairNow")})
             logev("fill", o, n=round(got, 2), of=o["size"], fairAtPost=o["fair"])
         o["checkedTs"] = ts
+        o["tapeTs"] = max([o.get("tapeTs", 0)] + [t["t"] for t in tape])
         if o["filled"] >= o["size"] - 1e-6:
             o["status"] = "filled"
             continue
