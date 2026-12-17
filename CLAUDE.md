@@ -169,6 +169,14 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   fair, fairFill, close, clv, frac, requotes). Mode exchprobe re-dumps what the public API returns (latest/exch/). Next:
   Polymarket US (gateway book is read already by polydepth; its tape is not), Novig and ProphetX (need Vince's read-only
   API keys as GitHub secrets). Live order placement is not built; if it is, it runs on Vince's keys and switch only.
+- Exchange keys (Dec 16, all optional, read-only use): secrets NOVIG_KEY_ID + NOVIG_PRIVATE_KEY (a management::read key:
+  Vince makes a management key in the Novig app, then runs tools/novig_readonly_key.py on his own computer, which registers
+  a new public key through POST /v3/keys; that route only issues management::read), PROPHETX_DATA_KEY (the Market Data /
+  affiliate key, read-only, requested from ProphetX support) or PROPHETX_ACCESS_KEY + PROPHETX_SECRET_KEY (a Trading API
+  token: it can trade, the engine only reads). engine/novig.py (signed GETs: NOVIG-V3 canonical string, api.novig.com,
+  /v3/catalog/markets, .../{id}/book, .../{id}/trades) and engine/prophetx.py (cash.api.prophetx.co/partner, /affiliate/* or
+  /auth/login + /mm/*) have probes only so far: mode exchprobe writes latest/exch/{novig,prophetx,kalshi}_probe.json
+  (response shapes). Wire them into shadow.py once a probe shows the real shapes. Claude never handles the keys.
 - Venue links and Novig's fee (Dec 16): game / prop docs carry links {venue: its page for the game}, ProphetX prices carry
   lid (its bet-slip line id); edges carry lid / vl and edge cards an "Bet slip" / "Open" button (common.js openBtn: opens the
   app, nothing is placed). Novig takers pay 0.03 p (1 - p) (oddsmath.novig_fee, from two of Vince's fills): its costs,

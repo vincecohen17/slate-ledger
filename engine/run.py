@@ -1563,7 +1563,13 @@ def main():
         return market.probe(DATA_DIR, log)
     if MODE == "exchprobe":      # what the exchanges' own public APIs return (read-only, no Odds API calls)
         import kalshi
-        kalshi.probe(DATA_DIR, log=log)
+        import novig
+        import prophetx
+        for mod in (novig, prophetx, kalshi):        # the keyed ones first: they say at once whether a new secret works
+            try:
+                mod.probe(DATA_DIR, log=log)
+            except Exception as e:
+                log(f"{mod.__name__} probe failed: {type(e).__name__}: {str(e)[:120]}")
         return
     if MODE == "devigtest":      # which de-vig is right for game lines (Dec 16): replays closes, no API calls
         import devigtest

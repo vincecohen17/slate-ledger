@@ -40,6 +40,12 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           GITHUB_TOKEN: ${{ github.token }}
           DISPATCH_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
+          # read-only exchange keys (optional; engine/novig.py, engine/prophetx.py). Nothing in the engine places orders.
+          NOVIG_KEY_ID: ${{ secrets.NOVIG_KEY_ID }}
+          NOVIG_PRIVATE_KEY: ${{ secrets.NOVIG_PRIVATE_KEY }}
+          PROPHETX_DATA_KEY: ${{ secrets.PROPHETX_DATA_KEY }}
+          PROPHETX_ACCESS_KEY: ${{ secrets.PROPHETX_ACCESS_KEY }}
+          PROPHETX_SECRET_KEY: ${{ secrets.PROPHETX_SECRET_KEY }}
           DATA_DIR: data
           MODE: ${{ github.event.inputs.mode || (github.event_name == 'schedule' && 'auto') || '' }}
         run: python engine/run.py
