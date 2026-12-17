@@ -1,7 +1,7 @@
 // Today: what can be bet now and where the day's money stands, built from what the other screens already hold.
-import { S } from "../store.js";
+import { S, loadProps } from "../store.js";
 import { esc, bookLogo, money, fmtTime, todayPT, odds, prob, pct } from "../util.js";
-import { projectedCard } from "../projected.js";
+import { projectedCard, betLegs } from "../projected.js";
 import { walletAll, accountName } from "../wallet.js";
 import { fundState } from "../arbfund.js";
 import { gameDay } from "./analysis.js";
@@ -69,6 +69,7 @@ export function renderToday(el) {
   const { act, small, unv } = todayOpps();
   const edges = todayEdges(), nKept = keptEdges().length;
   const raw = [...S.bets.values()], pend = raw.filter((b) => b.status === "pending");
+  for (const b of pend) for (const l of betLegs(b)) if (l.player && l.gameId) loadProps(l.gameId);      // prop rows the projection reads (as the Ledger does)
   const settledToday = raw.filter((b) => ["won", "lost", "push"].includes(b.status) && gameDay(b) === todayPT()).reduce((x, b) => x + (b.profit || 0), 0);
   const nSettled = raw.filter((b) => ["won", "lost", "push"].includes(b.status) && gameDay(b) === todayPT()).length;
   const promos = [...S.promos.values()].filter((p) => !p.used && !(p.expires && p.expires < todayPT()));

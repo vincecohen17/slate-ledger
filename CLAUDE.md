@@ -541,6 +541,21 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   have a non-2.0 Dabble price on our board, with the app's multiplier label for each.
 - `engine/refs.py` ESPN team logos/colors and player headshots (cached daily in the data repo `refs/`).
   `engine/reports.py` per-book "where the books are off" stats (snapshot + cumulative in `stats/`).
+- Site layout (Dec 17 redesign, phase 1; spec docs/superpowers/specs/2026-12-17-site-redesign-design.md, plan in docs/superpowers/plans/): five
+  destinations, top bar on a laptop and a fixed bottom bar (#tabbar) on a phone: Today | Bet | Promos | Ledger | Research. `site/js/nav.js`
+  (no imports, Node-tested) maps routes to them (navOf) and names the linkable tabs: Bet #/bet/arbs|edges|take|make|teasers (tabOf / slugOf;
+  views/edges.js renderEdges(el, slug)), Ledger #/ledger/bets|wallet|summary|picks (ledgerTab / ledgerSlug). Old links (#/edges, #/reports,
+  #/picks, #/lab, #/live, #/board) still open their screens; Board, Live, Picks, Bet Lab and Reports sit under Research (views/research.js).
+  Today (views/today.js, the home screen) is built only from what S already holds: arbs at the arb bar or no-risk middles that are confirmed
+  (smaller and unverified ones are one line with a link), edges that fit an adopted method with a proven record on their kind
+  (`site/js/proven.js` mirrors alerts.proven: 100+ games, ROI > 0, t >= 2; one row per player/team market; add a rule there when a new edge
+  method is adopted), open bets' projected profit, a wallet strip, promos and picks waiting. Explainers and record tables sit under
+  common.js fold(id, summary, body) (open state kept for the session); Ledger "Analysis" is "Summary" with the calendar, CLV and where it
+  wins and loses first. Phone alerts link to #/bet/arbs and #/bet/edges.
+  Local preview (no sign-in): tests/preview/make_data.py <copy of data repo files> <out dir> builds rt.json / fs.json (keep them out of git),
+  tests/preview/shoot.py <out dir> <png dir> route... serves site/ with a stub fb.js and screenshots each route at 390 and 1280 px (exit 1 on
+  a page error, sideways scroll, or a missing section from env EXPECT). Tests: node tests/node/nav_test.mjs, node tests/node/today_test.mjs.
+  Next phases: Bet cards (one compact layout; the full edge card overlaps on a phone), Ledger / Wallet pass, Promos pass, Reports trim.
 - `site/` Firebase Hosting app, plain ES modules (Google sign-in; Firestore rules allow only the owner email,
   filled at deploy time from the private data repo `config/access.json`). Screens: Board, Game (overview,
   lines, props, pick), Edges, Picks, Bet Lab (parlays to 20 legs, same-game correlation), Promos (plain-words
