@@ -64,6 +64,58 @@ def _clip(x, n=3):
     return x
 
 
+def feed_ids(ev):
+    """from a raw feed event: (ProphetX event id from the bookmaker link, [(market key, outcome, point, description, lineID, price)])"""
+    bm = next((b for b in ev.get("bookmakers") or [] if b.get("key") == "prophetx"), None)
+    if not bm:
+        return None, []
+    tail = (bm.get("link") or "").split("?")[0].rstrip("/").split("-")[-1]
+    outs = []
+    for m in bm.get("markets") or []:
+        for o in m.get("outcomes") or []:
+            lk = o.get("link") or ""
+            lid = lk.split("lineID=")[1].split("&")[0] if "lineID=" in lk else None
+            outs.append((m.get("key"), o.get("name"), o.get("point"), o.get("description"), lid, o.get("price")))
+    return (int(tail) if tail.isdigit() else None), outs
+
+
+def _find(x, want, path="", out=None):
+    """every place a value from `want` appears in a response: {value: path}"""
+    out = {} if out is None else out
+    if isinstance(x, dict):
+        for k, v in x.items():
+            _find(v, want, f"{path}.{k}", out)
+    elif isinstance(x, list):
+        for v in x:
+            _find(v, want, path + "[]", out)
+    elif x in want:
+        out.setdefault(x, path)
+    return out
+
+
+def _match_probe(data_dir, hdr, p4):
+    """do the feed's ProphetX line ids appear in the event's markets, and under which field? one board event"""
+    import glob
+    for fn in sorted(glob.glob(os.path.join(data_dir, "latest", "raw", "event_*.json")), key=os.path.getmtime, reverse=True)[:60]:
+        try:
+            ev = json.load(open(fn))
+        except Exception:
+            continue
+        eid, outs = feed_ids(ev)
+        lids = {x[4] for x in outs if x[4]}
+        if not eid or not lids:
+            continue
+        mk = _req(p4 + "/get_markets", {"event_id": eid}, headers=hdr)
+        found = _find(mk, lids)
+        markets = ((mk.get("data") or {}).get("markets") or []) if isinstance(mk, dict) else []
+        one = next((m for m in markets if m.get("type") in ("spread", "total", "moneyline") and m.get("selections")), None)
+        return {"game": f"{ev.get('away_team')} @ {ev.get('home_team')}", "sport": ev.get("sport_key"), "eventId": eid, "feedLines": len(lids),
+                "found": len(found), "paths": sorted(set(found.values()))[:10], "nMarkets": len(markets),
+                "types": sorted({f"{m.get('type')}|{m.get('sub_type')}|{m.get('name')}" for m in markets})[:80],
+                "feedSample": [list(x) for x in outs[:6]], "market": _clip(one, 8) if one else _clip(mk, 4)}
+    return {"error": "no raw feed event with ProphetX line ids"}
+
+
 def probe(data_dir, log=print):
     """what the key returns: tournaments, events, one event's markets (shapes only, to the private data repo)"""
     if not mode():
@@ -96,6 +148,7 @@ def probe(data_dir, log=print):
     if eid:
         res["eventId"] = eid
         res["markets"] = _clip(_req(p4 + "/get_markets", {"event_id": eid}, headers=hdr), 4)
+    res["match"] = _match_probe(data_dir, hdr, p4)
     os.makedirs(os.path.join(data_dir, "latest", "exch"), exist_ok=True)
     json.dump(res, open(os.path.join(data_dir, "latest", "exch", "prophetx_probe.json"), "w"), indent=1)
     err = {k: v.get("_error") for k, v in res.items() if isinstance(v, dict) and v.get("_error")}

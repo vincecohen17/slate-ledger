@@ -71,6 +71,54 @@ def _clip(x, n=3):
     return x
 
 
+def feed_ids(ev):
+    """from a raw feed event: (Novig event id from the bookmaker link, [(market key, outcome name, point, description, id in the outcome link)])"""
+    bm = next((b for b in ev.get("bookmakers") or [] if b.get("key") == "novig"), None)
+    if not bm:
+        return None, []
+    eid = (bm.get("link") or "").rstrip("/").split("/")[-1] or None
+    outs = []
+    for m in bm.get("markets") or []:
+        for o in m.get("outcomes") or []:
+            lk = o.get("link") or ""
+            oid = lk.split("/events/")[1].split("/")[0] if "/events/" in lk else None
+            outs.append((m.get("key"), o.get("name"), o.get("point"), o.get("description"), oid))
+    return eid, outs
+
+
+def _match_probe(data_dir):
+    """do the feed's Novig ids match the catalog's? one board event: its catalog markets, where the feed ids land, a real book and tape"""
+    import glob
+    for fn in sorted(glob.glob(os.path.join(data_dir, "latest", "raw", "event_*.json")), key=os.path.getmtime, reverse=True)[:60]:
+        try:
+            ev = json.load(open(fn))
+        except Exception:
+            continue
+        eid, outs = feed_ids(ev)
+        if not eid or not outs:
+            continue
+        mk = get("/v3/catalog/markets", {"event": eid, "limit": 2000})
+        items = mk.get("items") if isinstance(mk, dict) else None
+        if not items:
+            return {"eventId": eid, "error": _clip(mk)}
+        ids = {}
+        for m in items:
+            ids[m.get("marketId")] = ("marketId", m.get("marketType"), m.get("strike"), None)
+            for o in m.get("outcomes") or []:
+                ids[o.get("outcomeId")] = ("outcomeId", m.get("marketType"), m.get("strike"), o.get("name"))
+        hits = [{"feed": list(x[:4]), "is": ids.get(x[4])} for x in outs]
+        top = sorted(items, key=lambda m: -(m.get("volume") or 0))[:1]
+        out = {"game": f"{ev.get('away_team')} @ {ev.get('home_team')}", "sport": ev.get("sport_key"), "eventId": eid, "nMarkets": len(items),
+               "types": sorted({str(m.get("marketType")) for m in items})[:80], "feedOutcomes": len(outs),
+               "matched": sum(1 for h in hits if h["is"]), "sample": hits[:14], "event": _clip(get(f"/v3/catalog/events/{eid}"), 6)}
+        if top:
+            mid = top[0]["marketId"]
+            out["liquid"] = {"market": top[0], "book": _clip(get(f"/v3/catalog/markets/{mid}/book"), 8),
+                             "trades": _clip(get(f"/v3/catalog/markets/{mid}/trades", {"limit": 6}), 6)}
+        return out
+    return {"error": "no raw feed event with a Novig link"}
+
+
 def probe(data_dir, log=print):
     """what the read-only key returns: catalog, one book, one tape (shapes only, to the private data repo)"""
     if not have_key():
@@ -87,6 +135,7 @@ def probe(data_dir, log=print):
     for k in ("keys",):         # never keep key material beyond its scope and name
         if isinstance(res.get(k), (list, dict)):
             res[k] = json.loads(json.dumps(res[k]).replace(os.environ["NOVIG_KEY_ID"], "<key id>"))
+    res["match"] = _match_probe(data_dir)
     os.makedirs(os.path.join(data_dir, "latest", "exch"), exist_ok=True)
     json.dump(res, open(os.path.join(data_dir, "latest", "exch", "novig_probe.json"), "w"), indent=1)
     err = {k: v.get("_error") for k, v in res.items() if isinstance(v, dict) and v.get("_error")}
