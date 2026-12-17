@@ -592,6 +592,19 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   > API Keys, scope read only; GET /portfolio/balance, /portfolio/fills) and POLYMARKET_KEY_ID + POLYMARKET_SECRET_KEY (polymarket.us/developers;
   api.polymarket.us /v1/account/balances, /v1/portfolio/positions, /v1/portfolio/activities, Ed25519-signed). Novig and ProphetX keys are
   already in. Plan: a probe of each venue's own-bets shape first, then bets and balances into the ledger; deposits stay manual.
+- Account reads and exchange fees from Vince's own fills (Dec 17, later): `engine/acctprobe.py` (mode exchprobe -> latest/exch/acct_probe.json;
+  the log prints route statuses and row counts only) signs GETs with KALSHI_* (RSA-PSS or Ed25519 over ms timestamp + GET + /trade-api/v2 path,
+  api.elections.kalshi.com) and POLYMARKET_* (Ed25519 over ms timestamp + GET + path, api.polymarket.us). Both keys work. Shapes: Kalshi
+  /portfolio/balance (balance_dollars), /portfolio/fills (market_ticker, side, count_fp, yes/no_price_dollars, fee_cost, is_taker, created_time),
+  /portfolio/positions, /portfolio/settlements (market_result, revenue_dollars, yes/no_total_cost_dollars), /portfolio/orders, /api_keys (scopes);
+  Polymarket /v1/account/balances (currentBalance, buyingPower, bonus fields), /v1/portfolio/positions, /v1/portfolio/activities
+  (ACTIVITY_TYPE_TRADE; ACTIVITY_TYPE_POSITION_RESOLUTION with before / after position: marketSlug, qty, avgPx, fees, realized), /v1/orders/open.
+  Fees the fills showed: Kalshi 0.07 p (1 - p) on the whole order to a hundredth of a cent (the cent-a-contract ceiling is gone), Polymarket US
+  0.11 p (1 - p) (oddsmath.POLY_TAKER_K: app takers under $10k of 30-day volume; $10k+ 0.10, $50k+ 0.09; API orders 0.0695 with 70% back
+  through Dec 31 2026); the engine had ceil-to-cent and 0.05. site util.js predFee mirrors both. Edge-card rows logged before this carry the
+  old costs (not re-priced). Vince's Kalshi key came with read + write scope: the engine sends GETs only. Next: bets and balances into the
+  ledger from these reads. ProphetX app links: its share links are AppsFlyer OneLinks (prophetx.onelink.me/E5Yi/<short id>; the web fallback
+  is the home page, the bet is resolved inside the app), so a per-bet app link needs the long form's parameter names (being tested).
 - Promo emails (Dec 17, stage 1 = a read-only look through Vince's Gmail, 3 weeks): DraftKings (Predictions and Pick6), Polymarket and Bovada
   email their offers with the terms in plain text (amount, minimum, expiry); Novig sends general marketing; ProphetX, Kalshi, PrizePicks,
   Underdog, Dabble, Betr, Chalkboard and Fliff sent nothing, so their promos are in-app only. Same-day tokens (Pick6 boosts) expire that

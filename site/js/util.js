@@ -202,8 +202,8 @@ export function kellyStake(p, dec, set) {
 // price in cents (the chance). Prices here are all-in (ask + fee); these show the app's own number and read it back.
 export const PRED = new Set(["kalshi", "polymarket_us", "polymarket", "draftkings", "fanduel"]);
 export function predFee(venue, p) {
-  if (venue === "kalshi") return Math.ceil(0.07 * p * (1 - p) * 100 - 1e-9) / 100;
-  if (venue === "polymarket_us" || venue === "polymarket") return 0.05 * p * (1 - p);
+  if (venue === "kalshi") return 0.07 * p * (1 - p);            // on the whole order, no cent-a-contract ceiling (oddsmath.kalshi_fee)
+  if (venue === "polymarket_us" || venue === "polymarket") return 0.11 * p * (1 - p);   // app takers under $10k a month (oddsmath.POLY_TAKER_K)
   return 0;
 }
 // the ask in cents behind an all-in American price

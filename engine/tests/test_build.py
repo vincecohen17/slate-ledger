@@ -11,7 +11,9 @@ def bm(key, markets, t=T):
 
 def test_math():
     assert M.american_from_decimal(2.5) == 150 and M.american_from_decimal(1.5) == -200
-    assert abs(M.kalshi_fee(0.40) - 0.02) < 1e-9          # ceil(1.68c) = 2c
+    assert abs(M.kalshi_fee(0.40) - 0.0168) < 1e-9        # 0.07 p (1 - p), no cent-a-contract ceiling
+    assert abs(25 * M.kalshi_fee(0.55) - 0.4332) < 1e-3 and abs(16 * M.kalshi_fee(0.16) - 0.1506) < 1e-3      # Vince's fills
+    assert abs(39.28 * M.polymarket_fee(0.82) - 0.64) < 0.005 and abs(50 * M.polymarket_fee(0.62) - 1.30) < 0.005
     assert abs(sum(M.no_vig([0.55, 0.50])) - 1) < 1e-12
 
 def test_game():

@@ -31,12 +31,19 @@ def no_vig(probs):
 
 
 def kalshi_fee(p):
-    """Kalshi taker fee per $1 contract at price p (0-1): ceil(0.07*p*(1-p)*100)/100."""
-    return math.ceil(round(0.07 * p * (1 - p) * 100, 6)) / 100.0
+    """Kalshi taker fee per $1 contract at price p (0-1): 0.07 p (1 - p). Charged on the whole order to a hundredth of a
+    cent, not rounded up to a cent a contract: Vince's own fills (read from his account Dec 17) paid $0.4332 on 25 at 55c,
+    $0.1506 on 16 at 16c, $0.0040 on 1 at 94c. The old cent-a-contract ceiling overcharged (2c against 1.73c at 55c)."""
+    return 0.07 * p * (1 - p)
+
+
+POLY_TAKER_K = 0.11      # app takers under $10k of 30-day volume (docs.polymarket.us/fees); $10k+ 0.10, $50k+ 0.09, API orders 0.0695
 
 
 def polymarket_fee(p):
-    return 0.05 * p * (1 - p)
+    """Polymarket US taker fee per $1 contract: K p (1 - p), K by the account's 30-day taker volume. Vince's own fills (his
+    account's activity, Dec 15) paid $0.64 on 39.28 at 82c and $1.30 on 50 at 62c: K = 0.11. It was 0.05 here before."""
+    return POLY_TAKER_K * p * (1 - p)
 
 
 def novig_fee(p):
