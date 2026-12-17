@@ -142,6 +142,67 @@ def poly_probe():
     return out
 
 
+def poly_market_probe(data_dir, log=print):
+    """Polymarket US market data, for the fast loop and the shadow orders (Dec 17): how fast the gateway takes calls from
+    here, what one event call carries (every market's best bid / ask?), the many-markets call, the BBO call, and whether
+    the keyed host serves the same routes. GETs only. -> latest/exch/poly_probe.json"""
+    import novig
+    import polydepth
+    GWH = polydepth.GW
+    kid, sec = os.environ.get("POLYMARKET_KEY_ID"), os.environ.get("POLYMARKET_SECRET_KEY")
+    slugs = []
+    for e in novig._upcoming(data_dir, n=400):
+        sl = polydepth.slug_from_payload(e)
+        if sl and sl not in slugs:
+            slugs.append(sl)
+    res = {"at": time.time(), "eventSlugs": len(slugs)}
+    burst, first = [], None
+    t0 = time.time()
+    for sl in slugs[:20]:                       # 20 event calls a quarter second apart: does the gateway throttle this address?
+        st, body = _fetch(f"{GWH}/v1/events/slug/{sl}", polydepth.UA, timeout=15)
+        burst.append(st)
+        if st == 200 and first is None:
+            first = body
+        time.sleep(0.25)
+    res["burst"] = {"calls": len(burst), "secs": round(time.time() - t0, 1), "statuses": {str(k): burst.count(k) for k in set(burst)}}
+    evs = (first or {}).get("events") or ([first["event"]] if (first or {}).get("event") else [])
+    mks = (evs[0].get("markets") or []) if evs else []
+    res["event"] = {"keys": sorted(evs[0].keys())[:60] if evs else None, "markets": len(mks),
+                    "withBid": sum(1 for m in mks if (m.get("bestBidQuote") or {}).get("value") not in (None, "", "0")),
+                    "withAsk": sum(1 for m in mks if (m.get("bestAskQuote") or {}).get("value") not in (None, "", "0")),
+                    "types": sorted({str(m.get("sportsMarketType")) for m in mks})[:40],
+                    "sample": [_clip({k: m.get(k) for k in ("slug", "question", "sportsMarketType", "line", "bestBidQuote", "bestAskQuote", "feeCoefficient",
+                                                             "orderPriceMinTickSize", "minimumTradeQty", "volume", "volume24hr", "status", "active", "closed", "marketSides")}, 4)
+                               for m in sorted(mks, key=lambda m: -float(m.get("volume") or 0))[:3]]}
+    ms = [m.get("slug") for m in sorted(mks, key=lambda m: -float(m.get("volume") or 0)) if m.get("slug")]
+    if ms:
+        time.sleep(1)
+        q = "&".join("slug=" + urllib.parse.quote(x) for x in ms[:40])
+        st, body = _fetch(f"{GWH}/v1/markets?{q}&limit=100", polydepth.UA, timeout=15)
+        got = (body.get("markets") if isinstance(body, dict) else body) if st == 200 else None
+        res["many"] = {"asked": min(40, len(ms)), "status": st, "returned": len(got) if isinstance(got, list) else None,
+                       "withBid": sum(1 for m in got or [] if isinstance(m, dict) and (m.get("bestBidQuote") or {}).get("value") not in (None, "", "0")),
+                       "topKeys": sorted(body.keys())[:20] if isinstance(body, dict) else None, "error": None if st == 200 else str(body)[:200]}
+        time.sleep(1)
+        st, body = _fetch(f"{GWH}/v1/markets/{ms[0]}/bbo", polydepth.UA, timeout=15)
+        res["bbo"] = _shape(st, body)
+        if kid and sec:                          # the keyed host: the same reads with the signature
+            for path in (f"/v1/markets/{ms[0]}/bbo", f"/v1/markets/{ms[0]}/book", f"/v1/events/slug/{slugs[0]}", "/v1/markets"):
+                try:
+                    st, body = _fetch(POLY_HOST + path + ("?limit=2" if path == "/v1/markets" else ""), poly_headers(kid.strip(), sec, path), timeout=15)
+                except Exception as e:
+                    st, body = type(e).__name__, str(e)[:120]
+                res.setdefault("keyed", {})[path.replace(ms[0], "<market>").replace(slugs[0], "<event>")] = {"status": st, "keys": sorted(body.keys())[:12] if isinstance(body, dict) else None,
+                                                                                                           "error": None if st == 200 else str(body)[:160]}
+                time.sleep(0.5)
+    os.makedirs(os.path.join(data_dir, "latest", "exch"), exist_ok=True)
+    json.dump(res, open(os.path.join(data_dir, "latest", "exch", "poly_probe.json"), "w"), indent=1)
+    log(f"poly market probe: {res['eventSlugs']} event slugs, burst {res['burst']['statuses']} in {res['burst']['secs']} s, one event {res['event']['markets']} markets "
+        f"({res['event']['withBid']} with a bid, {res['event']['withAsk']} with an ask), many-markets {res.get('many', {}).get('returned')} of {res.get('many', {}).get('asked')}, "
+        f"bbo {res.get('bbo', {}).get('status')}, keyed {({k: v['status'] for k, v in (res.get('keyed') or {}).items()})}")
+    return res
+
+
 def run(data_dir, log=print):
     res = {"at": time.time(), "kalshi": kalshi_probe(), "polymarket": poly_probe()}
     os.makedirs(os.path.join(data_dir, "latest", "exch"), exist_ok=True)
