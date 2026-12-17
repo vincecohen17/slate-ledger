@@ -143,7 +143,9 @@ def run(data_dir, log=print):
             F = json.load(open(fn))
         except Exception:
             continue
-        for fin in F.values():
+        for fin in (F.values() if isinstance(F, dict) else F):
+            if not isinstance(fin, dict) or not isinstance(fin.get("home"), dict):
+                continue
             gid, sport = fin.get("gameId"), fin.get("sport")
             try:
                 hs, as_ = float(fin["home"]["score"]), float(fin["away"]["score"])
