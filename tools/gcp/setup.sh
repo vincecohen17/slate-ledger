@@ -81,12 +81,20 @@ ask PROPHETX_SECRET_KEY "ProphetX secret key."
 # ---- the VM's own identity: may read those secrets, nothing else ----
 gcloud iam service-accounts describe "$SA@$PROJECT.iam.gserviceaccount.com" --project "$PROJECT" >/dev/null 2>&1 ||
   gcloud iam service-accounts create "$SA" --project "$PROJECT" --display-name "Slate Ledger price loop" >/dev/null
-gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$SA@$PROJECT.iam.gserviceaccount.com" \
-  --role roles/secretmanager.secretAccessor --condition None >/dev/null
-gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$SA@$PROJECT.iam.gserviceaccount.com" \
-  --role roles/logging.logWriter --condition None >/dev/null
-[ -n "$SAME" ] && gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$SA@$PROJECT.iam.gserviceaccount.com" \
-  --role roles/firebasedatabase.admin --condition None >/dev/null
+# A service account just created can take up to a minute to exist everywhere: the first grant then fails with "does not
+# exist" (Dec 17, Vince's first run). Each grant is retried until it takes.
+bind() {   # bind <role>
+  local i
+  for i in 1 2 3 4 5 6 7 8; do
+    gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$SA@$PROJECT.iam.gserviceaccount.com" \
+      --role "$1" --condition None >/dev/null 2>&1 && return 0
+    echo "  waiting for the new service account to be ready ($i)..."; sleep 10
+  done
+  echo "Could not grant $1 to $SA. Wait a minute and run this script again."; return 1
+}
+bind roles/secretmanager.secretAccessor
+bind roles/logging.logWriter
+[ -z "$SAME" ] || bind roles/firebasedatabase.admin
 
 # ---- what the VM does on every boot ----
 STARTUP="$(mktemp)"
