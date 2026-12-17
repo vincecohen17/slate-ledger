@@ -40,6 +40,7 @@ def _sup(lo, hi):
 
 
 TAKE_VENUES = ("novig", "prophetx", "kalshi", "polymarket_us")
+ALERTED = set()      # filled from track/alerts/sent.jsonl at the start of summarize()
 
 
 def _take(r):
@@ -77,6 +78,9 @@ METHODS = [
      lambda r: _take(r) and r["edge"] >= 0.02),
     ("take_kept", "Take orders our rules keep", "The same, only the ones not muted by the edge policy or the record (rows from Dec 15 on).", "edges",
      lambda r: _take(r) and r["edge"] >= 0.02 and "mu" in r and not r["mu"]),
+    # Dec 16: what the phone alerts actually sent (track/alerts/sent.jsonl, written by alerts.py), graded like every edge method
+    ("alerted", "Phone alerts sent", "Every edge the phone alerts sent (edges, lag and steam alerts), one side per bet at the alerted venue.", "edges",
+     lambda r: (r.get("gid"), r.get("market"), r.get("side"), r.get("pt"), r.get("player"), r.get("venue")) in ALERTED),
     ("pickem_stale", "Stale pick'em line", "A pick'em app's line 3%+ off the market (Dabble, PrizePicks, Underdog...), at its per-pick payout.", "edges",
      lambda r: r.get("kind") == "pick'em" and r["edge"] >= 0.03),
     ("fade_public", "Fade the public", "The side with 30% or less of the bets at DraftKings.", "market",
@@ -331,6 +335,9 @@ def _dedupe(rows):
 
 
 def summarize(data_dir, now, log=print):
+    ALERTED.clear()
+    for a in _rows(_p(data_dir, "track", "alerts", "sent.jsonl")):
+        ALERTED.add((a.get("gid"), a.get("market"), a.get("side"), a.get("point"), a.get("player"), a.get("book")))
     edges = [r for r in _rows(_p(data_dir, "track", "edgecard", "*.jsonl")) if _ok_edge(r)]
     mrows = [r for r in _rows(_p(data_dir, "track", "market", "graded", "*.jsonl")) if not ((r.get("ca") or 0) > CLOSE_OK_MIN)]
     paper = _rows(_p(data_dir, "track", "methods", "graded.jsonl"))
@@ -360,11 +367,13 @@ def summarize(data_dir, now, log=print):
             # what these edges return: judged on results only
             m["live"] = _stats([{**r, "clv": None} for r in rows], now)
             m["status"] = _status(m["live"], use_clv=False)
+            # Dec 16: every edge method's record by kind; alerts.py only sends a kind whose own record is proven (a method can be
+            # adopted on props while its game lines lose: Price edge 5%+ props +17% t 3.4, game lines -12%)
+            m["byKind"] = {k: _brief(_stats([{**r, "clv": None} for r in rows if r.get("kind") == k], now)) for k in ("line", "prop", "pick'em")}
             if key.startswith("take"):      # the Take orders tab shows its record by venue and by edge size
                 m["byVenue"] = {v: _brief(_stats([{**r, "clv": None} for r in rows if r.get("venue") == v], now)) for v in TAKE_VENUES}
                 m["bySize"] = {k: _brief(_stats([{**r, "clv": None} for r in rows if lo <= r["edge"] < hi], now))
                                for k, lo, hi in (("2-3%", .02, .03), ("3-5%", .03, .05), ("5-10%", .05, .10), ("10%+", .10, 1))}
-                m["byKind"] = {k: _brief(_stats([{**r, "clv": None} for r in rows if r.get("kind") == k], now)) for k in ("line", "prop")}
         else:
             m["live"] = _stats([r for r in paper if r.get("m") == key], now)
             # earlier record: every main-market side with this signal, at its closing no-vig price (no vig to beat)

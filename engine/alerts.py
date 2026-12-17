@@ -54,6 +54,70 @@ def _am(x):
     return "" if x is None else (f"+{x}" if x > 0 else str(x))
 
 
+# ---- proven-only alerts (Dec 16, Vince: "only notifs for stuff that is proven working"). An edge, lag or steam alert goes out
+# only when the edge fits a Methods-board method that is adopted AND that method's own record for this kind of bet (game line,
+# prop, pick'em) is proven: PROVE_GAMES+ games, ROI above zero, ROI t >= PROVE_T clustered by game. The first read showed why
+# the kind matters: Price edge 5%+ props +17% (t 3.4) while its game lines ran -12%, and most edge alerts were game lines.
+PROVE_GAMES, PROVE_T = 100, 2.0
+
+
+def _proof(data_dir):
+    try:
+        M = json.load(open(os.path.join(data_dir, "stats", "methods.json")))
+        return {m["key"]: m for m in M.get("methods") or [] if m.get("status") == "adopted"}
+    except Exception:
+        return {}
+
+
+def _kind(e):
+    return "pick'em" if e.get("pickem") else "prop" if e.get("player") else "line"
+
+
+def _cell_ok(c):
+    return bool(c) and (c.get("games") or 0) >= PROVE_GAMES and (c.get("roi") or 0) > 0 and (c.get("roiT") or 0) >= PROVE_T
+
+
+def proven(e, proof):
+    """[(method key, name, record for this kind)] for the adopted methods this edge fits whose record on its kind is proven"""
+    import methods
+    r = {"edge": e.get("edge") or 0, "est": e.get("est"), "model": e.get("model"), "kind": _kind(e), "sup": e.get("support"),
+         "steam": e.get("fairMove"), "wk": (e.get("why") or {}).get("k"), "venue": e.get("book"), "fw": e.get("fairWeight"),
+         "mu": e.get("muted") or None}
+    out = []
+    for key, name, _d, src, rule in methods.METHODS:
+        if src != "edges" or key not in proof or key.startswith("take") or key == "alerted":
+            continue
+        try:
+            if not rule(r):
+                continue
+        except Exception:
+            continue
+        c = (proof[key].get("byKind") or {}).get(r["kind"])
+        if _cell_ok(c):
+            out.append((key, name, c))
+    out.sort(key=lambda x: -(x[2].get("roiT") or 0))
+    return out
+
+
+def _why_line(hits, kind):
+    k, name, c = hits[0]
+    kn = {"line": "game lines", "prop": "props", "pick'em": "pick'em"}[kind]
+    return f"  proven: {name} on {kn}, {(c['roi'] or 0) * 100:+.1f}% over {c['games']} games (t {c['roiT']})"
+
+
+def _log_sent(data_dir, now, kind, e, hits=()):
+    """track/alerts/sent.jsonl: what went out, so methods.py grades the alerts themselves ("Phone alerts sent")"""
+    try:
+        fn = os.path.join(data_dir, "track", "alerts", "sent.jsonl")
+        os.makedirs(os.path.dirname(fn), exist_ok=True)
+        with open(fn, "a") as f:
+            f.write(json.dumps({"t": now.isoformat(), "kind": kind, "gid": e.get("gameId"), "market": e.get("market"), "side": e.get("side"),
+                                "point": e.get("point"), "player": e.get("player"), "book": e.get("book"), "edge": e.get("edge"),
+                                "methods": [h[0] for h in hits]}) + "\n")
+    except Exception:
+        pass
+
+
 def send(data_dir, now, edges=(), opps=(), graded=(), log=print):
     cfg = _cfg(data_dir)
     if not cfg or not cfg.get("topic"):
@@ -75,10 +139,10 @@ def send(data_dir, now, edges=(), opps=(), graded=(), log=print):
             k = "o|" + o["kind"] + "|" + "|".join(l["book"] + l["label"] for l in o["legs"])
             if k in st["sent"]:
                 continue
-            if o["kind"] == "arb" and o["profit"] < cfg.get("minArb", 0.01):
-                continue
-            if o["kind"] == "middle" and not o.get("free") and o["ev"] < cfg.get("minMiddle", 0.02):
-                continue           # a no-risk middle always goes out, whatever its EV
+            if o["kind"] == "arb" and o["profit"] < cfg.get("minArb", 0.03):
+                continue           # Dec 16: Vince's 3% bar (was 1%); config/alerts.json minArb changes it
+            if o["kind"] == "middle" and not o.get("free") and (not cfg.get("middles") or o["ev"] < cfg.get("minMiddle", 0.02)):
+                continue           # a no-risk middle always goes out; an EV middle only with cfg middles: true (no graded record yet)
             fresh.append((k, o))
         fresh.sort(key=lambda x: (not x[1].get("free"), -(x[1].get("score") or 0)))
         if fresh:
@@ -105,12 +169,13 @@ def send(data_dir, now, edges=(), opps=(), graded=(), log=print):
                 st["sent"][k] = t
             n += 1
         # strong edges: not during quiet hours
+        proof = _proof(data_dir)
         if not _quiet(cfg, now):
             good = []
             for e in edges:
                 import policy
-                strong = policy.core(e) and (e.get("pickem") or (e.get("edge") or 0) >= policy.CORE or policy.backed(e)) \
-                    and (not e.get("player") or e.get("logic") == "agrees")       # game lines: no model vote (policy.py)
+                hits = proven(e, proof)
+                strong = policy.core(e) and bool(hits)
                 if e.get("live") or e.get("est") or not strong or e.get("supBand") in ("below", "beyond") or e.get("avoid") or (e.get("score") or 0) < cfg.get("minScore", 0.04) \
                         or (e.get("avail") is not None and e["avail"] < THIN) \
                         or (e.get("book") == "polymarket_us" and e.get("avail") is None):   # a few dollars behind it, or size unknown
@@ -121,14 +186,16 @@ def send(data_dir, now, edges=(), opps=(), graded=(), log=print):
                 k = f"e|{e['gameId']}|{e['label']}|{e['book']}"
                 if k in st["sent"]:
                     continue
-                good.append((k, e))
+                good.append((k, e, hits))
             if good:
                 body = "\n".join(f"{e['label']} {'pickem' if e.get('pickem') else _am(e.get('am'))} @ {e['bookName']} · edge {e['edge'] * 100:.1f}% · {e['league']}"
+                                 + "\n" + _why_line(h, _kind(e))
                                  + (f"\n  {e['why']['t']}" if (e.get('why') or {}).get('k') in ('lag', 'move') else "")
-                                 for k, e in good[:6])
+                                 for k, e, h in good[:6])
                 _post(cfg, f"{len(good)} new edge{'s' if len(good) > 1 else ''}", body, tags="chart_with_upwards_trend", click=click + "/#/edges")
-                for k, e in good[:6]:
+                for k, e, h in good[:6]:
                     st["sent"][k] = t
+                    _log_sent(data_dir, now, "edge", e, h)
                 n += 1
         # sharp move, venue lagging: the sharp books moved toward a side and one of Vince's venues hasn't followed yet.
         # Time-sensitive (minutes), so it gets its own alert, with the reason in plain words
@@ -139,6 +206,9 @@ def send(data_dir, now, edges=(), opps=(), graded=(), log=print):
                 if w.get("k") != "lag" or e.get("live") or e.get("muted") or e.get("avoid") or e.get("est") or (e.get("edge") or 0) < cfg.get("lagMinEdge", 0.02) \
                         or (e.get("avail") is not None and e["avail"] < THIN) or (e.get("book") == "polymarket_us" and e.get("avail") is None):
                     continue
+                hits = [h for h in proven(e, proof) if h[0] == "venue_lag"]
+                if not hits:
+                    continue       # Dec 16: "Sharp move, venue lagging" alerts wait until venue_lag is proven on game lines
                 k = f"lag|{e['gameId']}|{e['label']}|{e['book']}"
                 if k not in st["sent"]:
                     lag.append((k, e))
@@ -148,6 +218,7 @@ def send(data_dir, now, edges=(), opps=(), graded=(), log=print):
                       tags="zap", priority=4, click=click + "/#/edges")
                 for k, e in lag[:4]:
                     st["sent"][k] = t
+                    _log_sent(data_dir, now, "lag", e, [("venue_lag",)])
                 n += 1
         if graded and cfg.get("results"):
             body = "\n".join(f"{g['result'].upper()} {g['label']} {g.get('profit', '')}" for g in graded[:10])
@@ -203,6 +274,10 @@ def steam(data_dir, now, items, log=print):
         return 0
     st = _state(data_dir)
     n = 0
+    # Dec 16: the scanner only watches main game lines; its alerts wait until "Steam: fair just moved toward it" is proven on game
+    # lines (props +5.8% t 2.6, game lines +1% t 0.05 on the first read)
+    if not _cell_ok(((_proof(data_dir).get("steam_follow") or {}).get("byKind") or {}).get("line")):
+        return 0
     try:
         for i in sorted(items, key=lambda x: -x["edge"]):
             k = "s|" + i["id"]

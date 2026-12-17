@@ -408,7 +408,13 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   with the corpus passing.
 - `engine/alerts.py` phone alerts via ntfy (topic only in the private data repo config/alerts.json; shared to the owner-only
   Firestore private/alerts so the site's Phone alerts card can show setup and send a test): arbs/middles, strong new
-  edges (logic agrees, outside quiet hours), optional bet results; each item once (latest/alerts_state.json).
+  edges (outside quiet hours), optional bet results; each item once (latest/alerts_state.json). Proven only (Dec 16, Vince):
+  an edge / lag / steam alert needs an adopted Methods-board method it fits whose own record on its kind (methods byKind:
+  line / prop / pick'em) has 100+ games, ROI > 0 and t >= 2 (alerts.proven, PROVE_GAMES / PROVE_T); the alert names that
+  record. First read: game lines unproven everywhere (Price edge 5%+ lines -12%, venue lag +3% t 0.3, steam lines t 0.05), so
+  game-line edge, lag and steam-scanner alerts are held; props (5%+ +17% t 3.4, model backs, steam) and stale pick'em go out.
+  Arbs: verified only, minArb 3% (was 1%); EV middles held unless cfg middles: true (no graded record), no-risk middles always.
+  Sent edges are logged to track/alerts/sent.jsonl and graded as method "alerted" (Phone alerts sent).
 - Site sizing: Firestore `settings/owner` {bankroll, kelly, maxPct, unit} (Ledger > Analysis) drives the suggested stake on
   edges (half for model/estimated fairs), the log sheet's default stake and units in dollars; parlays down to one leg show a
   hedge to lock a result and its expected cost.
