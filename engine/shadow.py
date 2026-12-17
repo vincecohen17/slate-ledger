@@ -157,7 +157,6 @@ class Novig(_Venue):
 
 class ProphetX(_Venue):
     name, tick, fill_src = "prophetx", 0.005, "inferred"
-    FEE = 0.005
 
     def ids(self, pe, pe_opp, doc):
         lid, opp, eid = pe.get("lid"), pe_opp.get("lid"), _tail((doc.get("links") or {}).get("prophetx")).split("-")[-1]
@@ -165,8 +164,8 @@ class ProphetX(_Venue):
             return None
         return {"key": "prophetx:" + lid, "sid": lid, "opp": opp, "eid": int(eid)}
 
-    def cost(self, bid):
-        return bid * (1 + self.FEE)
+    def cost(self, bid):          # its fee schedule: makers pay 0.01 x P x (1 - P) a contract
+        return bid + 0.01 * bid * (1 - bid)
 
     def _behind(self, c):
         """(the best maker bid on our side, $1 contracts resting there, the market's matched total) from the other side's ladder"""

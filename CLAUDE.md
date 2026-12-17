@@ -567,9 +567,18 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   shows "Bet slip" (filled) or "Open" (game page) on edge cards (stake = the card's Kelly stake) and on each arb leg (that leg's stake).
   Nothing is placed: the app's own slip confirms. Not done: PrizePicks projection ids on pick'em edges; whether each link opens the
   phone app or the mobile site is the venue's doing (untested from here).
-- ProphetX taker fee (Dec 17): oddsmath.prophetx_fee = 1.15% of the stake (cost = price x 1.0115), from one of Vince's slips ($1.28 on
-  $111.29); config book "fee": "prophetx", so its costs, edges, arb legs, direct and fast prices are all-in. Whether it is charged on
-  stake or winnings, and on losing bets, is not pinned: the dearer reading is used. Shadow's maker fee guess (0.5%) is unchanged.
+- ProphetX fees (Dec 17, corrected the same day): its Fee Schedule for Straight Contracts (v1.1, Dec 9 2026, linked from
+  prophetx.co/t-c/trading-fees) charges at the trade, per contract: takers 0.025 x P x (1 - P), makers 0.01 x P x (1 - P); a market
+  order's fee comes out of the amount entered. oddsmath.prophetx_fee, config book "fee": "prophetx" (costs, edges, arb legs, direct and
+  fast prices all-in), makers.MAKER_FEE_K prophetx 0.01, shadow's ProphetX cost the same. Vince's Dec 17 fill ($1.28 on 208.69
+  contracts near 53.5%) agrees within 2 cents. The first try that morning (1.15% of the stake) overcharged favorites. Review sites
+  still describe the older "2% of net winnings" model. Parlay contracts have their own schedule (not modelled).
+- Arb legs' own EV (Dec 17): fast.js legEv(l) = fair x dec - 1 and valueLeg(legs) (the one leg at 2%+ when no other is); arb cards
+  show "EV +x%" on each leg and a "value side" pill, Today's arb rows the EV, so a pair whose value sits on one side can be bet one-sided.
+- VM in the Firebase project (Dec 17): tools/gcp/setup.sh detects the Firebase project (Realtime Database API on) and then needs no
+  service account key: the VM's own identity gets roles/firebasedatabase.admin and run.fastloop signs in with ApplicationDefault
+  when FIREBASE_SERVICE_ACCOUNT is absent. Linking billing moves Firebase from Spark to Blaze (same free quotas, overage charged, no
+  hard cap): the script stops with the link when billing is off and sets a $5 budget alert. Untested on Google Cloud from here.
 - App links, alerts and the Edges tab (Dec 17, later). ProphetX registers every www.prophetx.co path for its iPhone app (its
   apple-app-site-association), so its slip link should open the app; if it opens the web app, iOS has the domain set to the browser
   (long-press the button > Open in ProphetX resets it). Novig publishes no app registration on novig.com or app.novig.us: its native

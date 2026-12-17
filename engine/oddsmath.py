@@ -46,10 +46,10 @@ def novig_fee(p):
 
 
 def prophetx_fee(p):
-    """ProphetX taker fee per $1 contract: about 1.15% of the stake. One slip so far (Vince, Dec 17: $111.29 on Jokic over 8.5
-    assists, fee $1.28); whether it is charged on the stake or the winnings, and on losing bets, is not pinned yet, so this
-    takes the dearer reading (always charged). The feed's and the venue's own ladder prices are before it."""
-    return 0.0115 * p
+    """ProphetX taker fee per $1 contract: 0.025 x P x (1 - P), charged at the trade (its Fee Schedule for Straight Contracts,
+    v1.1, Dec 9 2026; makers pay 0.01 x P x (1 - P), in makers.MAKER_FEE_K). Vince's Dec 17 fill agrees within 2 cents.
+    The feed's and the venue's own ladder prices are before it."""
+    return 0.025 * p * (1 - p)
 
 
 FEES = {"kalshi": kalshi_fee, "polymarket": polymarket_fee, "novig": novig_fee, "prophetx": prophetx_fee}

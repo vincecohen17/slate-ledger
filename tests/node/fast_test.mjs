@@ -1,6 +1,6 @@
 // node tests/node/fast_test.mjs : fast prices laid over the board, and bet-slip links built from a venue's own ids
 import assert from "node:assert/strict";
-import { fastKey, fastOk, applyEdges, applyOpps, slipLink } from "../../site/js/fast.js";
+import { fastKey, fastOk, applyEdges, applyOpps, slipLink, legEv, valueLeg } from "../../site/js/fast.js";
 
 const T = "2026-12-17T20:00:00Z", now = Date.parse(T) + 30000;
 const e1 = { gameId: "g2", market: "player_points", side: "Over", point: 20.5, player: "P", book: "novig", am: -110, cost: 0.53, fair: 0.56, edge: 0.03, avail: 80 };
@@ -45,4 +45,12 @@ assert.equal(slipLink({ book: "kalshi", kt: "KXNBA1H-26DEC17ATLDEN-ATL:no" }), n
 assert.equal(slipLink({ book: "prizepicks", pp: "18247177-o-2.5" }), "https://app.prizepicks.com/?projections=18247177-o-2.5");
 assert.equal(slipLink({ book: "prizepicks" }), null);
 assert.equal(slipLink({ book: "bovada", vl: "https://www.bovada.lv/sports/x" }), null);       // game page only: not a slip
+// each arb leg's own EV at our fair, so a pair whose value sits on one side can be bet one-sided
+assert.ok(Math.abs(legEv({ fair: 0.5375, dec: 1.8752 }) - 0.0079) < 1e-4);
+assert.ok(Math.abs(legEv({ fair: 0.4625, dec: 2.45 }) - 0.1331) < 1e-4);
+assert.equal(legEv({ dec: 2 }), null); assert.equal(legEv({ fair: 0.5 }), null);
+assert.equal(valueLeg([{ fair: 0.5375, dec: 1.8752 }, { fair: 0.4625, dec: 2.45 }]), 1);      // only the second clears 2%
+assert.equal(valueLeg([{ fair: 0.52, dec: 2.0 }, { fair: 0.48, dec: 2.2 }]), -1);              // both have value: no single side
+assert.equal(valueLeg([{ fair: 0.5, dec: 1.95 }, { fair: 0.5, dec: 2.02 }]), -1);              // neither clears 2%
+assert.equal(valueLeg([{ dec: 2 }, { fair: 0.6, dec: 2 }]), 1);
 console.log("fast tests passed");

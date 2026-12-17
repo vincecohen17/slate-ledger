@@ -4,8 +4,13 @@
 # Run this in Google Cloud Shell (https://shell.cloud.google.com), signed in as yourself:
 #     curl -fsSL https://raw.githubusercontent.com/vincecohen17/slate-ledger/main/tools/gcp/setup.sh -o setup.sh && bash setup.sh
 #
-# What it makes, in the project you pick (use a project of its own, NOT the Firebase project: Compute Engine needs billing
-# on, and turning billing on for the Firebase project would move it off the free Spark plan):
+# Run it in the Slate Ledger Firebase project itself (simplest: the VM signs in to the database as itself, no key file) or in
+# any other project (then it asks for a Firebase service account key). Either way the project needs a billing account for
+# Compute Engine. Linking one to the Firebase project moves it from the Spark plan to Blaze: the free quotas stay the same,
+# but use past them is charged instead of cut off (Firestore reads past 50k a day cost cents, where Spark stops grading
+# until midnight). There is no hard spending cap on Blaze, so this script also sets a $5 budget alert.
+#
+# What it makes:
 #   - secrets in Secret Manager (you paste each one here; they are never printed, logged or written to the VM's disk)
 #   - one e2-micro VM in us-west1 (inside Google's always-free allowance) that runs `engine/run.py` in mode fastloop:
 #     every 20 seconds it re-reads the Kalshi / Novig / ProphetX prices on the board and publishes them. READ-ONLY:
@@ -29,7 +34,30 @@ if [ "${1:-}" = "remove" ]; then
   echo "Removed."; exit 0
 fi
 
+if [ "$(gcloud billing projects describe "$PROJECT" --format='value(billingEnabled)' 2>/dev/null)" != "True" ]; then
+  cat <<NOBILL
+This project has no billing account yet, and Compute Engine needs one (the VM itself stays in the free allowance).
+Link one here, then run this script again:
+  https://console.cloud.google.com/billing/linkedaccount?project=$PROJECT
+If this is the Firebase project, that link moves it to the Blaze plan (same free quotas; use past them is charged).
+NOBILL
+  exit 1
+fi
 gcloud services enable compute.googleapis.com secretmanager.googleapis.com --project "$PROJECT"
+# Is this the Firebase project (it has a Realtime Database)? Then the VM signs in as itself and no key file is needed.
+SAME=""
+if gcloud services list --enabled --project "$PROJECT" --filter="config.name=firebasedatabase.googleapis.com" --format="value(config.name)" 2>/dev/null | grep -q firebasedatabase; then SAME=1; fi
+[ -n "$SAME" ] && echo "This is the Firebase project: the VM will use its own identity for the database (no service account key)." \
+               || echo "This is not the Firebase project: a Firebase service account key is needed."
+# a budget alert (an email at 50% and 100% of \$5 a month): Blaze has no hard cap
+BA="$(gcloud billing projects describe "$PROJECT" --format='value(billingAccountName)' 2>/dev/null | sed 's#billingAccounts/##')"
+if [ -n "$BA" ] && ! gcloud billing budgets list --billing-account "$BA" --format='value(displayName)' 2>/dev/null | grep -q "slate-ledger 5"; then
+  gcloud services enable billingbudgets.googleapis.com --project "$PROJECT" >/dev/null 2>&1 || true
+  gcloud billing budgets create --billing-account "$BA" --display-name "slate-ledger 5" --budget-amount 5USD \
+    --threshold-rule percent=0.5 --threshold-rule percent=1.0 --filter-projects "projects/$PROJECT" >/dev/null 2>&1 \
+    && echo "Budget alert set: emails at \$2.50 and \$5 a month." \
+    || echo "Could not set the budget alert here. Set one by hand: https://console.cloud.google.com/billing/budgets"
+fi
 
 # ---- secrets: pasted here, stored in Secret Manager ----
 ask() {   # ask <NAME> <what to paste>
@@ -42,7 +70,7 @@ ask() {   # ask <NAME> <what to paste>
   if [ -s "$tmp" ]; then gcloud secrets create "$name" --project "$PROJECT" --replication-policy automatic --data-file "$tmp" >/dev/null && echo "  stored."; else echo "  skipped."; fi
   rm -f "$tmp"
 }
-ask FIREBASE_SERVICE_ACCOUNT "The service account JSON for the Slate Ledger Firebase project. Best: a new service account there with only the
+[ -n "$SAME" ] || ask FIREBASE_SERVICE_ACCOUNT "The service account JSON for the Slate Ledger Firebase project. Best: a new service account there with only the
 'Firebase Realtime Database Admin' role (Firebase console > Project settings > Service accounts > Manage permissions > Create).
 The whole JSON file's text."
 ask NOVIG_KEY_ID "Novig API key id. Best: a read-only key (tools/novig_readonly_key.py makes one); the loop only reads."
@@ -57,6 +85,8 @@ gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$SA@$
   --role roles/secretmanager.secretAccessor --condition None >/dev/null
 gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$SA@$PROJECT.iam.gserviceaccount.com" \
   --role roles/logging.logWriter --condition None >/dev/null
+[ -n "$SAME" ] && gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$SA@$PROJECT.iam.gserviceaccount.com" \
+  --role roles/firebasedatabase.admin --condition None >/dev/null
 
 # ---- what the VM does on every boot ----
 STARTUP="$(mktemp)"
@@ -80,7 +110,7 @@ mkdir -p data/latest
 for s in FIREBASE_SERVICE_ACCOUNT NOVIG_KEY_ID NOVIG_PRIVATE_KEY PROPHETX_ACCESS_KEY PROPHETX_SECRET_KEY; do
   v="$(gcloud secrets versions access latest --secret "slate-$s" 2>/dev/null)" && export "$s=$v"
 done
-[ -n "${FIREBASE_SERVICE_ACCOUNT:-}" ] || { echo "no FIREBASE_SERVICE_ACCOUNT secret: nothing to publish to"; sleep 300; exit 1; }
+# no FIREBASE_SERVICE_ACCOUNT secret = a VM inside the Firebase project: the engine signs in as the VM itself
 export MODE=fastloop DATA_DIR=/opt/slate/data FAST_EVERY_S="${FAST_EVERY_S:-20}" PYTHONUNBUFFERED=1
 exec venv/bin/python app/engine/run.py
 RUN
@@ -111,7 +141,8 @@ if gcloud compute instances describe "$VM" --zone "$ZONE" --project "$PROJECT" >
 else
   gcloud compute instances create "$VM" --project "$PROJECT" --zone "$ZONE" --machine-type e2-micro \
     --image-family debian-12 --image-project debian-cloud --boot-disk-size 30GB --boot-disk-type pd-standard \
-    --service-account "$SA@$PROJECT.iam.gserviceaccount.com" --scopes cloud-platform \
+    --service-account "$SA@$PROJECT.iam.gserviceaccount.com" \
+    --scopes cloud-platform,userinfo-email,https://www.googleapis.com/auth/firebase.database \
     --metadata-from-file startup-script="$STARTUP" >/dev/null
   echo "VM created."
 fi

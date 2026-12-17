@@ -57,3 +57,11 @@ export function slipLink(x, stake) {
   }
   return null;
 }
+
+// An arb leg's own expected value at our fair (its all-in price against the sharp no-vig chance), or null without a fair.
+export const legEv = (l) => (l && l.fair != null && l.dec ? l.fair * l.dec - 1 : null);
+// The one leg that carries the value: its EV is 2%+ and no other leg's is. -1 when both or neither do.
+export function valueLeg(legs, min = 0.02) {
+  const hot = (legs || []).map(legEv).map((v, i) => (v != null && v >= min ? i : -1)).filter((i) => i >= 0);
+  return hot.length === 1 ? hot[0] : -1;
+}

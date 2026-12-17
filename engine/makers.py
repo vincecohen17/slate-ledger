@@ -48,7 +48,7 @@ import oddsmath as M
 VENUES = ("kalshi", "polymarket_us", "novig", "prophetx")
 TICK = {"kalshi": 0.01, "polymarket_us": 0.01, "novig": 0.005, "prophetx": 0.005}
 # maker fee per contract = k x p x (1 - p); assumptions to verify against each venue's fee page
-MAKER_FEE_K = {"kalshi": 0.0175, "polymarket_us": 0.0, "novig": 0.0, "prophetx": 0.0}
+MAKER_FEE_K = {"kalshi": 0.0175, "polymarket_us": 0.0, "novig": 0.0, "prophetx": 0.01}      # ProphetX: its fee schedule v1.1 (Dec 9 2026)
 MIN_EDGE, CANCEL_EDGE, AHEAD_H, LOCK_MIN = 0.05, 0.005, 96, 0.03
 SHOW_EDGE = 0.10    # the site's default bar (Vince: 10%+ if it fills)
 # eats per hour of a resting level by kind and hours to start (upper bound), Nov 8-17 study; venue multipliers vs average

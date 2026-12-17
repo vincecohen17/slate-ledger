@@ -884,8 +884,9 @@ def fastloop():
     import fastbooks
     import firebase_admin
     from firebase_admin import credentials
-    if not firebase_admin._apps:            # the box's key may be a Realtime Database-only account: no Firestore client here
-        firebase_admin.initialize_app(credentials.Certificate(json.loads(os.environ["FIREBASE_SERVICE_ACCOUNT"])))
+    if not firebase_admin._apps:            # no Firestore client here: the box only needs the Realtime Database
+        sa = os.environ.get("FIREBASE_SERVICE_ACCOUNT")     # a key, or (a VM inside the Firebase project) the VM's own identity
+        firebase_admin.initialize_app(credentials.Certificate(json.loads(sa)) if sa else credentials.ApplicationDefault())
     lp, n, bad = fastbooks.Loop(DATA_DIR, log=log, who=os.environ.get("FAST_WHO", "box")), 0, 0
     once = os.environ.get("FAST_ONCE") or os.environ.get("GITHUB_ACTIONS")      # on GitHub: one pass, as a check
     log(f"fast loop: every {fastbooks.EVERY_S} s")

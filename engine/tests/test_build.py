@@ -640,12 +640,17 @@ def test_fastbooks():
     assert FB.source([], [])["rows"] == []
 
 def test_prophetx_fee():
-    """ProphetX takers pay about 1.15% of the stake (Vince's Dec 17 slip: $1.28 on $111.29), so its all-in cost is the price x 1.0115"""
-    assert abs(M.prophetx_fee(111.29 / 208.69) * 208.69 - 1.28) < 0.005
-    assert abs(M.all_in_prob(0.5, "prophetx") - 0.50575) < 1e-9
+    """ProphetX's fee schedule for straight contracts (v1.1, Dec 9 2026): takers pay 0.025 x P x (1 - P) a contract, makers
+    0.01 x P x (1 - P), charged at the trade. Its own example: 100 contracts at $0.62 cost a taker $0.59, a maker $0.24."""
+    import makers
+    assert round(M.prophetx_fee(0.62) * 100, 2) == 0.59
+    assert round(makers.MAKER_FEE_K["prophetx"] * 0.62 * 0.38 * 100, 2) == 0.24
+    assert abs(M.all_in_prob(0.5, "prophetx") - 0.50625) < 1e-9
+    assert abs(M.all_in_prob(0.9, "prophetx") - 0.90225) < 1e-9          # favorites pay little: the fee shrinks with (1 - P)
     assert C.book("prophetx").get("fee") == "prophetx"
-    pe = build._price_entry(2.0, C.book("prophetx").get("fee"), 0.53)
-    assert abs(pe["cost"] - 0.5058) < 2e-4 and abs(pe["edge"] - (0.53 - pe["cost"])) < 1e-9, pe
+    # Vince's Dec 17 fill: 208.69 contracts near 53.5% showed a $1.28 fee; the schedule gives $1.30
+    assert abs(M.prophetx_fee(0.5349) * 208.69 - 1.28) < 0.03
+
 
 def test_slip_links():
     """the engine builds the same bet-slip links as the site (fast.js slipLink) and puts them on phone alerts as buttons"""
