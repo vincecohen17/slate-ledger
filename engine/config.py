@@ -103,7 +103,7 @@ BOOKS = {
     "pinnacle":       {"name": "Pinnacle",        "kind": "sharp",    "weight": 4.0},
     "betfair_ex_eu":  {"name": "Betfair Ex",      "kind": "exchange", "weight": 3.0},
     "matchbook":      {"name": "Matchbook",       "kind": "exchange", "weight": 2.5},
-    "novig":          {"name": "Novig",           "kind": "exchange", "weight": 2.0, "venue": True},
+    "novig":          {"name": "Novig",           "kind": "exchange", "weight": 2.0, "venue": True, "fee": "novig"},
     "prophetx":       {"name": "ProphetX",        "kind": "exchange", "weight": 2.0, "venue": True},
     "kalshi":         {"name": "Kalshi",          "kind": "exchange", "weight": 1.5, "venue": True, "fee": "kalshi"},
     "polymarket_us":  {"name": "Polymarket US",   "kind": "exchange", "weight": 1.5, "venue": True, "fee": "polymarket"},

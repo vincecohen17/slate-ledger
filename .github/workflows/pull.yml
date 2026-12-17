@@ -12,7 +12,7 @@ on:
     - cron: "*/5 * * * *"
 # in-play pulls run in their own lane so a long pre-game pull never holds them up
 # the watcher (mode watch: open bets every minute, a long job) shares the live lane, so only one of them runs at a time
-concurrency: { group: "pull-${{ (github.event.inputs.mode == 'live' || github.event.inputs.mode == 'watch') && 'live' || (github.event.inputs.mode == 'history' || github.event.inputs.mode == 'backtest' || github.event.inputs.mode == 'devigtest') && github.event.inputs.mode || 'main' }}", cancel-in-progress: false }
+concurrency: { group: "pull-${{ (github.event.inputs.mode == 'live' || github.event.inputs.mode == 'watch') && 'live' || (github.event.inputs.mode == 'history' || github.event.inputs.mode == 'backtest' || github.event.inputs.mode == 'devigtest' || github.event.inputs.mode == 'exchprobe' || github.event.inputs.mode == 'shadow') && github.event.inputs.mode || 'main' }}", cancel-in-progress: false }
 permissions:
   contents: read
   actions: write        # a long history backfill asks for its next run

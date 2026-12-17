@@ -39,7 +39,13 @@ def polymarket_fee(p):
     return 0.05 * p * (1 - p)
 
 
-FEES = {"kalshi": kalshi_fee, "polymarket": polymarket_fee}
+def novig_fee(p):
+    """Novig taker fee per $1 contract: 0.03 p (1 - p). Measured on Vince's own fills (Dec 15: a 40.0% price cost 40.72%,
+    a 33.0% price 33.67%); the feed's Novig price is before it. Makers pay nothing."""
+    return 0.03 * p * (1 - p)
+
+
+FEES = {"kalshi": kalshi_fee, "polymarket": polymarket_fee, "novig": novig_fee}
 
 
 def all_in_prob(price_prob, fee_model=None):

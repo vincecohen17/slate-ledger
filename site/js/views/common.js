@@ -52,7 +52,7 @@ export function edgeCard(e) {
         ${e.last10?.length ? `<span class="l10">${spark(e.last10, e.point, { side: (e.label.match(/ (Over|Under) /) || [])[1] })}<span>last ${e.last10.length}: ${hitRate(e.last10, e.point, (e.label.match(/ (Over|Under) /) || [])[1])}</span></span>` : ""}
         ${e.logic ? `<span class="pill ${e.logic === "agrees" ? "logic-a" : e.logic === "disagrees" ? "logic-d" : ""}" title="Our sports model gives this ${prob(e.modelP, 1)}, a fair price of ${oddsTxtP(e.modelP)}${e.ctx?.length ? ". Context in the model: " + esc(e.ctx.join(" · ")) : ""}">${e.logic === "agrees" ? "▲ logic agrees" : e.logic === "disagrees" ? "▼ logic disagrees" : "• logic neutral"} · model ${bothP(e.modelP)}</span>` : ""}</div>
       <span class="col" style="gap:4px"><button class="btn sm ghost" data-log='${esc(JSON.stringify({ label: e.label, gameId: e.gameId, league: e.league, matchup: e.matchup, commence: e.commence, market: e.market, side: e.side, point: e.point, player: e.player || null, team: e.team || null, am: e.am, venue: e.book, venueName: e.bookName, fair: e.fair, source: e.live ? "live" : "edge", live: !!e.live, why: e.why?.k || null, whyText: e.why?.t || null }))}'>Log</button>
-      ${e.live ? "" : labBtn({ gameId: e.gameId, market: e.market, side: e.side, point: e.point, player: e.player || null, team: e.team || null, pickem: e.pickem ? e.book : null }, { venue: e.book })}</span>
+      ${e.live ? "" : labBtn({ gameId: e.gameId, market: e.market, side: e.side, point: e.point, player: e.player || null, team: e.team || null, pickem: e.pickem ? e.book : null }, { venue: e.book })}${openBtn(e)}</span>
     </div>
   </div>`;
 }
@@ -264,6 +264,13 @@ export function logSheet(pre = {}) {
     };
   });
 }
+
+// one tap from an edge to the venue (Dec 16): ProphetX opens with this exact line in the bet slip (its own add-to-slip link),
+// the other exchanges open the game's page. You still confirm the bet in the app: nothing is placed from here.
+export const openBtn = (e) => {
+  const href = e.lid && e.book === "prophetx" ? `https://www.prophetx.co/?action=addtobetslip&lineID=${encodeURIComponent(e.lid)}&currency=cash` : (e.vl && /^https:\/\//.test(e.vl) ? e.vl : null);
+  return href ? `<a class="btn sm ghost" href="${esc(href)}" target="_blank" rel="noopener" title="${e.lid ? "Opens ProphetX with this line in the bet slip" : `Opens this game in ${esc(e.bookName || e.book)}`}">${e.lid ? "Bet slip" : "Open"} ↗</a>` : "";
+};
 
 // a "+ Lab" button: sends the bet (game, market, side, that side's own line, player; pick'em app if any) to the Bet Lab
 export const labBtn = (spec, opts = {}, text = "+ Lab") => `<button class="btn sm ghost" title="Open in the Bet Lab" data-tolab='${esc(JSON.stringify({ spec, opts }))}'>${text}</button>`;

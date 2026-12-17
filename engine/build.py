@@ -137,6 +137,8 @@ def _finish_line(line, quotes, outcomes):
             lim = (q.get("lim") or {}).get(o)
             if lim is not None:
                 pe["avail"] = int(round(lim))
+            if (q.get("lk") or {}).get(o):
+                pe["lid"] = q["lk"][o]
             prices[o] = pe
             if stale:
                 continue
@@ -227,6 +229,8 @@ def _collect(bookmakers, market_key, keyfn):
             L = lines.setdefault(lid, {"point": pt, "quotes": {}})
             q = L["quotes"].setdefault(b["key"], {"book": b, "dec": {}, "probs": {}, "updated": upd})
             q["dec"][lab] = o["price"]
+            if b["key"] == "prophetx" and "lineID=" in (o.get("link") or ""):     # its bet-slip id for this exact line
+                q.setdefault("lk", {})[lab] = o["link"].split("lineID=")[1].split("&")[0]
             if o.get("bet_limit") is not None:   # exchanges: dollars on offer at this price
                 q.setdefault("lim", {})[lab] = o["bet_limit"]
             back_p = M.implied_from_decimal(o["price"])
@@ -238,6 +242,14 @@ def _collect(bookmakers, market_key, keyfn):
 
 # ---------------------------------------------------------------------------
 # Game lines
+
+LINK_VENUES = ("novig", "prophetx", "polymarket_us", "kalshi")
+
+
+def venue_links(ev):
+    """{venue: its own page for this game} from a pull made with includeLinks (Dec 16): one tap from an edge to the app"""
+    return {bm["key"]: bm["link"] for bm in ev.get("bookmakers") or [] if bm.get("key") in LINK_VENUES and bm.get("link")}
+
 
 def build_game(ev, label):
     home, away = ev["home_team"], ev["away_team"]
@@ -287,6 +299,7 @@ def build_game(ev, label):
             l["isMain"] = True
 
     return {
+        "links": venue_links(ev),
         "id": ev["id"], "sport": ev["sport_key"], "league": label,
         "home": home, "away": away, "commence": ev["commence_time"],
         "lines": lines,
@@ -309,6 +322,8 @@ def base_market(mk):
 
 def add_extra_lines(ev, game):
     """Append every non-player market of an event payload to the game doc's lines."""
+    if venue_links(ev):
+        game.setdefault("links", {}).update(venue_links(ev))
     home, away = ev["home_team"], ev["away_team"]
     bms = ev.get("bookmakers", [])
     markets = sorted({m["key"] for bm in bms for m in bm.get("markets", []) if not is_player_market(m["key"])})
@@ -767,7 +782,7 @@ def build_props(ev, label):
                 for l in plines:
                     l["mean"] = round(mean, 2)
         if rows:
-            docs[mk] = {"id": ev["id"], "sport": ev["sport_key"], "league": label,
+            docs[mk] = {"links": venue_links(ev), "id": ev["id"], "sport": ev["sport_key"], "league": label,
                         "home": ev["home_team"], "away": ev["away_team"],
                         "commence": ev["commence_time"], "market": mk, "rows": rows}
     return docs
@@ -825,6 +840,8 @@ def edges(game_docs, prop_docs, min_edge=C.EDGE_LEAN, min_weight=2.0):
                         "matchup": f"{doc['away']} @ {doc['home']}", "market": line.get("market") or doc.get("market"),
                         "side": o, "point": pt, "team": line.get("team"),
                         "label": label(o), "book": q["book"], "bookName": q["name"], "avail": pe.get("avail"),
+                        **({"lid": pe["lid"]} if pe.get("lid") else {}),
+                        **({"vl": doc["links"][q["book"]]} if (doc.get("links") or {}).get(q["book"]) else {}),
                         "am": pe.get("allInAm", pe["am"]), "cost": pe.get("cost"), "fair": line["fair"][o],
                         "fairAm": line["fairAm"][o], "edge": e, "ev": pe.get("ev"),
                         "fairWeight": line["fairWeight"], "model": bool(line.get("modelFair")), "est": bool(line.get("oneSided")),

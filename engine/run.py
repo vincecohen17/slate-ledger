@@ -1561,6 +1561,10 @@ def main():
     if MODE == "splitsprobe":
         import market
         return market.probe(DATA_DIR, log)
+    if MODE == "exchprobe":      # what the exchanges' own public APIs return (read-only, no Odds API calls)
+        import kalshi
+        kalshi.probe(DATA_DIR, log=log)
+        return
     if MODE == "devigtest":      # which de-vig is right for game lines (Dec 16): replays closes, no API calls
         import devigtest
         devigtest.run(DATA_DIR, log=log)
