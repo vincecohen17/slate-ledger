@@ -104,7 +104,7 @@ BOOKS = {
     "betfair_ex_eu":  {"name": "Betfair Ex",      "kind": "exchange", "weight": 3.0},
     "matchbook":      {"name": "Matchbook",       "kind": "exchange", "weight": 2.5},
     "novig":          {"name": "Novig",           "kind": "exchange", "weight": 2.0, "venue": True, "fee": "novig"},
-    "prophetx":       {"name": "ProphetX",        "kind": "exchange", "weight": 2.0, "venue": True},
+    "prophetx":       {"name": "ProphetX",        "kind": "exchange", "weight": 2.0, "venue": True, "fee": "prophetx"},
     "kalshi":         {"name": "Kalshi",          "kind": "exchange", "weight": 1.5, "venue": True, "fee": "kalshi"},
     "polymarket_us":  {"name": "Polymarket US",   "kind": "exchange", "weight": 1.5, "venue": True, "fee": "polymarket"},
     "polymarket":     {"name": "Polymarket",      "kind": "exchange", "weight": 1.0, "fee": "polymarket"},
@@ -360,3 +360,28 @@ def venue_ids(pe, prices=None, o=None):
         if opp.get("nid"):
             out["onid"] = opp["nid"]
     return out
+
+
+def slip_link(x, stake=None):
+    """a link that opens the venue with this exact bet in its slip, or None when the venue only has a game page (the site's
+    fast.js slipLink, kept the same). x: an edge or an arb leg carrying venue_ids (+ vl, its game page, for Kalshi's path)"""
+    b = x.get("book")
+    if b == "novig" and x.get("nid"):
+        return f"https://novig.com/events/{x['nid']}/oddsapi/{round(float(stake), 2):g}" if stake and stake > 0 else f"https://novig.com/events/{x['nid']}/oddsapi/0"
+    if b == "prophetx" and x.get("lid"):
+        return f"https://www.prophetx.co/?action=addtobetslip&lineID={x['lid']}&currency=cash"
+    if b == "prizepicks" and x.get("pp"):
+        return f"https://app.prizepicks.com/?projections={x['pp']}"
+    if b == "kalshi" and x.get("kt") and x.get("vl"):
+        ticker, _, side = x["kt"].partition(":")
+        event, series = "-".join(ticker.split("-")[:-1]), ticker.split("-")[0]
+        parts = x["vl"].split("?")[0].split("/markets/")
+        slug = parts[1].split("/")[1] if len(parts) > 1 and len(parts[1].split("/")) > 1 else None
+        return f"https://kalshi.com/markets/{series}/{slug}/{event}?marketTicker={ticker}&orderSide={side or 'yes'}" if slug and event else None
+    return None
+
+
+def open_link(x, stake=None):
+    """the slip link, else the venue's page for the game (https only), else None"""
+    vl = x.get("vl")
+    return slip_link(x, stake) or (vl if isinstance(vl, str) and vl.startswith("https://") else None)

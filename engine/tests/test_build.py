@@ -1,3 +1,4 @@
+import json
 """Self-tests on synthetic data (no real odds in this public repo)."""
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -637,6 +638,38 @@ def test_fastbooks():
     assert FB.key(edges[3]) not in out and FB.key(edges[4]) not in out                # venue not read / not an exchange
     assert abs(out["k1#1"]["c"] - n["c"]) < 1e-4 and "k1#0" not in out
     assert FB.source([], [])["rows"] == []
+
+def test_prophetx_fee():
+    """ProphetX takers pay about 1.15% of the stake (Vince's Dec 17 slip: $1.28 on $111.29), so its all-in cost is the price x 1.0115"""
+    assert abs(M.prophetx_fee(111.29 / 208.69) * 208.69 - 1.28) < 0.005
+    assert abs(M.all_in_prob(0.5, "prophetx") - 0.50575) < 1e-9
+    assert C.book("prophetx").get("fee") == "prophetx"
+    pe = build._price_entry(2.0, C.book("prophetx").get("fee"), 0.53)
+    assert abs(pe["cost"] - 0.5058) < 2e-4 and abs(pe["edge"] - (0.53 - pe["cost"])) < 1e-9, pe
+
+def test_slip_links():
+    """the engine builds the same bet-slip links as the site (fast.js slipLink) and puts them on phone alerts as buttons"""
+    import alerts as A
+    assert C.slip_link({"book": "novig", "nid": "abc"}, 51.93) == "https://novig.com/events/abc/oddsapi/51.93"
+    assert C.slip_link({"book": "novig", "nid": "abc"}) == "https://novig.com/events/abc/oddsapi/0"
+    assert C.slip_link({"book": "prophetx", "lid": "L9"}) == "https://www.prophetx.co/?action=addtobetslip&lineID=L9&currency=cash"
+    k = {"book": "kalshi", "kt": "KXNBA1H-26DEC17ATLDEN-ATL:yes", "vl": "https://kalshi.com/markets/KXNBAGAME/professional-basketball-game/KXNBAGAME-26DEC17ATLDEN"}
+    assert C.slip_link(k) == "https://kalshi.com/markets/KXNBA1H/professional-basketball-game/KXNBA1H-26DEC17ATLDEN?marketTicker=KXNBA1H-26DEC17ATLDEN-ATL&orderSide=yes"
+    assert C.slip_link({"book": "kalshi", "kt": "T-A:no"}) is None
+    assert C.slip_link({"book": "prizepicks", "pp": "18247177-o-2.5"}) == "https://app.prizepicks.com/?projections=18247177-o-2.5"
+    bv = {"book": "bovada", "name": "Bovada", "vl": "https://www.bovada.lv/sports/x"}
+    assert C.slip_link(bv) is None and C.open_link(bv) == "https://www.bovada.lv/sports/x"
+    assert C.open_link({"book": "bovada", "vl": "javascript:alert(1)"}) is None and C.open_link({"book": "dabble_us_dfs"}) is None
+    # an arb alert: the sportsbook leg's button first (its price is the one that disappears), then the exchange's slip
+    arb = {"legs": [{"book": "novig", "name": "Novig", "nid": "abc", "exch": True}, bv]}
+    acts = json.loads(A.arb_actions(arb))
+    assert [a["label"] for a in acts] == ["1. Bovada", "2. Novig slip"] and acts[1]["url"].endswith("/oddsapi/0") and acts[0]["action"] == "view", acts
+    assert A.arb_actions({"legs": [{"book": "dabble_us_dfs", "name": "Dabble"}]}) is None
+    es = [{"book": "prophetx", "bookName": "ProphetX", "lid": "L9", "label": "Nikola Jokić Over 8.5 assists, alt"}, {"book": "underdog", "bookName": "Underdog", "label": "x"},
+          bv | {"bookName": "Bovada", "label": "A"}, k | {"bookName": "Kalshi", "label": "B"}, {"book": "novig", "bookName": "Novig", "nid": "z", "label": "C"}]
+    acts = json.loads(A.edge_actions(es))
+    assert len(acts) == 3 and acts[0]["label"].startswith("ProphetX: Nikola Joki") and all(ord(c) < 128 for c in A.edge_actions(es)), acts
+    assert A.edge_actions([]) is None
 
 
 if __name__ == "__main__":

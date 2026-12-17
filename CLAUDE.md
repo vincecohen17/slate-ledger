@@ -567,6 +567,18 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   shows "Bet slip" (filled) or "Open" (game page) on edge cards (stake = the card's Kelly stake) and on each arb leg (that leg's stake).
   Nothing is placed: the app's own slip confirms. Not done: PrizePicks projection ids on pick'em edges; whether each link opens the
   phone app or the mobile site is the venue's doing (untested from here).
+- ProphetX taker fee (Dec 17): oddsmath.prophetx_fee = 1.15% of the stake (cost = price x 1.0115), from one of Vince's slips ($1.28 on
+  $111.29); config book "fee": "prophetx", so its costs, edges, arb legs, direct and fast prices are all-in. Whether it is charged on
+  stake or winnings, and on losing bets, is not pinned: the dearer reading is used. Shadow's maker fee guess (0.5%) is unchanged.
+- App links, alerts and the Edges tab (Dec 17, later). ProphetX registers every www.prophetx.co path for its iPhone app (its
+  apple-app-site-association), so its slip link should open the app; if it opens the web app, iOS has the domain set to the browser
+  (long-press the button > Open in ProphetX resets it). Novig publishes no app registration on novig.com or app.novig.us: its native
+  app needs a link format we don't have yet (ask Vince for a link the Novig app's own Share makes). PrizePicks: its add-pick link
+  rides on dfs rows and pick'em edges as pp ("<projection>-o|u-<line>"; build._parse_quotes), fast.js / config.slip_link build it.
+  config.slip_link / open_link mirror fast.js slipLink; phone alerts carry up to three ntfy action buttons (alerts.arb_actions: the
+  sportsbook leg first, then the exchange slip; alerts.edge_actions: one per edge). Arb cards mark the sportsbook leg "place first".
+  Edges tab: a quiet board is one line (no empty Just moved / Driven by the market sections), the playbook card and the ranking note
+  sit under folds, venue chips scroll sideways on a phone: the list starts on the first screen.
 - Fast books (`engine/fastbooks.py`, Dec 17): exchange prices kept current between full runs. Each pre-game run publishes RTDB
   pre/fastsrc (+ pre/fastsrcAt): the published edges (first 400) and arb legs at Kalshi / Novig / ProphetX with their ids and fair
   (publish_source; latest/fastsrc_state.json). A pass (Loop.step) re-reads just those books through direct.Books (Kalshi by ticker,

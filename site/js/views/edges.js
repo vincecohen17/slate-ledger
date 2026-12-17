@@ -35,10 +35,12 @@ function oppCard(o) {
   const ret = o.legs.map((l, i) => st[i] * l.dec);
   const head = (o.live ? `<span class="pill neg">LIVE</span> ` : "") + (o.kind === "arb" ? `<span class="pill pos">arb +${(o.profit * 100).toFixed(2)}%</span>`
     : o.free ? `<span class="pill pos">no-risk middle · +${(o.worst * 100).toFixed(1)}% either way</span>` : `<span class="pill s">middle · EV ${pct(o.ev)}</span>`);
+  // one sportsbook leg against an exchange leg: the sportsbook goes first (its price is the one that vanishes)
+  const first = o.legs.length === 2 && o.legs.filter((l) => l.exch).length === 1 ? o.legs.findIndex((l) => !l.exch) : -1;
   return `<div class="card op-card ${o.suspect ? "op-sus" : ""}">
     <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap">${head}<span class="tiny muted">${esc(o.league)} · ${esc(o.matchup)} · ${fmtTime(o.commence)}</span></div>
     ${o.suspect ? `<div class="tiny neg" style="margin-top:4px">Too good to be true? A leg is far from the sharp fair: check the venue's rules (void on DNP, overtime) and that the price is live before placing either side.</div>` : ""}
-    <div class="col" style="gap:6px;margin-top:8px">${o.legs.map((l, i) => `<div class="op-leg">${bookLogo(l.book, l.name, 22)}<span class="col" style="gap:0;min-width:0"><b class="op-lab">${esc(l.label)}</b><span class="tiny muted">${esc(l.name)}${l.fair != null ? ` · fair ${prob(l.fair)}` : ""}${l.age != null ? ` · <span class="op-age ${legAge(o, l) > 5 ? "neg" : ""}" data-a="${l.age}" data-at="${esc(o.at || "")}" title="how long ago we pulled this price (keeps counting while the page is open)">${ageTxt(legAge(o, l))}</span>` : ""}</span>
+    <div class="col" style="gap:6px;margin-top:8px">${o.legs.map((l, i) => `<div class="op-leg">${bookLogo(l.book, l.name, 22)}<span class="col" style="gap:0;min-width:0"><b class="op-lab">${esc(l.label)}</b><span class="tiny muted">${first === i ? `<span class="pill s" title="Sportsbook prices change without notice and the exchange side usually holds for a moment: place this leg first, then take the other at the best price there">place first</span> ` : ""}${esc(l.name)}${l.fair != null ? ` · fair ${prob(l.fair)}` : ""}${l.age != null ? ` · <span class="op-age ${legAge(o, l) > 5 ? "neg" : ""}" data-a="${l.age}" data-at="${esc(o.at || "")}" title="how long ago we pulled this price (keeps counting while the page is open)">${ageTxt(legAge(o, l))}</span>` : ""}</span>
         <span class="tiny op-hold">${l.holdTo != null ? `works to <b class="num">${odds(l.holdTo)}</b>${centsTag(l.holdTo, l.book) ? ` (${centsTag(l.holdTo, l.book)})` : ""}` : ""}${availPill(l, st[i])}</span></span>
       <span class="col" style="align-items:flex-end;gap:0"><b class="num">${odds(l.am)}</b>${centsTag(l.am, l.book) ? `<span class="tiny muted">${centsTag(l.am, l.book)} in app</span>` : ""}</span><span class="col" style="align-items:flex-end;gap:3px"><span class="num op-stake">${money(st[i])}</span>${openBtn(l, st[i])}</span></div>`).join("")}</div>
     ${o.moving ? `<div class="tiny neg" style="margin-top:6px"><b>Market on the move:</b> ${esc(o.moving)} in the last 45 min. Gaps like this usually close within minutes (one venue catches up or its order gets taken): check both prices in the apps before placing either leg.</div>`
@@ -170,26 +172,26 @@ export function renderEdges(el, slug) {
     return;
   }
   el.innerHTML = tabs + `<div class="bar">${chips("league", leagues)}<span class="spacer"></span>${chips("type", ["All", "Lines", "Props", "Pick'em"])}</div>
-    ${(() => { const si = steamItems(F.league);
+    ${(() => { const si = steamItems(F.league), md = marketDriven(items);
       const at = S.steam?.at ? Math.max(0, Math.round((Date.now() - new Date(S.steam.at)) / 60000)) : null;
-      return `<div class="sec-title">⚡ Just moved${si.length ? ` (${si.length})` : ""}<span class="line"></span></div>
-        ${si.length ? `<p class="note">A sharp book just moved and these venues are still at the old price. Windows are usually minutes: check the app's price, then grab it. Scanned every 2 minutes${at != null ? `, last ${at <= 0 ? "just now" : `${at} min ago`}` : ""}.</p>${steamList(si)}`
-          : `<p class="note">Nothing right now. Every 2 minutes the sharp books and your venues are compared on the main lines for games in the next 6 hours; a move your venues haven't followed shows up here and on your phone${at != null ? ` (last scan ${at <= 0 ? "just now" : `${at} min ago`})` : " once the watcher is running"}.</p>`}`; })()}
+      const scan = at != null ? ` Last scan ${at <= 0 ? "just now" : `${at} min ago`}.` : "";
+      // quiet board: one line, not two empty sections
+      if (!si.length && !md.length) return `<div class="td-none" style="margin:6px 0 10px">No sharp move with a venue still behind right now. These come in bursts, and your phone gets an alert when one shows up.${scan}</div>`;
+      return `${si.length ? `<div class="sec-title">⚡ Just moved (${si.length})<span class="line"></span></div>
+          <p class="note">A sharp book just moved and these venues are still at the old price. Windows are minutes: check the app's price, then take it.${scan}</p>${steamList(si)}` : ""}
+        ${md.length ? `<div class="sec-title">Driven by the market right now (${md.length})<span class="line"></span></div>
+          ${whyRecord(S.reports?.edgecard, { compact: true })}
+          <div class="grid tight">${md.slice(0, 9).map(edgeCard).join("")}</div>${md.length > 9 ? `<div class="tiny muted">${md.length - 9} more under the Market-driven filter.</div>` : ""}` : ""}`; })()}
     ${liveE.length ? `<div class="sec-title"><span class="neg">●</span>&nbsp;Live now (${liveE.length})<span class="line"></span></div>
       <p class="note">In-play lines and props that beat the live sharp fair${S.live?.updated ? `, pulled ${Math.max(0, Math.round((Date.now() - new Date(S.live.updated)) / 60000))} min ago` : ""}. Live prices move with every play, so check the app's price before you bet; logging one records it as a live bet and grades it on the live price 5-30 minutes later, not the pre-game close. Live edges aren't alerted.</p>
       <div class="grid tight">${liveE.slice(0, F.liveAll ? 150 : 6).map(edgeCard).join("")}</div>
       ${liveE.length > 6 ? `<button class="btn sm ghost" id="ed-live">${F.liveAll ? "Fewer" : `All ${liveE.length} live`}</button>` : ""}` : ""}
-    ${(() => { const md = marketDriven(items);
-      return `<div class="sec-title">Driven by the market right now${md.length ? ` (${md.length})` : ""}<span class="line"></span></div>
-        ${whyRecord(S.reports?.edgecard, { compact: true })}
-        ${md.length ? `<p class="note">The sharp books moved toward these and the venue hasn't fully followed (⚡ first), or the line moved their way and the price still beats it. They're time-sensitive: the venue usually catches up within minutes. Each card says what moved, who moved first and what's still on offer.</p>
-          <div class="grid tight">${md.slice(0, 9).map(edgeCard).join("")}</div>${md.length > 9 ? `<div class="tiny muted">${md.length - 9} more under the Market-driven filter.</div>` : ""}`
-        : `<div class="card note mkt-empty">No venue is behind a sharp move right now. These come in bursts, after injury news or when professional money hits a line, and you get a phone alert ("Sharp move, … lagging") when one shows up. Everything below still says why it's on the board.</div>`}`; })()}
-    ${playbookCard()}
     ${marketMoves()}
-    <div class="bar" style="margin-top:0">${chips("logic", ["All", "Market-driven", "On the playbook", "Model backs it"])}<span class="spacer"></span>${chips("venue", venues)}<span class="spacer"></span>
+    <div class="bar" style="margin-top:0">${chips("logic", ["All", "Market-driven", "On the playbook", "Model backs it"])}<span class="spacer"></span>
       ${[0.015, 0.03, 0.05].map((m) => `<button class="chip ${F.min === m ? "on" : ""}" data-min="${m}">${(m * 100).toFixed(1)}%+</button>`).join("")}</div>
-    <p class="note">Prices at your venues that beat the sharp no-vig fair, ranked by edge and by how that kind of edge has actually done, half on its whole record and half on the last few days. Edges in a cell the record says to skip get their own section; kinds that keep losing to their fair go to the bottom until their record recovers.</p>
+    <div class="bar chip-scroll" style="margin-top:0">${chips("venue", venues)}</div>
+    ${(() => { const pb = playbookCard(), P = S.reports?.playbook; return pb ? fold("ed-pb", `What's working now${P?.lean?.[0] ? `: lean on ${esc(P.lean[0].k.toLowerCase())}` : ""}`, pb) : ""; })()}
+    ${fold("ed-how", "How this list is ranked", `<p class="note" style="margin:0">Prices at your venues that beat the sharp no-vig fair, ranked by edge and by how that kind of edge has actually done, half on its whole record and half on the last few days. Edges in a cell the record says to skip get their own section; kinds that keep losing to their fair go to the bottom until their record recovers.</p>`)}
     ${(() => { const live = items.filter((e) => !e.muted && !e.avoid), skip = items.filter((e) => !e.muted && e.avoid), muted = items.filter((e) => e.muted && !e.policy),
         ruled = items.filter((e) => e.policy);
       const kinds = [...new Set(muted.map((e) => e.muted))];

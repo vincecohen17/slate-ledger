@@ -43,11 +43,13 @@ export function applyOpps(opps, fast) {
 }
 
 // A link that opens the venue with this exact bet in its slip, or null when the venue only has a game page.
-// x: an edge or an arb leg (book + the ids the engine carries: Novig nid, ProphetX lid, Kalshi kt + its game page vl).
+// x: an edge or an arb leg (book + the ids the engine carries: Novig nid, ProphetX lid, Kalshi kt + its game page vl,
+// PrizePicks pp = its projection, side and line).
 export function slipLink(x, stake) {
   if (!x) return null;
   if (x.book === "novig" && x.nid) return `https://novig.com/events/${x.nid}/oddsapi/${stake > 0 ? +(+stake).toFixed(2) : 0}`;
   if (x.book === "prophetx" && x.lid) return `https://www.prophetx.co/?action=addtobetslip&lineID=${x.lid}&currency=cash`;
+  if (x.book === "prizepicks" && x.pp) return `https://app.prizepicks.com/?projections=${x.pp}`;      // adds the pick to its entry
   if (x.book === "kalshi" && x.kt && x.vl) {
     const [ticker, side] = x.kt.split(":"), event = ticker.split("-").slice(0, -1).join("-"), series = ticker.split("-")[0];
     const slug = x.vl.split("?")[0].split("/markets/")[1]?.split("/")[1];

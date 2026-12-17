@@ -838,3 +838,11 @@ table.st th[data-dir="a"]::after { content: " ▲"; font-size: 9px; } table.st t
 .card.ec > * { min-width: 0; max-width: 100%; }
 .ec .fold > summary > :first-child { min-width: 0; flex: 1; }
 @media (max-width: 520px) { .ec .bet .price { max-width: none; } }
+
+/* a long chip row scrolls sideways on a phone instead of wrapping into four lines */
+@media (max-width: 720px) {
+  .bar.chip-scroll { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -16px; padding-right: 16px; }
+  .bar.chip-scroll::-webkit-scrollbar { display: none; }
+  .bar.chip-scroll .chip { flex: none; }
+}
+.fold-b > .pb-card { margin: 0 !important; }

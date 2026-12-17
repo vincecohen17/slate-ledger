@@ -13,6 +13,7 @@ import os
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
+import config as C
 from opps import THIN
 
 
@@ -36,10 +37,29 @@ def _save(data_dir, st, now):
     json.dump(st, open(os.path.join(data_dir, "latest", "alerts_state.json"), "w"), separators=(",", ":"))
 
 
-def _post(cfg, title, body, tags="", priority=3, click=None):
+def _acts(pairs):
+    """ntfy action buttons (at most 3) as its JSON header: each opens a link. ASCII only (it rides in an HTTP header)."""
+    out = [{"action": "view", "label": lab.encode("ascii", "ignore").decode()[:40], "url": url} for lab, url in pairs if url][:3]
+    return json.dumps(out) if out else None
+
+
+def arb_actions(o):
+    """a button per leg that opens it at its venue: the sportsbook leg first (its price is the one that disappears, so it is
+    placed first), then the exchange with the bet in its slip where the venue has such a link"""
+    legs = sorted(o.get("legs") or [], key=lambda l: 1 if l.get("exch") else 0)
+    pairs = [(l, C.open_link(l)) for l in legs]
+    return _acts((f"{i + 1}. {l.get('name') or l['book']}{' slip' if C.slip_link(l) else ''}", u) for i, (l, u) in enumerate(p for p in pairs if p[1]))
+
+
+def edge_actions(edges):
+    """a button for each of the first three edges that has a link: straight to the bet slip, or the game's page"""
+    return _acts((f"{e.get('bookName') or e['book']}: {e.get('label') or ''}", C.open_link(e)) for e in edges)
+
+
+def _post(cfg, title, body, tags="", priority=3, click=None, actions=None):
     req = urllib.request.Request(f"https://ntfy.sh/{cfg['topic']}", data=body.encode("utf-8"), method="POST",
                                  headers={"Title": title.encode("ascii", "ignore").decode(), "Tags": tags, "Priority": str(priority),
-                                          **({"Click": click} if click else {})})
+                                          **({"Click": click} if click else {}), **({"Actions": actions} if actions else {})})
     urllib.request.urlopen(req, timeout=10).read()
 
 
@@ -164,7 +184,8 @@ def send(data_dir, now, edges=(), opps=(), graded=(), log=print):
             nf = sum(1 for _, o in fresh[:5] if o.get("free"))
             _post(cfg, f"{nf} no-risk middle{'s' if nf > 1 else ''} open" if nf else f"{len(fresh)} arb/middle{'s' if len(fresh) > 1 else ''} open",
                   "\n\n".join(lines) + "\n\n(% = share of the total stake per leg; exchange prices can move with size)",
-                  tags="rotating_light,moneybag" if nf else "moneybag", priority=5 if nf else 4, click=click + "/#/bet/arbs")
+                  tags="rotating_light,moneybag" if nf else "moneybag", priority=5 if nf else 4, click=click + "/#/bet/arbs",
+                  actions=arb_actions(fresh[0][1]))
             for k, o in fresh[:5]:
                 st["sent"][k] = t
             n += 1
@@ -192,7 +213,8 @@ def send(data_dir, now, edges=(), opps=(), graded=(), log=print):
                                  + "\n" + _why_line(h, _kind(e))
                                  + (f"\n  {e['why']['t']}" if (e.get('why') or {}).get('k') in ('lag', 'move') else "")
                                  for k, e, h in good[:6])
-                _post(cfg, f"{len(good)} new edge{'s' if len(good) > 1 else ''}", body, tags="chart_with_upwards_trend", click=click + "/#/bet/edges")
+                _post(cfg, f"{len(good)} new edge{'s' if len(good) > 1 else ''}", body, tags="chart_with_upwards_trend", click=click + "/#/bet/edges",
+                      actions=edge_actions([e for _, e, _ in good[:6]]))
                 for k, e, h in good[:6]:
                     st["sent"][k] = t
                     _log_sent(data_dir, now, "edge", e, h)
@@ -215,7 +237,7 @@ def send(data_dir, now, edges=(), opps=(), graded=(), log=print):
             if lag:
                 body = "\n".join(f"{e['label']} {'pickem' if e.get('pickem') else _am(e.get('am'))} @ {e['bookName']} · edge {e['edge'] * 100:.1f}%\n  {e['why']['t']}" for k, e in lag[:4])
                 _post(cfg, f"Sharp move, {lag[0][1]['bookName']}{' and others' if len({e['book'] for _, e in lag}) > 1 else ''} lagging", body,
-                      tags="zap", priority=4, click=click + "/#/bet/edges")
+                      tags="zap", priority=4, click=click + "/#/bet/edges", actions=edge_actions([e for _, e in lag[:4]]))
                 for k, e in lag[:4]:
                     st["sent"][k] = t
                     _log_sent(data_dir, now, "lag", e, [("venue_lag",)])

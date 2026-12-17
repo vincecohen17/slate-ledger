@@ -45,7 +45,14 @@ def novig_fee(p):
     return 0.03 * p * (1 - p)
 
 
-FEES = {"kalshi": kalshi_fee, "polymarket": polymarket_fee, "novig": novig_fee}
+def prophetx_fee(p):
+    """ProphetX taker fee per $1 contract: about 1.15% of the stake. One slip so far (Vince, Dec 17: $111.29 on Jokic over 8.5
+    assists, fee $1.28); whether it is charged on the stake or the winnings, and on losing bets, is not pinned yet, so this
+    takes the dearer reading (always charged). The feed's and the venue's own ladder prices are before it."""
+    return 0.0115 * p
+
+
+FEES = {"kalshi": kalshi_fee, "polymarket": polymarket_fee, "novig": novig_fee, "prophetx": prophetx_fee}
 
 
 def all_in_prob(price_prob, fee_model=None):

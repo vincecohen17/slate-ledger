@@ -42,5 +42,7 @@ assert.equal(slipLink({ book: "prophetx", lid: "L9" }), "https://www.prophetx.co
 assert.equal(slipLink({ book: "kalshi", kt: "KXNBA1H-26DEC17ATLDEN-ATL:yes", vl: "https://kalshi.com/markets/KXNBAGAME/professional-basketball-game/KXNBAGAME-26DEC17ATLDEN" }),
   "https://kalshi.com/markets/KXNBA1H/professional-basketball-game/KXNBA1H-26DEC17ATLDEN?marketTicker=KXNBA1H-26DEC17ATLDEN-ATL&orderSide=yes");
 assert.equal(slipLink({ book: "kalshi", kt: "KXNBA1H-26DEC17ATLDEN-ATL:no" }), null);        // no game page to take the path from
+assert.equal(slipLink({ book: "prizepicks", pp: "18247177-o-2.5" }), "https://app.prizepicks.com/?projections=18247177-o-2.5");
+assert.equal(slipLink({ book: "prizepicks" }), null);
 assert.equal(slipLink({ book: "bovada", vl: "https://www.bovada.lv/sports/x" }), null);       // game page only: not a slip
 console.log("fast tests passed");

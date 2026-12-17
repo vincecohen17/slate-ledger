@@ -227,6 +227,8 @@ def _collect(bookmakers, market_key, keyfn):
                 L = lines.setdefault(lid, {"point": pt, "quotes": {}})
                 q = L["quotes"].setdefault(b["key"], {"book": b, "dec": {}, "probs": {}, "updated": upd})
                 q["dec"][lab] = o.get("price")
+                if b["key"] == "prizepicks" and "projections=" in (o.get("link") or ""):   # its add-this-pick link: "<id>-o-<line>"
+                    q.setdefault("pp", {})[lab] = o["link"].split("projections=")[1].split("&")[0]
                 continue
             if not o.get("price") or o["price"] < C.MIN_DEC_PRICE:  # 99c+ = placeholder, no liquidity
                 continue
@@ -699,6 +701,7 @@ def build_props(ev, label):
             line = {"player": player, "point": L["point"], "dfs": [
                 {"book": q["book"]["key"], "name": q["book"]["name"], "point": L["point"],
                  "dec": C.dfs_dec(q["book"]["key"], q["dec"]),
+                 **({"pp": q["pp"]} if q.get("pp") else {}),
                  **({"feedDec": q["dec"], "payEst": True} if q["book"]["key"] in C.DFS_PRICE_SCALE else {})} for q in dfs]}
             if quotes:
                 _finish_line(line, quotes, outcomes)
@@ -896,6 +899,7 @@ def edges(game_docs, prop_docs, min_edge=C.EDGE_LEAN, min_weight=2.0):
                         "player": l["player"], "headshot": l.get("headshot"), "last10": l.get("last10"), "point": d["point"],
                         "fair": d["p"], "edge": d["edge"], "fairWeight": l.get("fairWeight"), "be": d.get("be"),
                         "minMult": (d.get("minMult") or {}).get(d["side"]), "flex": d.get("flex"), "estMult": d.get("mult"), "payEst": d.get("payEst"),
+                        **({"pp": d["pp"][d["side"]]} if (d.get("pp") or {}).get(d["side"]) else {}),
                     })
     # support ratio: where the model sits between the venue's price (0) and our fair (1). Between the two, both sources say the
     # price is cheap and the model is the cautious one; past 1.5 the model is more bullish than the fair, which on our own
