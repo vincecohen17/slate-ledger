@@ -362,6 +362,7 @@ def venue_ids(pe, prices=None, o=None):
     return out
 
 
+NV_APP = "https://go.novig.co/JHQQ"                # Novig's app-link service: deep_link_value = the web link's path
 PX_APP = "https://prophetx.onelink.me/E5Yi"      # ProphetX's app-link service: on a phone it opens the app with the pick in the slip
 
 
@@ -371,7 +372,8 @@ def slip_link(x, stake=None, phone=False):
     phone: the link is for a phone (alerts): ProphetX then gets its app link, which on a computer only opens the home page"""
     b = x.get("book")
     if b == "novig" and x.get("nid"):
-        return f"https://novig.com/events/{x['nid']}/oddsapi/{round(float(stake), 2):g}" if stake and stake > 0 else f"https://novig.com/events/{x['nid']}/oddsapi/0"
+        path = f"events/{x['nid']}/oddsapi/{round(float(stake), 2):g}" if stake and stake > 0 else f"events/{x['nid']}/oddsapi/0"
+        return f"{NV_APP}?deep_link_value={path.replace('/', '%2F')}" if phone else f"https://novig.com/{path}"
     if b == "prophetx" and x.get("lid"):
         return f"{PX_APP if phone else 'https://www.prophetx.co/'}?action=addtobetslip&lineID={x['lid']}&currency=cash"
     if b == "prizepicks" and x.get("pp"):

@@ -661,7 +661,9 @@ def test_slip_links():
     assert C.slip_link({"book": "novig", "nid": "abc"}) == "https://novig.com/events/abc/oddsapi/0"
     assert C.slip_link({"book": "prophetx", "lid": "L9"}) == "https://www.prophetx.co/?action=addtobetslip&lineID=L9&currency=cash"
     assert C.slip_link({"book": "prophetx", "lid": "L9"}, phone=True) == "https://prophetx.onelink.me/E5Yi?action=addtobetslip&lineID=L9&currency=cash"      # its app link
-    assert C.open_link({"book": "novig", "nid": "N1"}, phone=True) == C.open_link({"book": "novig", "nid": "N1"})
+    assert C.slip_link({"book": "novig", "nid": "N1"}, 25, phone=True) == "https://go.novig.co/JHQQ?deep_link_value=events%2FN1%2Foddsapi%2F25"      # its app link
+    assert C.slip_link({"book": "novig", "nid": "N1"}, phone=True) == "https://go.novig.co/JHQQ?deep_link_value=events%2FN1%2Foddsapi%2F0"
+    assert C.slip_link({"book": "novig", "nid": "N1"}, 25) == "https://novig.com/events/N1/oddsapi/25"
     k = {"book": "kalshi", "kt": "KXNBA1H-26DEC17ATLDEN-ATL:yes", "vl": "https://kalshi.com/markets/KXNBAGAME/professional-basketball-game/KXNBAGAME-26DEC17ATLDEN"}
     assert C.slip_link(k) == "https://kalshi.com/markets/KXNBA1H/professional-basketball-game/KXNBA1H-26DEC17ATLDEN?marketTicker=KXNBA1H-26DEC17ATLDEN-ATL&orderSide=yes"
     assert C.slip_link({"book": "kalshi", "kt": "T-A:no"}) is None
@@ -672,7 +674,7 @@ def test_slip_links():
     # an arb alert: the sportsbook leg's button first (its price is the one that disappears), then the exchange's slip
     arb = {"legs": [{"book": "novig", "name": "Novig", "nid": "abc", "exch": True}, bv]}
     acts = json.loads(A.arb_actions(arb))
-    assert [a["label"] for a in acts] == ["1. Bovada", "2. Novig slip"] and acts[1]["url"].endswith("/oddsapi/0") and acts[0]["action"] == "view", acts
+    assert [a["label"] for a in acts] == ["1. Bovada", "2. Novig slip"] and acts[1]["url"].endswith("oddsapi%2F0") and acts[0]["action"] == "view", acts
     assert A.arb_actions({"legs": [{"book": "dabble_us_dfs", "name": "Dabble"}]}) is None
     es = [{"book": "prophetx", "bookName": "ProphetX", "lid": "L9", "label": "Nikola Jokić Over 8.5 assists, alt"}, {"book": "underdog", "bookName": "Underdog", "label": "x"},
           bv | {"bookName": "Bovada", "label": "A"}, k | {"bookName": "Kalshi", "label": "B"}, {"book": "novig", "bookName": "Novig", "nid": "z", "label": "C"}]

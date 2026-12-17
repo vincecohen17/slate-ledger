@@ -40,7 +40,8 @@ assert.equal(slipLink({ book: "novig", nid: "abc" }, 51.93), "https://novig.com/
 assert.equal(slipLink({ book: "novig", nid: "abc" }), "https://novig.com/events/abc/oddsapi/0");
 assert.equal(slipLink({ book: "prophetx", lid: "L9" }), "https://www.prophetx.co/?action=addtobetslip&lineID=L9&currency=cash");
 assert.equal(slipLink({ book: "prophetx", lid: "L9" }, 0, true), "https://prophetx.onelink.me/E5Yi?action=addtobetslip&lineID=L9&currency=cash");      // on a phone: its app link
-assert.equal(slipLink({ book: "novig", nid: "N1" }, 25, true), slipLink({ book: "novig", nid: "N1" }, 25));
+assert.equal(slipLink({ book: "novig", nid: "N1" }, 25, true), "https://go.novig.co/JHQQ?deep_link_value=events%2FN1%2Foddsapi%2F25");      // on a phone: its app link
+assert.equal(slipLink({ book: "novig", nid: "N1" }, 25), "https://novig.com/events/N1/oddsapi/25");
 assert.equal(slipLink({ book: "kalshi", kt: "KXNBA1H-26DEC17ATLDEN-ATL:yes", vl: "https://kalshi.com/markets/KXNBAGAME/professional-basketball-game/KXNBAGAME-26DEC17ATLDEN" }),
   "https://kalshi.com/markets/KXNBA1H/professional-basketball-game/KXNBA1H-26DEC17ATLDEN?marketTicker=KXNBA1H-26DEC17ATLDEN-ATL&orderSide=yes");
 assert.equal(slipLink({ book: "kalshi", kt: "KXNBA1H-26DEC17ATLDEN-ATL:no" }), null);        // no game page to take the path from

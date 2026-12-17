@@ -608,7 +608,9 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   opened the app with the pick in the slip on Vince's iPhone (deep_link_value = the web link only opened the app). On a computer that
   link lands on the home page, so fast.js slipLink(x, stake, phone) / config.slip_link(..., phone=True) use it on phones only
   (common.js PHONE from the user agent; phone alerts always) and keep the www.prophetx.co link on a laptop. Novig's share links
-  (go.novig.co/JHQQ/<id>) look like the same service; its parameters are untested.
+  (go.novig.co/JHQQ/<id>) are the same service: https://go.novig.co/JHQQ?deep_link_value=events%2F<outcomeId>%2Foddsapi%2F<stake> (the
+  web link's path, URL-encoded) put the prop in the app's slip on his phone; the full web URL as deep_link_value only opened the app.
+  Same phone-only rule (NV_APP in fast.js / config.py). Whether the stake in the path fills in the app is unchecked.
 - Promo emails (Dec 17, stage 1 = a read-only look through Vince's Gmail, 3 weeks): DraftKings (Predictions and Pick6), Polymarket and Bovada
   email their offers with the terms in plain text (amount, minimum, expiry); Novig sends general marketing; ProphetX, Kalshi, PrizePicks,
   Underdog, Dabble, Betr, Chalkboard and Fliff sent nothing, so their promos are in-app only. Same-day tokens (Pick6 boosts) expire that
