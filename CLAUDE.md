@@ -168,6 +168,9 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   (quotes' nv x (1 + vig)) with proportional / additive (= Shin on two outcomes) / power de-vig and scores them on results,
   paired with proportional, clustered by game; cuts: all, lopsided, near, far, main / alt, no sharp book, market, sport.
   Nothing fitted. Ship a method only at t >= 2 on all lines without losing on the near-even ones.
+  Dec 16 run (180k lines, 2,504 games): additive +0.31 mnats (t 1.5; lopsided +0.62, t 1.5; moneylines +1.8, t 2.4 on 248
+  games), power -0.15 (t -0.4: it overshoots on far alternates). Not shipped: the same lean as fairadj's slope (t 1.93),
+  seen a second way, still under 2 SE. Re-run as games accrue.
 - Self-correcting fair (`engine/fairadj.py` -> calib/fairadj.json, applied in build._finish_line via build.FAIR_SHIFT, pre-game
   modes only): a logit shift for the tracked side (Over/Yes/home) per sport|kind and market, recency weighted (half-life 14 d,
   backtest rows a 0.15-weight prior), live only for sport|kinds whose walk-forward gain vs the raw fair is 2+ SE with 200+ scored rows that carried a shift (NBA props:
