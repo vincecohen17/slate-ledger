@@ -880,6 +880,7 @@ def _fast_pass():
 
 def fastloop():
     """mode fastloop (the always-on box): a fast-books pass every FAST_EVERY_S seconds, forever. Read-only."""
+    import time
     import fastbooks
     import firebase_admin
     from firebase_admin import credentials
