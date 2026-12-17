@@ -38,6 +38,7 @@ MIN_EDGE, CANCEL_EDGE = 0.05, 0.005
 SIZE = 50.0                 # dollars a shadow order risks
 AHEAD_H, MIN_AHEAD_MIN = 48, 15
 MAX_OPEN = 150              # resting orders a venue
+MAX_SPREAD, MAX_ASK_GAP, MAX_EDGE = 0.25, 0.15, 0.60     # as makers.py: past these the book is stale or the numbers don't match
 BUDGET_S = 25               # seconds a venue may spend on bulk reads, and again on new candidates (the board waits on this)
 
 
@@ -334,6 +335,10 @@ def _venue(ad, op, vs, game_docs, prop_docs, now, ev):
         if not qt:
             continue
         best, ask, _ = qt
+        if ask - min(best, o["bid"]) > MAX_SPREAD + 0.02 or ask - c["fair"] > MAX_ASK_GAP + 0.02:
+            o["status"] = "filled" if o["filled"] > 0 else "cancelled"
+            logev("cancel", o, why="book too wide", filled=o["filled"])
+            continue
         if best >= o["bid"] - 1e-9:         # someone bids at or above us: step ahead if it still pays, else stand down
             nb = round(best + ad.tick, 4)
             if nb < ask - 1e-9 and c["fair"] / ad.cost(nb) - 1 >= MIN_EDGE and nb <= 0.75:
@@ -377,6 +382,8 @@ def _venue(ad, op, vs, game_docs, prop_docs, now, ev):
             no("no room under the ask")
         elif not 0.25 <= bid <= 0.75:
             no("bid outside 25-75c")
+        elif ask - best > MAX_SPREAD or ask - c["fair"] > MAX_ASK_GAP or edge >= MAX_EDGE:
+            no("book too wide or far from the fair")       # an empty or stale book: a lowball bid there only fills when we're wrong
         else:
             gaps.append(edge)
             if edge < MIN_EDGE:
