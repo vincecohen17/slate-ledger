@@ -3,7 +3,8 @@ import { WHY } from "./market.js";
 // breakdowns and plain-words takeaways that say what to keep betting and what to stop.
 import { S, saveBet, deleteBet, loadProps, sportKeys } from "../store.js";
 import { esc, am, pct, prob, money, fmtShortDay, bindTips, bookTag, bookLogo, teamLogo, todayPT, toast, $, $$, odds } from "../util.js";
-import { logSheet } from "./common.js";
+import { logSheet, fold } from "./common.js";
+import { ledgerTab, ledgerSlug } from "../nav.js";
 import { settleProfit, isBoost } from "../promo.js";
 import { VENUES } from "../lab.js";
 import { projectedCard, betLegs, pickAsBet } from "../projected.js";
@@ -233,6 +234,7 @@ function betList(list) {
   }).join("")}</div>`;
 }
 
+const insRow = ([t, x]) => `<div class="lg-in ${t}">${t === "pos" ? "▲" : t === "neg" ? "▼" : "●"} ${esc(x)}</div>`;
 function mine(el) {
   const raw = [...S.bets.values()];
   const bets = unify(raw).sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
@@ -275,7 +277,7 @@ function mine(el) {
     ${pend.length ? `<div class="sec-title">Open bets<span class="line"></span></div>${projectedCard({ items: pend, title: "Projected profit on open bets",
         dayOf: gameDay, today: todayPT(),
         settledToday: raw.filter((b) => ["won", "lost", "push"].includes(b.status) && gameDay(b) === todayPT()).reduce((x, b) => x + (b.profit || 0), 0) })}` : ""}
-    ${ins.length ? `<div class="sec-title">What the numbers say<span class="line"></span></div><div class="card col lg-ins">${ins.map(([t, x]) => `<div class="lg-in ${t}">${t === "pos" ? "▲" : t === "neg" ? "▼" : "●"} ${esc(x)}</div>`).join("")}</div>`
+    ${ins.length ? `<div class="sec-title">What the numbers say<span class="line"></span></div><div class="card col lg-ins">${ins.slice(0, 4).map(insRow).join("")}</div>${ins.length > 4 ? fold("lg-ins", `${ins.length - 4} more notes on your record`, `<div class="col lg-ins">${ins.slice(4).map(insRow).join("")}</div>`) : ""}`
       : `<div class="card note" style="margin-top:12px">Takeaways appear once 8+ bets are settled with a closing price. Bets logged from the Edges, Picks, Promos and Lab screens grade themselves after the game; typed-in bets need a W/L tap.</div>`}
     <div class="sec-title">Running profit<span class="line"></span></div><div class="card">${plChart(settled)}</div>
     <div class="sec-title">Breakdown<span class="line"></span></div>
@@ -329,22 +331,24 @@ function ours() {
     <p class="note">Picks grade at the best in-range price when posted (else the good-at price). Likely-list picks aren't graded: they were never bets.</p>`;
 }
 
-export function renderLedger(el) {
+export function renderLedger(el, slug) {
+  if (ledgerTab(slug)) tab = ledgerTab(slug);
   autoSettle();
   for (const b of S.bets.values()) if (b.status === "pending") for (const l of betLegs(b)) if (l.player && l.gameId) loadProps(l.gameId);
   for (const p of S.picks.values()) if (p.player && p.gameId && !["won", "lost", "push", "void"].includes(p.status)) loadProps(p.gameId);
   el.innerHTML = `<div class="row" style="justify-content:space-between;margin-top:18px;flex-wrap:wrap;gap:8px"><h2 style="margin:0;font-size:18px">Ledger</h2>
-      <div class="bar" style="margin:0"><button class="chip ${tab === "mine" ? "on" : ""}" data-tab="mine">My bets</button><button class="chip ${tab === "wallet" ? "on" : ""}" data-tab="wallet">Wallet</button><button class="chip ${tab === "analysis" ? "on" : ""}" data-tab="analysis">Analysis</button><button class="chip ${tab === "ours" ? "on" : ""}" data-tab="ours">Our picks</button></div></div>
+      <div class="bar" style="margin:0"><button class="chip ${tab === "mine" ? "on" : ""}" data-tab="mine">My bets</button><button class="chip ${tab === "wallet" ? "on" : ""}" data-tab="wallet">Wallet</button><button class="chip ${tab === "analysis" ? "on" : ""}" data-tab="analysis">Summary</button><button class="chip ${tab === "ours" ? "on" : ""}" data-tab="ours">Our picks</button></div></div>
     ${tab === "mine" ? mine(el) : tab === "wallet" ? walletHtml() : tab === "analysis" ? analysis() : ours()}`;
-  if (tab === "analysis") tabify(el, "analysis", [["By day", ["Day by day", "Skill vs luck"]], ["CLV & fairs", ["Closing line value", "Were the fairs right"]],
-    ["Breakdowns", ["Every leg", "Breakdown explorer", "Where you win and lose"]], ["Sizing & promos", ["Sizing", "Promos", "Arbs and middles"]],
-    ["Bets", ["Biggest swings", "Every settled bet", "What these numbers rest on"]]]);
+  // Summary first: the calendar, closing line value and where the money is won and lost. The rest is one tap away.
+  if (tab === "analysis") tabify(el, "analysis", [["Summary", ["Day by day", "Closing line value", "Where you win and lose"]],
+    ["Skill & fairs", ["Skill vs luck", "Were the fairs right"]], ["Breakdowns", ["Every leg", "Breakdown explorer"]],
+    ["Sizing & promos", ["Sizing", "Promos", "Arbs and middles"]], ["Bets", ["Biggest swings", "Every settled bet", "What these numbers rest on"]]]);
   if (tab === "ours") tabify(el, "ours", [["Open", ["Open picks"]], ["Fast read", ["In depth", "Fast read"]], ["By day", ["Units by day"]],
     ["Forecasts", ["Were the forecasts right"]], ["Breakdowns", ["Breakdown explorer", "You vs the picks"]], ["Every pick", ["Every graded pick", "Recent picks"]]]);
   if (tab === "analysis") bindAnalysis(el, () => renderLedger(el));
   if (tab === "ours") bindPicksDeep(el, () => renderLedger(el));
   if (tab === "wallet") bindWallet(el, () => renderLedger(el));
-  $$("[data-tab]", el).forEach((b) => b.onclick = () => { tab = b.dataset.tab; renderLedger(el); });
+  $$("[data-tab]", el).forEach((b) => b.onclick = () => { tab = b.dataset.tab; const h = `#/ledger/${ledgerSlug(tab)}`; if (location.hash === h) renderLedger(el); else location.hash = h; });
   const ab = $("#add-bet", el); if (ab) ab.onclick = () => logSheet({});
   autoPair([...S.bets.values()]);
   const sg = findPairs([...S.bets.values()]).filter((p) => !p.auto);

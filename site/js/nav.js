@@ -8,3 +8,9 @@ const TAB = { arbs: "opps", opps: "opps", edges: "edges", take: "takes", takes: 
 const SLUG = { opps: "arbs", edges: "edges", takes: "take", makers: "make", teasers: "teasers" };
 export const tabOf = (slug) => TAB[slug || ""] || "opps";
 export const slugOf = (tab) => SLUG[tab] || "arbs";
+
+// Ledger tabs: #/ledger/bets | wallet | summary | picks (null = no tab named: keep the one that was open)
+const LTAB = { bets: "mine", mine: "mine", wallet: "wallet", summary: "analysis", analysis: "analysis", picks: "ours", ours: "ours" };
+const LSLUG = { mine: "bets", wallet: "wallet", analysis: "summary", ours: "picks" };
+export const ledgerTab = (slug) => LTAB[slug || ""] || null;
+export const ledgerSlug = (tab) => LSLUG[tab] || "bets";
