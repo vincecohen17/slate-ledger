@@ -156,6 +156,18 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   and sides under 35% x0.5 (o.fav / o.sideW, pills on the Make orders cards). ncaab_road (market method, road team ATS: 53.9%
   at the close over 864 games, t 2.3, one of 18 cells scanned) is on the board as a forward test; market-method rules now see
   league / mk / side. Proof still needed: real fills (maker cards log with source "maker").
+- Teasers (`engine/teasers.py`, Dec 16 -> rep.teasers, Edges > "Teasers" tab `views/teasers.js`): each NFL side's chance at its
+  spread moved 6 / 6.5 / 7 points, read off the board's sharp alternate-spread fair at that number (exact row, else between
+  neighbours within a point; fairWeight 1.5+), against the break-even of a two-team teaser at -110 / -120 / -130 / -135
+  (sqrt(1 / price) a leg: 72.4 / 73.9 / 75.2 / 75.8%); Wong legs (crossing 3 and 7) flagged; best pairs with EV at each price.
+  The feed has no teaser prices: the book's own price decides. Paper record: legs at 73.9%+ inside 24 h logged once
+  (track/teasers/open.json), graded from the final score into track/methods/graded.jsonl (m teaser_leg, 1.354 a leg),
+  Methods key teaser_leg (paper). First board (week 16): no leg cleared -110.
+- De-vig test (`engine/devigtest.py`, mode devigtest, its own workflow lane -> stats/devigtest.json): replays each finished
+  game's last pull inside 2 h of the start, rebuilds every full-game line's consensus from the same quotes and weights
+  (quotes' nv x (1 + vig)) with proportional / additive (= Shin on two outcomes) / power de-vig and scores them on results,
+  paired with proportional, clustered by game; cuts: all, lopsided, near, far, main / alt, no sharp book, market, sport.
+  Nothing fitted. Ship a method only at t >= 2 on all lines without losing on the near-even ones.
 - Self-correcting fair (`engine/fairadj.py` -> calib/fairadj.json, applied in build._finish_line via build.FAIR_SHIFT, pre-game
   modes only): a logit shift for the tracked side (Over/Yes/home) per sport|kind and market, recency weighted (half-life 14 d,
   backtest rows a 0.15-weight prior), live only for sport|kinds whose walk-forward gain vs the raw fair is 2+ SE with 200+ scored rows that carried a shift (NBA props:

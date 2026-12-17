@@ -113,6 +113,9 @@ METHODS = [
      "(864 games, t 2.3), the only one of 18 sport x market cells past 2 SE, which one in 18 does by luck about a third of the "
      "time. Paper-bet at the best venue price to see if it holds.", "market",
      lambda s: s.get("league") == "NCAAB" and s.get("mk") == "spreads" and s.get("side") == "B"),
+    ("teaser_leg", "NFL teaser legs (sharp ladder)", "A side whose chance at its spread moved 6 points, read off the sharp alternate-spread "
+     "ladder, is 73.9% or more: worth a leg of a two-team teaser at -120. Paper-graded at that price (1.354 a leg).",
+     "paper", lambda r: r.get("m") == "teaser_leg"),
     ("maker", "Maker orders", "A limit order on an exchange 5%+ better than the sharp fair, one tick ahead of the best price "
      "(engine/makers.py). Paper only: counted as a possible fill when the order behind ours went, graded at our price; judged "
      "on one-sided fills (locked pairs shown apart) and never adopted on paper.", "paper", None),

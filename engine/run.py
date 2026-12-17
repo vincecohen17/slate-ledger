@@ -1561,6 +1561,10 @@ def main():
     if MODE == "splitsprobe":
         import market
         return market.probe(DATA_DIR, log)
+    if MODE == "devigtest":      # which de-vig is right for game lines (Dec 16): replays closes, no API calls
+        import devigtest
+        devigtest.run(DATA_DIR, log=log)
+        return
     if MODE == "leadlag":
         import leadlag
         return leadlag.run(DATA_DIR, log)
@@ -1902,13 +1906,20 @@ def publish(game_docs, prop_docs, status, stamp):
         mk_board = makers.run(DATA_DIR, game_docs, prop_docs, {d["gameId"]: d for d in (fin or {}).values() if d.get("gameId")}, NOW, log=log)
     except Exception as e:
         log(f"makers failed: {type(e).__name__}: {str(e)[:100]}")
+    tz_board, n_tz = None, 0
+    try:            # NFL teaser legs priced off the sharp alternate-spread ladder (paper-tracked)
+        import teasers
+        tz_board = teasers.run(DATA_DIR, game_docs, {d["gameId"]: d for d in (fin or {}).values() if d.get("gameId")}, NOW, log=log)
+        n_tz = tz_board.get("nGraded") or 0
+    except Exception as e:
+        log(f"teasers failed: {type(e).__name__}: {str(e)[:100]}")
     try:            # the Methods board: market methods paper-bet near the start, graded after; every method's record
         import methods
         methods.observe(DATA_DIR, game_docs, NOW, log=log)
         n_mt = methods.grade(DATA_DIR, {d["gameId"]: d for d in (fin or {}).values() if d.get("gameId")}, NOW, log=log)
         mfn = os.path.join(DATA_DIR, "stats", "methods.json")
         old = json.load(open(mfn)) if os.path.exists(mfn) else None
-        if n_mt or n_eg or not old or (NOW - datetime.fromisoformat(old["updated"])).total_seconds() > 3600:
+        if n_mt or n_eg or n_tz or not old or (NOW - datetime.fromisoformat(old["updated"])).total_seconds() > 3600:
             mboard_m = methods.summarize(DATA_DIR, NOW, log=log)
         else:
             mboard_m = old
@@ -1986,6 +1997,8 @@ def publish(game_docs, prop_docs, status, stamp):
             rep["methods"] = methods.compact(mboard_m)
         if mk_board:
             rep["makers"] = mk_board
+        if tz_board:
+            rep["teasers"] = tz_board
         if opp_rep:
             rep["oppreport"] = opp_rep
         if ecard:
