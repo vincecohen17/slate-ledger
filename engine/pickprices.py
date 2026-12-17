@@ -1,6 +1,6 @@
 """Real prices for our picks. A pick is graded at a price someone could actually have taken: each play-to venue's
 price in the first odds pull at or after the pick was posted (raw payloads in snapshots/<date>/), all-in for Kalshi
-and Polymarket. Pick'em venues: Underdog at the feed's per-pick payout, Dabble at feed x 0.866 (config.DFS_PRICE_SCALE), PrizePicks standard at 1.732, DK Pick6
+and Polymarket. Pick'em venues: Underdog at the feed's per-pick payout, Dabble by its multiplier rule (config.dfs_dec), PrizePicks standard at 1.732, DK Pick6
 at its multiplier estimated from DraftKings' price (with DraftKings' margin, which is how Pick6 sets it). The best
 venue that was playable then is the grading price (gradeSrc "posted"); a pick with no venue found keeps its good-at
 price (gradeSrc "goodAt"). Used for new picks by picklive (first verified observation per venue) and once over the
@@ -172,7 +172,7 @@ def record_first(data_dir, live, now_iso):
             if am is None or v.get("listed") is False or v["venue"] in cur:
                 continue
             cur[v["venue"]] = {"dec": round((1 + am / 100) if am > 0 else (1 + 100 / -am), 4), "at": now_iso,
-                               **({"pf": 1} if v["venue"] in C.DFS_PRICE_SCALE else {})}
+                               **({"pf": C.PAY_RULE_V} if v["venue"] in C.DFS_PRICE_SCALE else {})}
             n += 1
     json.dump(st, open(fn, "w"), separators=(",", ":"))
     return n
@@ -182,8 +182,8 @@ def first_prices(data_dir, pid):
     try:
         out = json.load(open(os.path.join(data_dir, "latest", "pick_first_prices.json"))).get(pid) or {}
         for ven, x in out.items():      # recorded at the feed price before Dec 16 (config.DFS_PRICE_SCALE): no pf marker
-            if ven in C.DFS_PRICE_SCALE and not x.get("pf") and x.get("dec"):
-                x["dec"] = C.dfs_dec(ven, {"x": x["dec"]})["x"]
+            if ven in C.DFS_PRICE_SCALE and (x.get("pf") or 0) < C.PAY_RULE_V and x.get("dec"):     # logged under an older payout rule
+                x["dec"] = C.dfs_dec(ven, {"x": x["dec"] / C.DFS_PRICE_SCALE[ven] if x.get("pf") == 1 else x["dec"]})["x"]
         return out
     except Exception:
         return {}

@@ -143,21 +143,41 @@ def book(key, title=None):
 # Pick'em break-even per leg (2-pick power at 3x). Used to judge DFS lines.
 DFS_BREAKEVEN = 0.5774
 
-# Pick'em feeds whose price is NOT the per-pick payout (Dec 16). Dabble's two sides sum to 100% in the feed (a standard pick
-# is 2.0 / 2.0: the app's own even-money odds), while a standard Dabble 2-pick pays 3x = 1.732 a pick. So a pick's payout =
-# feed price x sqrt(3)/2. Until Dec 16 the feed price was read as the payout: every Dabble 2-pick was overstated by a third
-# (47k graded Dabble "edges": +4.9% at the feed price, -9.1% at the real one). Still an estimate: Vince's Dec 16 slip (feed
-# 1.77 x 1.75 = 3.1x) showed 2.1x in the app against 2.32x by this rule, so same-game picks or the feed's lag can cost
-# more. Prices from these apps carry payEst and need the app's own number before a bet; calibrate from real slips.
+# Dabble payouts (Dec 16, re-fit Dec 17 on Vince's slips). The feed's Dabble price is not a payout: it is 1 + the app's
+# per-pick multiplier (a standard pick is 2.0 = "1x"; a discounted pick shows 0.6x, 0.4x in the app). A 2-pick entry pays
+# 3x times each pick's multiplier, and never less than 2.1x:
+#     entry = max(2.1, 3 x m1 x m2),  m = feed - 1
+# Slips: two standard picks 3x; a 0.6x pick + a standard one 2.1x (3 x 0.6 = 1.8, floored); 0.4x + 0.6x 2.1x; and the Dec 16
+# slip the first rule missed (feed 1.77 and 1.75: 3 x 0.77 x 0.75 = 1.73, floored to the 2.1x the app showed; feed x 0.866
+# said 2.32x). Per pick the engine uses the payout of an entry of two like picks: max(sqrt(2.1), 1.732 x m). Boosted picks
+# (feed over 2.0) are unconfirmed, so they take the smaller of 1.732 x m and 1.732 x feed / 2. The feed carries only Dabble's
+# main lines; its discounted alternate lines are not in it. Larger entries: the app's table times the multipliers, floors
+# unknown. DFS_PRICE_SCALE stays as the list of feeds whose price needs converting (and the Dec 16 factor fix_pay undoes).
 DFS_PRICE_SCALE = {"dabble_us_dfs": 0.8660}
+DABBLE_BASE = {2: 3.0, 3: 6.0, 4: 10.0, 5: 20.0, 6: 35.0}
+DABBLE_FLOOR2 = 2.1
+PAY_RULE_V = 2          # edgecard.fix_pay / pickprices re-price anything logged under an older rule
+
+
+def dabble_mult(feed):
+    """the app's per-pick multiplier from the feed's price"""
+    return max(0.05, min(feed - 1, feed / 2) if feed > 2 else feed - 1)
+
+
+def dabble_entry(feeds):
+    """what a Dabble entry of these feed prices pays (2-pick floor 2.1x; other sizes the table x multipliers, floor unknown)"""
+    n = len(feeds)
+    m = DABBLE_BASE.get(n, 3.0 ** (n / 2))
+    for f in feeds:
+        m *= dabble_mult(f)
+    return round(max(DABBLE_FLOOR2, m) if n == 2 else m, 3)
 
 
 def dfs_dec(book_key, dec):
-    """a pick'em quote's {side: decimal} as the per-pick payout (see DFS_PRICE_SCALE)"""
-    sc = DFS_PRICE_SCALE.get(book_key)
-    if not sc:
+    """a pick'em quote's {side: decimal} as the per-pick payout: for Dabble, a pick's share of an entry of two like picks"""
+    if book_key not in DFS_PRICE_SCALE:
         return dec
-    return {k: round(max(1.0001, v * sc), 4) for k, v in dec.items() if isinstance(v, (int, float))}
+    return {k: round(max(DABBLE_FLOOR2 ** 0.5, 3 ** 0.5 * dabble_mult(v)), 4) for k, v in dec.items() if isinstance(v, (int, float))}
 
 # ---------------------------------------------------------------------------
 # Data quality

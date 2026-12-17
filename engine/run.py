@@ -1565,11 +1565,17 @@ def main():
         import kalshi
         import novig
         import prophetx
-        for mod in (novig, prophetx, kalshi):        # the keyed ones first: they say at once whether a new secret works
-            try:
-                mod.probe(DATA_DIR, log=log)
-            except Exception as e:
-                log(f"{mod.__name__} probe failed: {type(e).__name__}: {str(e)[:120]}")
+        import exchprobe2
+        try:        # Dec 17: Polymarket's tape, ProphetX's many-events call, Kalshi's many-markets call
+            exchprobe2.run(DATA_DIR, log=log)
+        except Exception as e:
+            log(f"exchprobe2 failed: {type(e).__name__}: {str(e)[:160]}")
+        if os.environ.get("PROBE_ALL"):
+            for mod in (novig, prophetx, kalshi):
+                try:
+                    mod.probe(DATA_DIR, log=log)
+                except Exception as e:
+                    log(f"{mod.__name__} probe failed: {type(e).__name__}: {str(e)[:120]}")
         return
     if MODE == "devigtest":      # which de-vig is right for game lines (Dec 16): replays closes, no API calls
         import devigtest

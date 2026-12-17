@@ -206,3 +206,32 @@ def ladders(mkts):
     for v in out.values():
         v["lv"].sort()
     return out
+
+
+def all_markets(x):
+    """every market dict in a response of any shape (one event's list, or many events keyed or listed)"""
+    out = []
+
+    def walk(v):
+        if isinstance(v, dict):
+            if "selections" in v or "market_strikes" in v:
+                out.append(v)
+            else:
+                for w in v.values():
+                    walk(w)
+        elif isinstance(v, list):
+            for w in v:
+                walk(w)
+    walk(x)
+    return out
+
+
+def markets_many(event_ids):
+    """many events' markets in one request (up to 60 ids), as a flat list, or None"""
+    hdr, _, p4 = _auth()
+    if not hdr or not event_ids:
+        return None
+    d = _req(p4 + "/get_multiple_markets", {"event_ids": ",".join(str(i) for i in event_ids[:60])}, headers=hdr, timeout=15)
+    if not isinstance(d, dict) or d.get("_error"):
+        return None
+    return all_markets(d)
