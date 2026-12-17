@@ -185,6 +185,20 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   same fill was counted every run; each trade now counts once (order.tapeTs). Methods keys shadow_novig, shadow_prophetx.
   Vince's keys in GitHub: Novig is a full management key (moves money between subaccounts, cannot place orders; a trading
   key belongs to a subaccount), ProphetX is a trading token. The engine signs GETs only.
+- Direct books (`engine/direct.py`, Dec 17 -> rep.direct): each pre-game run reads every linked Kalshi / Novig / ProphetX
+  market's top of book in a few calls (Kalshi GET /markets?tickers= 100 a call with yes/no bid, ask and sizes; Novig GET
+  /v3/catalog/markets?startsAfter=&startsBefore= 5,000 markets a page, each outcome's best bid; ProphetX
+  /v4/mm/get_multiple_markets 60 games a call, data keyed by event id; about 6 s in all, no Odds API credits) and overlays
+  the feed's quotes before build.edges: the price a taker pays and the dollars on offer come from the venue (price entry src
+  "direct", feedCost when it differs 1c+, quote direct: true), a side the venue no longer offers is dropped, best / bestVenue
+  recomputed; arb legs from a direct price carry direct: true and age 0. The fair still uses the feed's quotes. The feed
+  stays the source of WHICH market a line is (its links), so its exchange coverage isn't cut; credits are not tight (4.8M of
+  the 5M plan left Dec 17). First run: Kalshi 3.6k sides, Novig 6.4k, ProphetX 11.2k; where direct differed 1c+ it was the
+  dearer price 93% of the time at Novig (median +2.1c), 72% at Kalshi: a midnight rebuild off a 20-60 min old cache, so
+  re-check on a fresh daytime pull before reading it as feed bias. Shadow adapters read the same Books (shadow.run books=):
+  every candidate is quoted each run, tapes are read only when a market's volume moved.
+  Polymarket US: its gateway has the book but no public tape (12 routes tried, all 404: mode exchprobe -> latest/exch/
+  probe2.json), so a Polymarket shadow would need Vince's API key or inferred fills.
 - Exchange keys (Dec 16, all optional, read-only use): secrets NOVIG_KEY_ID + NOVIG_PRIVATE_KEY (a management::read key:
   Vince makes a management key in the Novig app, then runs tools/novig_readonly_key.py on his own computer, which registers
   a new public key through POST /v3/keys; that route only issues management::read), PROPHETX_DATA_KEY (the Market Data /
@@ -512,19 +526,19 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   Dollars) adds to cash, not bonus, and counts in the profit breakdown as bonus credited. Bonus funds become a promo per app (id wb-<app>, wallet: true) whose
   amount follows the wallet's bonus balance (syncWalletPromos).
 - `engine/picklive.py` every run re-checks each open pick's playTo venues (current price, pick'em line still listed, in range vs
-  goodAt) -> RTDB pre/pickslive and latest/pickslive.json; the Picks screen shows it. Pick'em payouts: Underdog real, Dabble = feed x 0.866 (estimated, below),
+  goodAt) -> RTDB pre/pickslive and latest/pickslive.json; the Picks screen shows it. Pick'em payouts: Underdog real, Dabble by its multiplier rule (below),
   PrizePicks standard = fixed 1.732/leg, DK Pick6 multiplier estimated from DraftKings' price with its margin (dfs estMult in props).
-- Dabble payouts (Dec 16, Vince: a pick posted at 3.1x showed 2.1x in the app). The feed's Dabble price is the app's own
-  even-money odds (two sides sum to 100%, a standard pick 2.0 / 2.0), not the payout: a standard 2-pick pays 3x = 1.732 a
-  pick, so config.DFS_PRICE_SCALE dabble_us_dfs 0.866 and config.dfs_dec convert at the source (build's dfs rows: dec
-  converted, feedDec raw, payEst true; pickprices raw pulls and first-seen prices too). Still an estimate (that slip: 2.32x
-  by the rule vs 2.1x in the app; same-game picks or feed lag): calibrate on real slips Vince sends, then change the one
-  number. edgecard.fix_pay (every pre-game run, before observe) re-prices rows and open observations logged at the feed price
-  (marker pf) and drops graded rows whose corrected edge is under 2% (track/edgecard/payfix.json): 47.5k rows -> 1.9k kept;
-  Stale pick'em line went adopted -> testing (+1.5%, t 0.7), so the proven-only gate holds pick'em alerts. Picks: entries /
-  legs / old singles graded at a Dabble price carry payFix {was, scale}; runbook 8c: Dabble entries at most a lean until
-  calibrated. Other pick'em feeds: Underdog's pairs carry its real margin (1.73 / 1.73 standard); check any new app's pairs
-  sum to more than 100% before trusting its price as a payout.
+- Dabble payouts (Dec 16, re-fit Dec 17 on four of Vince's slips). The feed's Dabble price is 1 + the app's per-pick
+  multiplier (standard 2.0 = 1x; discounted picks show 0.6x, 0.4x), not a payout. A 2-pick pays max(2.1, 3 x m1 x m2), m =
+  feed - 1 (config.dabble_mult / dabble_entry; above 2.0 the smaller of feed - 1 and feed / 2 until a boosted slip confirms;
+  3+ picks = the app's table x multipliers, floors unknown). Per pick the engine uses an entry of two like picks: max(1.449,
+  1.732 x m) (config.dfs_dec; build's dfs rows carry dec converted, feedDec raw, payEst true). The feed has only Dabble's
+  main lines, not its discounted alternates; any two of those pay 2.1x, worth it when the two fairs multiply past 47.6%.
+  config.PAY_RULE_V = 2: edgecard.fix_pay (every pre-game run) re-prices rows / open observations by their pf marker (none
+  = feed price, 1 = feed x 0.866, 2 = this rule) and drops graded rows under 2% edge (track/edgecard/payfix.json: 48k
+  dropped in all); pickprices does the same for first-seen prices; picks carry payFix {was, rule}. Stale pick'em line is
+  "testing" (+1.9%, t 0.9). Runbook 8c: Dabble entries at most a lean. To pin the multiplier mapping: slips whose picks
+  have a non-2.0 Dabble price on our board, with the app's multiplier label for each.
 - `engine/refs.py` ESPN team logos/colors and player headshots (cached daily in the data repo `refs/`).
   `engine/reports.py` per-book "where the books are off" stats (snapshot + cumulative in `stats/`).
 - `site/` Firebase Hosting app, plain ES modules (Google sign-in; Firestore rules allow only the owner email,
