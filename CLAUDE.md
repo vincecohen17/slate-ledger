@@ -456,8 +456,19 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   Dollars) adds to cash, not bonus, and counts in the profit breakdown as bonus credited. Bonus funds become a promo per app (id wb-<app>, wallet: true) whose
   amount follows the wallet's bonus balance (syncWalletPromos).
 - `engine/picklive.py` every run re-checks each open pick's playTo venues (current price, pick'em line still listed, in range vs
-  goodAt) -> RTDB pre/pickslive and latest/pickslive.json; the Picks screen shows it. Pick'em payouts: Underdog/Dabble real,
+  goodAt) -> RTDB pre/pickslive and latest/pickslive.json; the Picks screen shows it. Pick'em payouts: Underdog real, Dabble = feed x 0.866 (estimated, below),
   PrizePicks standard = fixed 1.732/leg, DK Pick6 multiplier estimated from DraftKings' price with its margin (dfs estMult in props).
+- Dabble payouts (Dec 16, Vince: a pick posted at 3.1x showed 2.1x in the app). The feed's Dabble price is the app's own
+  even-money odds (two sides sum to 100%, a standard pick 2.0 / 2.0), not the payout: a standard 2-pick pays 3x = 1.732 a
+  pick, so config.DFS_PRICE_SCALE dabble_us_dfs 0.866 and config.dfs_dec convert at the source (build's dfs rows: dec
+  converted, feedDec raw, payEst true; pickprices raw pulls and first-seen prices too). Still an estimate (that slip: 2.32x
+  by the rule vs 2.1x in the app; same-game picks or feed lag): calibrate on real slips Vince sends, then change the one
+  number. edgecard.fix_pay (every pre-game run, before observe) re-prices rows and open observations logged at the feed price
+  (marker pf) and drops graded rows whose corrected edge is under 2% (track/edgecard/payfix.json): 47.5k rows -> 1.9k kept;
+  Stale pick'em line went adopted -> testing (+1.5%, t 0.7), so the proven-only gate holds pick'em alerts. Picks: entries /
+  legs / old singles graded at a Dabble price carry payFix {was, scale}; runbook 8c: Dabble entries at most a lean until
+  calibrated. Other pick'em feeds: Underdog's pairs carry its real margin (1.73 / 1.73 standard); check any new app's pairs
+  sum to more than 100% before trusting its price as a payout.
 - `engine/refs.py` ESPN team logos/colors and player headshots (cached daily in the data repo `refs/`).
   `engine/reports.py` per-book "where the books are off" stats (snapshot + cumulative in `stats/`).
 - `site/` Firebase Hosting app, plain ES modules (Google sign-in; Firestore rules allow only the owner email,

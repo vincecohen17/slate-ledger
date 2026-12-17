@@ -143,6 +143,22 @@ def book(key, title=None):
 # Pick'em break-even per leg (2-pick power at 3x). Used to judge DFS lines.
 DFS_BREAKEVEN = 0.5774
 
+# Pick'em feeds whose price is NOT the per-pick payout (Dec 16). Dabble's two sides sum to 100% in the feed (a standard pick
+# is 2.0 / 2.0: the app's own even-money odds), while a standard Dabble 2-pick pays 3x = 1.732 a pick. So a pick's payout =
+# feed price x sqrt(3)/2. Until Dec 16 the feed price was read as the payout: every Dabble 2-pick was overstated by a third
+# (47k graded Dabble "edges": +4.9% at the feed price, -9.1% at the real one). Still an estimate: Vince's Dec 16 slip (feed
+# 1.77 x 1.75 = 3.1x) showed 2.1x in the app against 2.32x by this rule, so same-game picks or the feed's lag can cost
+# more. Prices from these apps carry payEst and need the app's own number before a bet; calibrate from real slips.
+DFS_PRICE_SCALE = {"dabble_us_dfs": 0.8660}
+
+
+def dfs_dec(book_key, dec):
+    """a pick'em quote's {side: decimal} as the per-pick payout (see DFS_PRICE_SCALE)"""
+    sc = DFS_PRICE_SCALE.get(book_key)
+    if not sc:
+        return dec
+    return {k: round(max(1.0001, v * sc), 4) for k, v in dec.items() if isinstance(v, (int, float))}
+
 # ---------------------------------------------------------------------------
 # Data quality
 MIN_DEC_PRICE = 1.015   # decimal prices at/under this (99c+) are placeholders with no liquidity

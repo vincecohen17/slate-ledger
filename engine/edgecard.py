@@ -21,6 +21,7 @@ import json
 import os
 from datetime import datetime, timedelta, timezone
 
+import config as C
 import refs as R
 
 N = lambda s: R.norm(s or "")
@@ -84,6 +85,83 @@ def _ok(r):
     return r.get("hrs", -1) >= 0 and _sane(r.get("dec"), r.get("fair")) and (r.get("close") is None or abs(r["close"] - r["fair"]) <= 0.20)
 
 
+PAY_MIN_EDGE = 0.02      # pick'em edges are flagged from 2% (build.edges): a corrected row under it was never an edge
+
+
+def fix_pay(data_dir, log=print):
+    """Dabble payouts (Dec 16, config.DFS_PRICE_SCALE): the feed's price was logged as the per-pick payout. Rows and open
+    observations flagged before the fix (no pf) are re-priced at feed x scale: dec, edge = fair - 1 / dec, CLV, pnl. A graded
+    row whose corrected edge is under 2% was never an edge and is dropped (counted in track/edgecard/payfix.json).
+    Runs every pre-game run before observe: a row an older checkout brings back is corrected again, exact copies dropped."""
+    sc_by = C.DFS_PRICE_SCALE
+    if not sc_by:
+        return 0
+    fixed = dropped = 0
+    fn = os.path.join(data_dir, "track", "edgelog", "open.json")
+    if os.path.exists(fn):
+        try:
+            book = json.load(open(fn))
+        except Exception:
+            book = None
+        ch = 0
+        for ent in (book or {}).values():
+            for venue, v in list((ent.get("obs") or {}).items()):
+                sc = sc_by.get(venue)
+                if not sc or v.get("pf") or not v.get("pickem"):
+                    continue
+                for k in ("dec", "best", "last"):
+                    if v.get(k):
+                        v[k] = round(max(1.0001, v[k] * sc), 4)
+                v["edge"] = round(v["fair"] - 1 / v["dec"], 4)
+                v["pf"] = 1
+                ch += 1
+        if ch:
+            json.dump(book, open(fn, "w"), separators=(",", ":"))
+            fixed += ch
+    for fn in glob.glob(os.path.join(data_dir, "track", "edgecard", "*.jsonl")):
+        out, seen, ch = [], set(), False
+        for ln in open(fn):
+            ln = ln.rstrip("\n")
+            if not ln:
+                continue
+            if "_dfs" in ln or any(k in ln for k in sc_by):
+                try:
+                    r = json.loads(ln)
+                except Exception:
+                    r = None
+                sc = sc_by.get((r or {}).get("venue"))
+                if r and sc and r.get("kind") == "pick'em" and not r.get("pf"):
+                    dec = round(max(1.0001, r["dec"] * sc), 4)
+                    r["dec"], r["edge"], r["pf"] = dec, round(r["fair"] - 1 / dec, 4), 1
+                    for k in ("clv", "clvLast", "clvBest", "clvCal"):
+                        if isinstance(r.get(k), (int, float)):
+                            r[k] = round((r[k] + 1) * sc - 1, 4)
+                    if r.get("y") is not None:
+                        r["pnl"] = round(r["y"] * (dec - 1) - (1 - r["y"]), 4)
+                    r.pop("sup", None)
+                    ch = True
+                    if r["edge"] < PAY_MIN_EDGE:
+                        dropped += 1
+                        continue
+                    fixed += 1
+                    ln = json.dumps(r, separators=(",", ":"))
+                if ln in seen:          # the corrected copy of a row brought back by an older checkout
+                    ch = True
+                    continue
+                seen.add(ln)
+            out.append(ln)
+        if ch:
+            with open(fn, "w") as f:
+                f.write("\n".join(out) + "\n")
+    if fixed or dropped:
+        sfn = os.path.join(data_dir, "track", "edgecard", "payfix.json")
+        st = json.load(open(sfn)) if os.path.exists(sfn) else {"fixed": 0, "dropped": 0}
+        st["fixed"], st["dropped"] = st["fixed"] + fixed, st["dropped"] + dropped
+        json.dump(st, open(sfn, "w"))
+        log(f"edge card: {fixed} Dabble rows re-priced at the real payout, {dropped} dropped (not an edge at it)")
+    return fixed + dropped
+
+
 def observe(data_dir, game_docs, prop_docs, edges, now, log=print):
     fn = os.path.join(data_dir, "track", "edgelog", "open.json")
     os.makedirs(os.path.dirname(fn), exist_ok=True)
@@ -112,6 +190,7 @@ def observe(data_dir, game_docs, prop_docs, edges, now, log=print):
             ent["obs"][e["book"]] = {"dec": round(dec, 4), "fair": e["fair"], "edge": e["edge"], "t": t, "logic": e.get("logic"), "mp": e.get("modelP"), "steam": e.get("fairMove"), "fs": e.get("fairShift"), "mkt": e.get("mkt"), "wk": (e.get("why") or {}).get("k"),
                                      "model": e.get("model"), "est": e.get("est"), "pickem": bool(e.get("pickem")),
                                      "fw": e.get("fairWeight"), "av": e.get("avail"), "mu": e.get("muted") or None,     # Take orders record (Dec 15)
+                                     **({"pf": 1} if e["book"] in C.DFS_PRICE_SCALE else {}),          # payout already corrected (fix_pay)
                                      "best": round(dec, 4), "bestT": t, "last": round(dec, 4), "lastT": t}
             new += 1
         else:
@@ -191,7 +270,7 @@ def grade(data_dir, fin_by_gid, now, log=print):
             row = {"d": ent["commence"][:10], "sport": ent.get("sport"), "league": ent.get("league"), "venue": venue,
                    "mk": ent["market"], "kind": kind, "main": ent.get("main", False), "est": bool(v.get("est")), "model": bool(v.get("model")),
                    "logic": v.get("logic"), "mp": v.get("mp"), "steam": v.get("steam"), "mkt": v.get("mkt"), "wk": v.get("wk"), "edge": v["edge"],
-                   "gid": ent["gid"], "side": ent["side"], "pt": ent.get("point"), "player": ent.get("player"), "fs": v.get("fs"), "fw": v.get("fw"), "av": v.get("av"), "mu": v.get("mu"), "hrs": round(hrs, 2), "dec": v["dec"], "fair": v["fair"], "close": close,
+                   "gid": ent["gid"], "side": ent["side"], "pt": ent.get("point"), "player": ent.get("player"), "fs": v.get("fs"), "fw": v.get("fw"), "av": v.get("av"), "mu": v.get("mu"), **({"pf": 1} if v.get("pf") else {}), "hrs": round(hrs, 2), "dec": v["dec"], "fair": v["fair"], "close": close,
                    "clv": round(close * v["dec"] - 1, 4), "clvLast": round(close * v["last"] - 1, 4), "clvBest": round(close * v["best"] - 1, 4),
                    "y": y, "pnl": None if y is None else round(y * (v["dec"] - 1) - (1 - y), 4), "ca": g.get("age")}
             if v.get("mp") is not None and v["fair"] - 1 / v["dec"] >= 0.005:     # support ratio at the flag (see build.edges)

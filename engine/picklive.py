@@ -3,7 +3,7 @@ all day (a Pick6 line gets pulled, a price drifts out of range), so every engine
 the board: each venue's current price, whether a pick'em app still lists the line, and whether it is still worth
 taking (at or better than the pick's goodAt). Published to the Realtime Database as pre/pickslive.
 
-Pick'em payouts: Underdog and Dabble prices are real per-pick payouts; PrizePicks standard lines pay the fixed table
+Pick'em payouts: Underdog prices are real per-pick payouts, Dabble's feed x 0.866 (config.DFS_PRICE_SCALE, estimated); PrizePicks standard lines pay the fixed table
 (1.732 per leg on a 2-pick); DK Pick6 multipliers are estimated from DraftKings' price (see build.py) and marked so.
 """
 from datetime import datetime

@@ -1,6 +1,6 @@
 """Real prices for our picks. A pick is graded at a price someone could actually have taken: each play-to venue's
 price in the first odds pull at or after the pick was posted (raw payloads in snapshots/<date>/), all-in for Kalshi
-and Polymarket. Pick'em venues: Underdog and Dabble at the feed's per-pick payout, PrizePicks standard at 1.732, DK Pick6
+and Polymarket. Pick'em venues: Underdog at the feed's per-pick payout, Dabble at feed x 0.866 (config.DFS_PRICE_SCALE), PrizePicks standard at 1.732, DK Pick6
 at its multiplier estimated from DraftKings' price (with DraftKings' margin, which is how Pick6 sets it). The best
 venue that was playable then is the grading price (gradeSrc "posted"); a pick with no venue found keeps its good-at
 price (gradeSrc "goodAt"). Used for new picks by picklive (first verified observation per venue) and once over the
@@ -62,6 +62,8 @@ def _venue_prices(payload, market, side, point, player, home):
                 fee = b.get("fee")
                 cost = M.all_in_prob(1 / price, fee) if fee else 1 / price
                 out[key] = round(1 / cost, 4)
+                if key in C.DFS_PRICE_SCALE:        # the feed's price is not this app's payout (config.DFS_PRICE_SCALE)
+                    out[key] = C.dfs_dec(key, {"x": price})["x"]
     if player and side in ("Over", "Under") and {"Over", "Under"} <= set(dk):
         mult = pick6_mult(dk[side], dk["Under" if side == "Over" else "Over"])
         if mult:
@@ -169,7 +171,8 @@ def record_first(data_dir, live, now_iso):
             am = v.get("now")
             if am is None or v.get("listed") is False or v["venue"] in cur:
                 continue
-            cur[v["venue"]] = {"dec": round((1 + am / 100) if am > 0 else (1 + 100 / -am), 4), "at": now_iso}
+            cur[v["venue"]] = {"dec": round((1 + am / 100) if am > 0 else (1 + 100 / -am), 4), "at": now_iso,
+                               **({"pf": 1} if v["venue"] in C.DFS_PRICE_SCALE else {})}
             n += 1
     json.dump(st, open(fn, "w"), separators=(",", ":"))
     return n
@@ -177,6 +180,10 @@ def record_first(data_dir, live, now_iso):
 
 def first_prices(data_dir, pid):
     try:
-        return json.load(open(os.path.join(data_dir, "latest", "pick_first_prices.json"))).get(pid) or {}
+        out = json.load(open(os.path.join(data_dir, "latest", "pick_first_prices.json"))).get(pid) or {}
+        for ven, x in out.items():      # recorded at the feed price before Dec 16 (config.DFS_PRICE_SCALE): no pf marker
+            if ven in C.DFS_PRICE_SCALE and not x.get("pf") and x.get("dec"):
+                x["dec"] = C.dfs_dec(ven, {"x": x["dec"]})["x"]
+        return out
     except Exception:
         return {}

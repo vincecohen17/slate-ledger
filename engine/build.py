@@ -673,7 +673,8 @@ def build_props(ev, label):
             dfs = [q for q in L["quotes"].values() if q["book"]["kind"] == "dfs"]
             line = {"player": player, "point": L["point"], "dfs": [
                 {"book": q["book"]["key"], "name": q["book"]["name"], "point": L["point"],
-                 "dec": q["dec"]} for q in dfs]}
+                 "dec": C.dfs_dec(q["book"]["key"], q["dec"]),
+                 **({"feedDec": q["dec"], "payEst": True} if q["book"]["key"] in C.DFS_PRICE_SCALE else {})} for q in dfs]}
             if quotes:
                 _finish_line(line, quotes, outcomes)
                 if len(outcomes) == 1:
@@ -715,7 +716,7 @@ def build_props(ev, label):
                         # side's own payout: the feed's price is the per-leg payout, so break-even = 1 / price
                         best = None
                         # PrizePicks / Pick6 list goblin and demon lines as Over-only with a placeholder price, so only
-                        # their two-sided (standard) lines are judged; Underdog and Dabble quote real per-side payouts
+                        # their two-sided (standard) lines are judged; Underdog quotes real per-side payouts; Dabble's are converted (config.DFS_PRICE_SCALE)
                         if d["book"] in ("prizepicks", "pick6") and not {"Over", "Under"} <= set(d["dec"]):
                             # goblin (below the standard line: easier, pays less) or demon (above: harder, pays more);
                             # the feed carries no real payout, so show our chance and let the app's payout decide
@@ -867,7 +868,7 @@ def edges(game_docs, prop_docs, min_edge=C.EDGE_LEAN, min_weight=2.0):
                         "book": d["book"], "bookName": d["name"], "am": None, "pickem": True,
                         "player": l["player"], "headshot": l.get("headshot"), "last10": l.get("last10"), "point": d["point"],
                         "fair": d["p"], "edge": d["edge"], "fairWeight": l.get("fairWeight"), "be": d.get("be"),
-                        "minMult": (d.get("minMult") or {}).get(d["side"]), "flex": d.get("flex"), "estMult": d.get("mult"),
+                        "minMult": (d.get("minMult") or {}).get(d["side"]), "flex": d.get("flex"), "estMult": d.get("mult"), "payEst": d.get("payEst"),
                     })
     # support ratio: where the model sits between the venue's price (0) and our fair (1). Between the two, both sources say the
     # price is cheap and the model is the cautious one; past 1.5 the model is more bullish than the fair, which on our own

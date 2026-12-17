@@ -1853,8 +1853,10 @@ def publish(game_docs, prop_docs, status, stamp):
             edgecard.steam(DATA_DIR, edge_list, game_docs, prop_docs, NOW)
         except Exception as e:
             log(f"steam failed: {type(e).__name__}")
+        n_fix = edgecard.fix_pay(DATA_DIR, log=log)       # Dabble rows logged at the feed price (Dec 16)
         n_new = edgecard.observe(DATA_DIR, game_docs, prop_docs, edge_list, NOW)
         n_eg = edgecard.grade(DATA_DIR, {d["gameId"]: d for d in (fin or {}).values() if d.get("gameId")}, NOW)
+        n_eg = (n_eg or 0) + (n_fix or 0)       # a re-priced record refits everything that reads it
         try:        # grade the market signals on finished games (how sides that moved / got the money did vs their close)
             import market
             n_mg = market.grade(DATA_DIR, {d["gameId"]: d for d in (fin or {}).values() if d.get("gameId")}, log)

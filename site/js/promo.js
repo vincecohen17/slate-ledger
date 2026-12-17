@@ -552,7 +552,7 @@ function sgpPlan(p, cands, n, top, ctx) {
 function pickemPlan(p, top, ctx) {
   const all = legs();
   const fed = all.some((l) => l.pickem === p.venue);
-  // Each pick's payout: Underdog and Dabble send it (per-pick price vs the standard 1.732 of a 3x 2-pick).
+  // Each pick's payout: Underdog sends it, Dabble's is converted by the engine (estimated) (per-pick price vs the standard 1.732 of a 3x 2-pick).
   // PrizePicks and Pick6 set it in the app (0.6x, 0.8x...) and the feed only has a placeholder, so keep to near-even
   // picks, which those apps usually pay at 1x, and show the smallest multiplier each pick needs to be worth it.
   const STD = Math.sqrt(3);
