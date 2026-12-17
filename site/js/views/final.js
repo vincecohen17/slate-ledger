@@ -117,7 +117,7 @@ export function renderFinal(el, key) {
   const a = x.away, h = x.home;
   const pick = [...S.picks.values()].filter((p) => x.gameId && p.gameId === x.gameId);
   el.innerHTML = `<div class="col" style="gap:12px;margin-top:14px">
-    <a href="#/" class="tiny muted">← Board</a>
+    <a href="#/board" class="tiny muted">← Board</a>
     <div class="card col" style="gap:10px">
       <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><span class="row" style="gap:6px"><b style="color:var(--accent)">${esc(x.league)}</b><span class="pill">${esc(x.status || "Final")}</span></span>
         <span class="tiny muted">${fmtDay(x.commence)} · ${fmtTime(x.commence)}${x.venue ? ` · ${esc(x.venue)}` : ""}${x.event ? ` · ${esc(x.event)}` : ""}</span></div>

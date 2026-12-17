@@ -11,9 +11,15 @@ import { renderLedger, autoSettle } from "./views/ledger.js";
 import { renderReports } from "./views/reports.js";
 import { renderLive } from "./views/live.js";
 import { renderFinal, findFinal } from "./views/final.js";
+import { renderToday } from "./views/today.js";
+import { renderResearch } from "./views/research.js";
+import { navOf } from "./nav.js";
 
 const app = $("#app");
-const ROUTES = { "": renderBoard, live: renderLive, edges: renderEdges, picks: renderPicks, lab: renderLab, promos: renderPromos, ledger: renderLedger, reports: renderReports };
+// five destinations (Today, Bet, Promos, Ledger, Research); the older screens keep their links and sit under Research
+const ROUTES = { "": renderToday, today: renderToday, bet: renderEdges, edges: (el, a) => renderEdges(el, a || "edges"), board: renderBoard, research: renderResearch,
+  live: renderLive, picks: renderPicks, lab: renderLab, promos: renderPromos, ledger: renderLedger, reports: renderReports };
+const navs = () => [$("#nav"), $("#tabbar")].filter(Boolean);
 
 async function doSignIn() {
   const p = new GoogleAuthProvider();
@@ -25,7 +31,7 @@ async function doSignIn() {
 }
 
 function signinView() {
-  $("#nav").hidden = true; $("#status").innerHTML = "";
+  navs().forEach((n) => n.hidden = true); $("#status").innerHTML = "";
   app.innerHTML = `<section class="signin"><h1>Slate<span style="color:var(--accent)">·</span>Ledger</h1>
     <p class="muted">Every line, every venue, priced against the sharp market.</p>
     <button class="btn" id="si">Sign in with Google</button><p class="muted small" id="signin-msg"></p></section>`;
@@ -68,10 +74,12 @@ function route() {
   const started = (t) => t && new Date(t) < new Date() && Date.now() - new Date(t) < 5 * 3600000;
   const inPlayBet = (base === "ledger" || base === "picks") && [...S.bets.values(), ...S.picks.values()].some((x) => ["pending", "open", undefined].includes(x.status)
     && (started(x.commence) || (x.legs || []).some((l) => started(l.commence || S.games.get(l.gameId)?.commence) || S.liveGames.has(l.gameId) || (S.live?.games || []).some((g) => g.id === l.gameId))));
-  setView(base || "board", a || null, base === "live" || !!inPlay || inPlayBet);
-  const nLive = S.live?.games?.length || 0;
-  const ln = $("#nav a[data-r=live]"); if (ln) ln.innerHTML = nLive ? `Live <span class="pill live">${nLive}</span>` : "Live";
-  $$("#nav a").forEach((x) => x.classList.toggle("on", x.dataset.r === (base === "game" || base === "final" ? "" : base)));
+  setView(base || "today", a || null, base === "live" || !!inPlay || inPlayBet);
+  const nLive = S.live?.games?.length || 0, cur = navOf(base);
+  for (const n of navs()) {
+    $$("a", n).forEach((x) => x.classList.toggle("on", x.dataset.r === cur));
+    const rs = $("a[data-r=research] span", n); if (rs) rs.innerHTML = nLive ? `Research <span class="pill live">${nLive}</span>` : "Research";
+  }
   const key = h;
   if (key !== lastRoute) { scrollKeep[lastRoute] = scrollY; }
   // keep focus/scroll when live data re-renders the same screen
@@ -80,7 +88,7 @@ function route() {
   if (base === "final") renderFinal(app, decodeURIComponent(a || ""));
   else if (fin) renderFinal(app, fin.key);
   else if (base === "game") renderGame(app, a, b);
-  else (ROUTES[base] || renderBoard)(app);
+  else (ROUTES[base] || renderToday)(app, a);
   if (key !== lastRoute) scrollTo(0, y); 
   lastRoute = key;
 }
@@ -95,7 +103,7 @@ onChange(() => {
 
 onAuthStateChanged(auth, (user) => {
   if (!user) { stop(); stopPresence(); return signinView(); }
-  $("#nav").hidden = false;
+  navs().forEach((n) => n.hidden = false);
   start();
   startPresence();
   route();

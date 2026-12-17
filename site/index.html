@@ -15,19 +15,23 @@
   <div class="wrap top-row">
     <a class="brand" href="#/">Slate<span>·</span>Ledger</a>
     <nav class="nav" id="nav" hidden>
-      <a href="#/" data-r="">Board</a>
-      <a href="#/live" data-r="live">Live</a>
-      <a href="#/edges" data-r="edges">Edges</a>
-      <a href="#/picks" data-r="picks">Picks</a>
-      <a href="#/lab" data-r="lab">Bet Lab</a>
-      <a href="#/promos" data-r="promos">Promos</a>
-      <a href="#/ledger" data-r="ledger">Ledger</a>
-      <a href="#/reports" data-r="reports">Reports</a>
+      <a href="#/" data-r="today"><span>Today</span></a>
+      <a href="#/bet" data-r="bet"><span>Bet</span></a>
+      <a href="#/promos" data-r="promos"><span>Promos</span></a>
+      <a href="#/ledger" data-r="ledger"><span>Ledger</span></a>
+      <a href="#/research" data-r="research"><span>Research</span></a>
     </nav>
     <div class="status" id="status"></div>
   </div>
 </header>
-<main class="wrap" id="app" style="padding-bottom:48px"></main>
+<main class="wrap" id="app"></main>
+<nav class="tabbar" id="tabbar" hidden>
+      <a href="#/" data-r="today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z"/></svg><span>Today</span></a>
+      <a href="#/bet" data-r="bet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 13.5h6L10 21l9-11h-6.5z"/></svg><span>Bet</span></a>
+      <a href="#/promos" data-r="promos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h16v11H4zM3 6h18v3H3zM12 6v14M12 6c-1.5-3-5-3-5-.8C7 6.5 10 6 12 6zm0 0c1.5-3 5-3 5-.8C17 6.5 14 6 12 6z"/></svg><span>Promos</span></a>
+      <a href="#/ledger" data-r="ledger"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v16l-3-2-2 2-2-2-2 2-2-2-3 2V4a1 1 0 0 1 1-1zM9 8h6M9 12h6"/></svg><span>Ledger</span></a>
+      <a href="#/research" data-r="research"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10m5.5 10V4M15 20v-7m5 7V8"/></svg><span>Research</span></a>
+</nav>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>
