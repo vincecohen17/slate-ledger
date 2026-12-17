@@ -141,6 +141,8 @@ def _finish_line(line, quotes, outcomes):
                 pe["lid"] = q["lk"][o]
             if (q.get("kt") or {}).get(o):
                 pe["kt"] = q["kt"][o]
+            if (q.get("nv") or {}).get(o):
+                pe["nid"] = q["nv"][o]
             prices[o] = pe
             if stale:
                 continue
@@ -237,6 +239,8 @@ def _collect(bookmakers, market_key, keyfn):
                 lk = o["link"]
                 q.setdefault("kt", {})[lab] = (lk.split("marketTicker=")[1].split("&")[0] + ":" +
                                                (lk.split("orderSide=")[1].split("&")[0] if "orderSide=" in lk else "yes"))
+            elif b["key"] == "novig" and "/events/" in (o.get("link") or ""):         # its own outcome id (the catalog's outcomeId)
+                q.setdefault("nv", {})[lab] = o["link"].split("/events/")[1].split("/")[0]
             if o.get("bet_limit") is not None:   # exchanges: dollars on offer at this price
                 q.setdefault("lim", {})[lab] = o["bet_limit"]
             back_p = M.implied_from_decimal(o["price"])

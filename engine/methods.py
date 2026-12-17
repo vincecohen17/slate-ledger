@@ -116,6 +116,12 @@ METHODS = [
     ("shadow_kalshi", "Shadow maker orders, Kalshi (real book and tape)", "Maker orders decided against Kalshi's real order book and "
      "filled only by trades on its public tape that would have hit them. Nothing is placed. The proof step before any real order.",
      "paper", lambda r: r.get("m") == "shadow" and r.get("venue") == "kalshi"),
+    ("shadow_novig", "Shadow maker orders, Novig (real book and tape)", "The same on Novig: decided against its real order book through the "
+     "API, filled only by trades on its tape that crossed our price. Nothing is placed.",
+     "paper", lambda r: r.get("m") == "shadow" and r.get("venue") == "novig"),
+    ("shadow_prophetx", "Shadow maker orders, ProphetX (real book, fills inferred)", "Decided against ProphetX's real ladder. It has no public "
+     "tape, so a fill is inferred when the level behind ours shrank while the market's matched total rose. Nothing is placed.",
+     "paper", lambda r: r.get("m") == "shadow" and r.get("venue") == "prophetx"),
     ("teaser_leg", "NFL teaser legs (sharp ladder)", "A side whose chance at its spread moved 6 points, read off the sharp alternate-spread "
      "ladder, is 73.9% or more: worth a leg of a two-team teaser at -120. Paper-graded at that price (1.354 a leg).",
      "paper", lambda r: r.get("m") == "teaser_leg"),

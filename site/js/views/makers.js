@@ -41,12 +41,19 @@ function card(o) {
 function shadowHtml() {
   const H = S.reports?.shadow;
   if (!H) return "";
-  const t = H.tot || {}, m = (S.reports?.methods?.methods || []).find((x) => x.key === "shadow_kalshi"), L = m?.live;
-  const c = (x) => `${(x * 100).toFixed(0)}c`;
-  const rec = L?.n ? `Graded fills: <b>${L.n}</b> over ${L.games ?? "?"} games, <b class="${(L.roi ?? 0) >= 0 ? "pos" : "neg"}">${((L.roi ?? 0) * 100).toFixed(1)}%</b>${L.roiT != null ? ` (t ${L.roiT})` : ""}${L.clv != null ? `, CLV ${(L.clv * 100).toFixed(1)}%` : ""}.` : "No graded fills yet.";
-  const rows = (H.orders || []).slice(0, 8).map((o) => `<tr><td>${esc(o.label)}<div class="tiny muted">${esc(o.league || "")} · ${esc(o.matchup || "")} · ${fmtTime(o.commence)}</div></td><td class="num">bid ${c(o.bid)}<div class="tiny muted">ask ${c(o.ask)}</div></td><td class="num">${prob(o.fairNow ?? o.fair, 1)}</td><td class="num pos">+${((o.ev || 0) * 100).toFixed(1)}%</td><td class="num">${o.filled ? `${Math.round(o.filled)} of ${Math.round(o.size)}` : "-"}</td></tr>`).join("");
-  return `<div class="card" style="margin:10px 0"><div><b>Shadow orders on Kalshi</b> <span class="pill">nothing is placed</span></div>
-    <div class="tiny" style="margin-top:4px">Each run decides what it would post, re-quote and cancel against Kalshi's real order book, then reads Kalshi's public trade tape: a shadow order fills only when a real taker sold at its price or lower. <b>${H.resting ?? 0}</b> resting now of ${H.candidates ?? 0} linked sides · posted ${t.post ?? 0} · fills ${t.fill ?? 0} · re-quotes ${t.requote ?? 0} · cancels ${t.cancel ?? 0} · expired ${t.expire ?? 0}. ${rec}</div>
+  const NAMES = { kalshi: "Kalshi", novig: "Novig", prophetx: "ProphetX", polymarket_us: "Polymarket" };
+  const c = (x) => `${(x * 100).toFixed(1).replace(/\.0$/, "")}c`;
+  const meth = (v) => (S.reports?.methods?.methods || []).find((x) => x.key === "shadow_" + v)?.live;
+  const vs = H.venues || { kalshi: H };
+  const vrows = Object.entries(vs).map(([v, x]) => {
+    const t = x.tot || {}, L = meth(v);
+    const rec = L?.n ? `<b class="${(L.roi ?? 0) >= 0 ? "pos" : "neg"}">${((L.roi ?? 0) * 100).toFixed(1)}%</b> on ${L.n}${L.roiT != null ? ` (t ${L.roiT})` : ""}${L.clv != null ? ` · CLV ${(L.clv * 100).toFixed(1)}%` : ""}` : `<span class="muted">none graded yet</span>`;
+    return `<tr><td><b>${NAMES[v] || esc(v)}</b><div class="tiny muted">${x.fillSrc === "inferred" ? "fills inferred from the book" : "fills from its trade tape"}</div></td><td class="num">${x.resting ?? 0}<div class="tiny muted">of ${x.candidates ?? 0} sides</div></td><td class="num">${t.post ?? 0}</td><td class="num">${t.fill ?? 0}</td><td class="num">${(t.requote ?? 0)} / ${(t.cancel ?? 0)}</td><td>${rec}</td></tr>`;
+  }).join("");
+  const rows = (H.orders || []).slice(0, 10).map((o) => `<tr><td>${esc(o.label)} <span class="pill">${NAMES[o.venue] || esc(o.venue || "")}</span><div class="tiny muted">${esc(o.league || "")} · ${esc(o.matchup || "")} · ${fmtTime(o.commence)}</div></td><td class="num">bid ${c(o.bid)}<div class="tiny muted">ask ${c(o.ask)}</div></td><td class="num">${prob(o.fairNow ?? o.fair, 1)}</td><td class="num pos">+${((o.ev || 0) * 100).toFixed(1)}%</td><td class="num">${o.filled ? `${Math.round(o.filled)} of ${Math.round(o.size)}` : "-"}</td></tr>`).join("");
+  return `<div class="card" style="margin:10px 0"><div><b>Shadow orders</b> <span class="pill">nothing is placed</span></div>
+    <div class="tiny" style="margin-top:4px">Each run decides what it would post, re-quote and cancel against each exchange's real order book. A shadow order fills only on the exchange's own evidence: a real trade that crossed its price. This is the test a live order bot has to pass first.</div>
+    <div class="tk-tbl" style="margin-top:8px"><table><thead><tr><th>Exchange</th><th>Resting</th><th>Posted</th><th>Fills</th><th>Re-quotes / cancels</th><th>Graded fills</th></tr></thead><tbody>${vrows}</tbody></table></div>
     ${rows ? `<div class="tk-tbl" style="margin-top:8px"><table><thead><tr><th>Order</th><th>Price</th><th>Fair</th><th>If it fills</th><th>Filled</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}</div>`;
 }
 

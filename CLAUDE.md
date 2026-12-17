@@ -169,6 +169,22 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   fair, fairFill, close, clv, frac, requotes). Mode exchprobe re-dumps what the public API returns (latest/exch/). Next:
   Polymarket US (gateway book is read already by polydepth; its tape is not), Novig and ProphetX (need Vince's read-only
   API keys as GitHub secrets). Live order placement is not built; if it is, it runs on Vince's keys and switch only.
+- Shadow orders, three venues (Dec 17): shadow.py now runs one adapter a venue (Kalshi, Novig, ProphetX; a venue with no key
+  is skipped). The feed's links carry each venue's own ids, checked against the catalogs (Novig 88 of 88 outcomes, ProphetX
+  113 of 113 lines): build keeps prices[o].nid (Novig outcomeId, from the outcome link) beside kt and lid (ProphetX strike_id);
+  event ids come from doc.links. Novig: one signed GET an event (/v3/catalog/markets?event=) gives every outcome's best bid;
+  ask = 1 - the other outcome's bid; the tape (/v3/catalog/markets/{id}/trades: taker's outcome and price) is read only when
+  the market's volume moved; a taker who paid 1 - our bid or more for the other side fills us; qty x 0.01 = $1 contracts is
+  an assumption (state.v.novig.unitsCheck holds a sample against the feed's dollars on offer); tick 0.5c; makers pay 0
+  (fee.preGame in each market: coefficient 0.03, makerCredit 0, which confirms the taker fee). ProphetX: /v4/mm/get_markets a
+  game (one request a second), a side's ladder = what takers can get, quantity + value = $1 contracts, best maker bid on a
+  side = 1 - the other side's best; no public tape, so a fill = the level behind ours shrank while total_filled_quantity rose
+  (fillSrc inferred); 0.5% of stake assumed as its fee (docs show a maker fee, no rate). Each venue gets BUDGET_S 25 s for
+  bulk reads and 25 s for new candidates. State is per venue (state.v.<venue>), open orders carry venue (none = kalshi), keys
+  are the Kalshi kt, "novig:<outcomeId>", "prophetx:<strike_id>". Dec 17 fix: Kalshi's min_ts re-returned old trades and the
+  same fill was counted every run; each trade now counts once (order.tapeTs). Methods keys shadow_novig, shadow_prophetx.
+  Vince's keys in GitHub: Novig is a full management key (moves money between subaccounts, cannot place orders; a trading
+  key belongs to a subaccount), ProphetX is a trading token. The engine signs GETs only.
 - Exchange keys (Dec 16, all optional, read-only use): secrets NOVIG_KEY_ID + NOVIG_PRIVATE_KEY (a management::read key:
   Vince makes a management key in the Novig app, then runs tools/novig_readonly_key.py on his own computer, which registers
   a new public key through POST /v3/keys; that route only issues management::read), PROPHETX_DATA_KEY (the Market Data /

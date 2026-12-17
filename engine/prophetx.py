@@ -171,3 +171,38 @@ def probe(data_dir, log=print):
     err = {k: v.get("_error") for k, v in res.items() if isinstance(v, dict) and v.get("_error")}
     log(f"prophetx probe ({res['mode']}): {'errors ' + json.dumps(err) if err else 'tournaments, events and markets read'}")
     return res
+
+
+def implied(am):
+    return 100 / (am + 100) if am > 0 else -am / (-am + 100)
+
+
+def markets(event_id):
+    """one event's markets with every side's ladder, or None. One request (a second apart)."""
+    hdr, _, p4 = _auth()
+    if not hdr:
+        return None
+    d = _req(p4 + "/get_markets", {"event_id": event_id}, headers=hdr)
+    return ((d.get("data") or {}).get("markets")) if isinstance(d, dict) and not d.get("_error") else None
+
+
+def ladders(mkts):
+    """{strike_id: {"lv": [(implied chance the taker pays, $1 contracts on offer)], "tfq": the market's matched total}}.
+    A side's ladder is what a taker can get on it: quantity = the taker's possible win, value = the taker's stake,
+    so quantity + value is the payout, i.e. $1 contracts. The best maker bid on a side = 1 - the other side's best."""
+    out = {}
+    for m in mkts or []:
+        for box in [m] + list(m.get("market_strikes") or []):
+            tfq = box.get("total_filled_quantity", m.get("total_filled_quantity"))
+            for side in box.get("selections") or []:
+                for lv in side or []:
+                    sid = lv.get("strike_id")
+                    try:
+                        row = (implied(float(lv["price"])), float(lv.get("quantity") or 0) + float(lv.get("value") or 0))
+                    except Exception:
+                        continue
+                    if sid:
+                        out.setdefault(sid, {"lv": [], "tfq": tfq})["lv"].append(row)
+    for v in out.values():
+        v["lv"].sort()
+    return out
