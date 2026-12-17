@@ -795,3 +795,19 @@ table.st th[data-dir="a"]::after { content: " ▲"; font-size: 9px; } table.st t
 .tk-rec { margin-bottom: 10px; display: flex; flex-direction: column; gap: 6px; }
 .tk-rec table { min-width: 340px; }
 .tk-rec tr.tk-grp td { font-weight: 600; padding-top: 10px; color: var(--muted); }
+
+/* ---------- folded sections (explainers, records) */
+.fold { margin: 12px 0; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); }
+.fold > summary { cursor: pointer; padding: 10px 14px; font-size: 13px; color: var(--muted); list-style: none; display: flex; justify-content: space-between; gap: 10px; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after { content: "+"; font: 500 15px var(--mono); }
+.fold[open] > summary::after { content: "–"; }
+.fold[open] > summary { border-bottom: 1px solid var(--line); color: var(--fg); }
+.fold-b { padding: 12px 14px; overflow-x: auto; }
+.fold-b > .card { border: 0; padding: 0; background: none; }
+.bet-tabs { position: sticky; top: calc(54px + env(safe-area-inset-top)); z-index: 15; background: var(--bg); padding: 10px 0 8px; margin: 0 0 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.bet-tabs::-webkit-scrollbar { display: none; }
+.bet-tabs .chip { flex: none; }
+@media (max-width: 720px) { .bet-tabs { top: calc(46px + env(safe-area-inset-top)); } }
+.bet-foot > .col { min-width: 0; }
+.bet-foot .pill { white-space: normal; text-align: left; max-width: 100%; }

@@ -279,3 +279,9 @@ export function bindLog(root) {
   root.querySelectorAll("[data-log]").forEach((b) => b.onclick = (ev) => { ev.preventDefault(); logSheet(JSON.parse(b.dataset.log)); });
   root.querySelectorAll("[data-tolab]").forEach((b) => b.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); const d = JSON.parse(b.dataset.tolab); addToLab(d.spec, d.opts || {}); toast("Added to the Bet Lab"); });
 }
+
+// A section folded by default (explainers, records). Which ones are open is remembered for the session, because every
+// data update re-renders the screen and would close them.
+const OPEN_FOLDS = new Set();
+export const fold = (id, summary, body) => `<details class="fold" data-fold="${esc(id)}" ${OPEN_FOLDS.has(id) ? "open" : ""}><summary>${summary}</summary><div class="fold-b">${body}</div></details>`;
+if (typeof document !== "undefined") document.addEventListener("toggle", (ev) => { const d = ev.target; if (d?.dataset?.fold) { if (d.open) OPEN_FOLDS.add(d.dataset.fold); else OPEN_FOLDS.delete(d.dataset.fold); } }, true);

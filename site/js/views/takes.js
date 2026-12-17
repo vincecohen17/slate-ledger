@@ -4,7 +4,7 @@
 // Polymarket's size comes from its own order book for the top ones (engine/polydepth.py).
 import { S, loadProps, propsFor } from "../store.js";
 import { esc, bookLogo, money, kUsd, $$, odds, oddsP, ago } from "../util.js";
-import { edgeCard } from "./common.js";
+import { edgeCard, fold } from "./common.js";
 import { findLine, findProp } from "../projected.js";
 
 const EXCH = { novig: "Novig", prophetx: "ProphetX", kalshi: "Kalshi", polymarket_us: "Polymarket US" };
@@ -39,15 +39,15 @@ export function takesHtml() {
       ${e.muted ? `<div class="tiny warn" style="margin:0 2px 4px">Our record: ${esc(e.muted)}${e.policy ? " (off by rule)" : " (this kind has lost to its fair)"}</div>` : ""}
       <details class="tk-math" data-tkm="${esc(keyOf(e))}"><summary class="tiny">Show the math</summary><div class="tk-mb tiny muted">Loading every book's price…</div></details>`;
   };
-  return `${recordHtml()}<p class="note">Resting orders on the person-to-person exchanges, where other bettors set the prices, that beat the sharp no-vig fair right now. Take one and you're buying from someone who priced it wrong. Ranked by what it's worth at the size actually on offer (capped at $1k). The fair comes from the sharp books and the market consensus, not our model. Prices include fees, and Polymarket's size comes from its order book for the top ones. Each card's Log button records the take at that price.</p>
-    <div class="bar">${chip("venue", "All", "All venues")}${Object.entries(EXCH).map(([k, n]) => chip("venue", k, n, bookLogo(k, n, 14))).join("")}</div>
+  return `    <div class="bar">${chip("venue", "All", "All venues")}${Object.entries(EXCH).map(([k, n]) => chip("venue", k, n, bookLogo(k, n, 14))).join("")}</div>
     <div class="bar" style="margin-top:0">${leagues.map((l) => chip("league", l, l)).join("")}<span class="spacer"></span>${["All", "Lines", "Props"].map((k) => chip("kind", k, k)).join("")}</div>
     <div class="bar" style="margin-top:0">${[0.01, 0.02, 0.03, 0.05].map((m) => chip("min", m, `${m * 100}%+ EV`)).join("")}<span class="spacer"></span>
       ${chip("sort", "dollars", "Most $ expected")}${chip("sort", "ev", "Highest EV %")}<span class="spacer"></span>
       <button class="chip ${TF.hideLosing ? "on" : ""}" data-tkhide="1">Hide kinds our record says lose</button></div>
     <div class="tiny muted" style="margin:4px 2px 10px">${items.length} open${sized.length ? ` · ${sized.length} with a known size, worth ≈ ${money(tot)} if you took them all` : ""}</div>
     ${items.length ? `<div class="grid tight">${items.slice(0, 120).map((e) => `<div>${head(e)}${edgeCard(e)}</div>`).join("")}</div>`
-      : `<div class="empty"><h3>Nothing over the bar right now</h3>Lower the minimum EV or check back after the next pull. Orders that beat the sharp number get taken fast, usually within minutes of a line move.</div>`}`;
+      : `<div class="empty"><h3>Nothing over the bar right now</h3>Lower the minimum EV or check back after the next pull. Orders that beat the sharp number get taken fast, usually within minutes of a line move.</div>`}
+    ${fold("take-how", "How taking these has done, and how this tab works", `${recordHtml()}<p class="note" style="margin:10px 0 0">Resting orders on the person-to-person exchanges, where other bettors set the prices, that beat the sharp no-vig fair right now. Take one and you're buying from someone who priced it wrong. Ranked by what it's worth at the size actually on offer (capped at $1k). The fair comes from the sharp books and the market consensus, not our model. Prices include fees, and Polymarket's size comes from its order book for the top ones. Each card's Log button records the take at that price.</p>`)}`;
 }
 
 // ---- "Show the math" (Dec 14, Vince): every book's price on this exact bet, its own no-vig split, the weight it carries in

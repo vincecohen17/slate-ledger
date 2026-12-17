@@ -1,14 +1,17 @@
 import { marketMoves, marketDriven, whyRecord, steamItems, steamList } from "./market.js";
 import { S, testAlert, saveOppCheck, saveSettings } from "../store.js";
 import { esc, bookLogo, am, pct, prob, fmtTime, money, centsTag, toast, kUsd, $$, odds } from "../util.js";
-import { edgeCard, bindLog } from "./common.js";
+import { edgeCard, bindLog, fold } from "./common.js";
 import { arbSheet } from "../arbs.js";
 import { fundStake } from "../arbfund.js";
 import { makersHtml, bindMakers } from "./makers.js";
 import { takesHtml, bindTakes, takeItems } from "./takes.js";
 import { teasersHtml } from "./teasers.js";
+import { tabOf, slugOf } from "../nav.js";
 
-const F = { league: "All", type: "All", min: 0.015, venue: "All", logic: "All", tab: "edges" };
+const F = { league: "All", type: "All", min: 0.015, venue: "All", logic: "All", tab: "opps" };
+// each tab has its own link (#/bet/arbs, #/bet/edges, ...) so a phone alert or a bookmark lands on it
+const bindTabs = (el) => $$("[data-tab]", el).forEach((b) => b.onclick = () => { F.tab = b.dataset.tab; const h = `#/bet/${slugOf(F.tab)}`; if (location.hash === h) renderEdges(el); else location.hash = h; });
 
 // arbs and middles across your venues (all-in prices), with the stake split for a chosen total
 let oppTotal = 100;
@@ -77,8 +80,8 @@ function oppsHtml() {
   const arbsAll = L.filter((o) => o.kind === "arb"), arbs = arbsAll.filter((o) => o.profit >= arbMin() - 1e-9), small = arbsAll.filter((o) => o.profit < arbMin() - 1e-9), free = L.filter((o) => o.kind === "middle" && o.free && !o.suspect), mids = L.filter((o) => o.kind === "middle" && !(o.free && !o.suspect));
   const lo = (S.live?.opps || []).filter((o) => (F.league === "All" || o.league === F.league) && !o.suspect);
   const liveAt = S.live?.updated ? Math.round((Date.now() - new Date(S.live.updated)) / 60000) : null;
-  return `${alertsCard()}<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 10px"><span class="small">Split a total of</span><input id="op-tot" inputmode="decimal" value="${oppTotal}" style="width:90px"><span class="tiny muted">stakes below are for this total; venues round to cents</span></div>
-    <p class="note">An <b>arb</b> takes both sides at two venues for less than the payout: profit whatever happens. A <b>middle</b> takes both sides at different numbers: you lose a little if one side wins and win both if the result lands between; a <b>no-risk middle</b> can't lose either way. Prices move in seconds: place the leg on the exchange (or the one most likely to move) first, at your full size, and only then the other. "Works to" is the worst price each leg can get before the deal is gone.</p>
+  return `<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 10px"><span class="small">Split a total of</span><input id="op-tot" inputmode="decimal" value="${oppTotal}" style="width:90px"><span class="tiny muted">stakes below are for this total; venues round to cents</span></div>
+    ${fold("arb-how", "How arbs and middles work", `<p class="note" style="margin:0">An <b>arb</b> takes both sides at two venues for less than the payout: profit whatever happens. A <b>middle</b> takes both sides at different numbers: you lose a little if one side wins and win both if the result lands between; a <b>no-risk middle</b> can't lose either way. Prices move in seconds: place the leg on the exchange (or the one most likely to move) first, at your full size, and only then the other. "Works to" is the worst price each leg can get before the deal is gone.</p>`)}
     ${lo.length ? `<div class="sec-title"><span class="neg">●</span>&nbsp;Live now (${lo.length})<span class="line"></span></div>
       <p class="note">From in-play prices${liveAt != null ? `, pulled ${liveAt <= 0 ? "just now" : `${liveAt} min ago`}` : ""}. Live prices move by the second and apps suspend markets on every big play: open both apps and check both prices before placing either leg.</p>
       <div class="grid">${lo.map(oppCard).join("")}</div>` : ""}
@@ -91,7 +94,8 @@ function oppsHtml() {
     ${U.length ? `<div class="sec-title">Unverified (${U.length})<span class="line"></span></div>
       <p class="note">Found in the feed but not confirmed: seen on one pull only, a book price that hasn't updated in 30+ minutes, a DK Predictions or FanDuel Predicts price borrowed from its sportsbook (the app may not list the market), too good to be true, or thin. Each says why. These are what didn't pan out last week, so they're not alerted. When you check one, tap what you found: the engine learns which venues and markets to trust.</p>
       <button class="btn sm ghost" id="op-unv">${F.showUnv ? "Hide them" : "Show them"}</button>
-      ${F.showUnv ? `<div class="grid" style="margin-top:10px;opacity:.9">${U.slice(0, 60).map(oppCard).join("")}</div>` : ""}` : ""}`;
+      ${F.showUnv ? `<div class="grid" style="margin-top:10px;opacity:.9">${U.slice(0, 60).map(oppCard).join("")}</div>` : ""}` : ""}
+    <div style="margin-top:18px">${alertsCard()}</div>`;
 }
 const isLine = (e) => !/^(player|batter|pitcher)_/.test(e.market || "");
 
@@ -107,7 +111,8 @@ function playbookCard() {
     ${rules.length ? `<ul class="pb-rules small">${rules.slice(0, F.pbMore ? 20 : 2).map((r) => `<li>${esc(r.text)}</li>`).join("")}</ul>${rules.length > 2 ? `<button class="btn sm ghost" id="pb-more">${F.pbMore ? "Fewer" : `All ${rules.length} rules`}</button>` : ""}` : ""}</div>`;
 }
 
-export function renderEdges(el) {
+export function renderEdges(el, slug) {
+  if (slug) F.tab = tabOf(slug);
   const allE = [...S.edges, ...(S.live?.edges || [])];
   const leagues = ["All", ...new Set(allE.map((e) => e.league))];
   const venues = ["All", ...new Set(allE.map((e) => e.bookName))];
@@ -126,22 +131,22 @@ export function renderEdges(el) {
     return (F.league === "All" || e.league === F.league) && (F.venue === "All" || e.bookName === F.venue) && e.edge >= F.min &&
       (F.type === "All" || (F.type === "Lines" && isLine(e)) || (F.type === "Props" && !isLine(e) && !e.pickem) || (F.type === "Pick'em" && e.pickem));
   }).sort((a, b) => (b.score ?? b.edge) - (a.score ?? a.edge));
-  const tabs = `<div class="bar"><button class="chip ${F.tab === "edges" ? "on" : ""}" data-tab="edges">Edges</button><button class="chip ${F.tab === "opps" ? "on" : ""}" data-tab="opps">Arbs & middles${nOpp ? ` <span class="pill pos">${nOpp}</span>` : ""}</button><button class="chip ${F.tab === "takes" ? "on" : ""}" data-tab="takes">Take orders${(() => { const n = takeItems().filter((e) => (e.ev ?? 0) >= 0.03 && !e.muted).length; return n ? ` <span class="pill pos">${n}</span>` : ""; })()}</button><button class="chip ${F.tab === "makers" ? "on" : ""}" data-tab="makers">Make orders${S.reports?.makers?.nBarComp ? ` <span class="pill s">${S.reports.makers.nBarComp}</span>` : ""}</button><button class="chip ${F.tab === "teasers" ? "on" : ""}" data-tab="teasers">Teasers</button></div>`;
+  const tabs = `<div class="bar bet-tabs"><button class="chip ${F.tab === "opps" ? "on" : ""}" data-tab="opps">Arbs${nOpp ? ` <span class="pill pos">${nOpp}</span>` : ""}</button><button class="chip ${F.tab === "edges" ? "on" : ""}" data-tab="edges">Edges</button><button class="chip ${F.tab === "takes" ? "on" : ""}" data-tab="takes">Take${(() => { const n = takeItems().filter((e) => (e.ev ?? 0) >= 0.03 && !e.muted).length; return n ? ` <span class="pill pos">${n}</span>` : ""; })()}</button><button class="chip ${F.tab === "makers" ? "on" : ""}" data-tab="makers">Make${S.reports?.makers?.nBarComp ? ` <span class="pill s">${S.reports.makers.nBarComp}</span>` : ""}</button><button class="chip ${F.tab === "teasers" ? "on" : ""}" data-tab="teasers">Teasers</button></div>`;
   if (F.tab === "teasers") {
     el.innerHTML = tabs + teasersHtml();
-    $$("[data-tab]", el).forEach((b) => b.onclick = () => { F.tab = b.dataset.tab; renderEdges(el); });
+    bindTabs(el);
     return;
   }
   if (F.tab === "takes") {
     el.innerHTML = tabs + takesHtml();
-    $$("[data-tab]", el).forEach((b) => b.onclick = () => { F.tab = b.dataset.tab; renderEdges(el); });
+    bindTabs(el);
     bindTakes(el, () => renderEdges(el));
     bindLog(el);
     return;
   }
   if (F.tab === "makers") {
     el.innerHTML = tabs + makersHtml();
-    $$("[data-tab]", el).forEach((b) => b.onclick = () => { F.tab = b.dataset.tab; renderEdges(el); });
+    bindTabs(el);
     bindLog(el);
     bindMakers(el, () => renderEdges(el));
     return;
@@ -149,7 +154,7 @@ export function renderEdges(el) {
   if (F.tab === "opps") {
     OPPS = [];
     el.innerHTML = tabs + `<div class="bar" style="margin-top:0">${chips("league", ["All", ...new Set([...(S.opps || []), ...(S.live?.opps || [])].map((o) => o.league))])}</div>` + oppsHtml();
-    $$("[data-tab]", el).forEach((b) => b.onclick = () => { F.tab = b.dataset.tab; renderEdges(el); });
+    bindTabs(el);
     $$("[data-f]", el).forEach((b) => b.onclick = () => { F[b.dataset.f] = b.dataset.v; renderEdges(el); });
     const t = el.querySelector("#op-tot"); if (t) t.onchange = () => { oppTotal = +t.value || 100; renderEdges(el); };
     $$("[data-opmax]", el).forEach((b) => b.onclick = () => { oppTotal = +b.dataset.opmax; renderEdges(el); toast(`Stakes split for ${money(oppTotal)}`); });
@@ -202,7 +207,7 @@ export function renderEdges(el) {
         <p class="note">Kept off the list, alerts and picks by the Nov 20 rules: nothing under 3%; 3-5% only for props the model backs and pick'em lines; no alt lines priced by our model, alternate game lines or one-sided fairs; no taking at Fliff, FanDuel Predicts or ProphetX; NCAAF main game lines only. Still graded, so the record can bring a rule back. Here now: ${esc(rules.join(", "))}.</p>
         <button class="btn sm ghost" id="ed-ruled">${F.showRuled ? "Hide them" : "Show them"}</button>
         ${F.showRuled ? `<div class="grid tight" style="margin-top:10px;opacity:.7">${ruled.slice(0, 100).map(edgeCard).join("")}</div>` : ""}` : ""}`; })()}`;
-  $$("[data-tab]", el).forEach((b) => b.onclick = () => { F.tab = b.dataset.tab; renderEdges(el); });
+  bindTabs(el);
   $$("[data-f]", el).forEach((b) => b.onclick = () => { F[b.dataset.f] = b.dataset.v; renderEdges(el); });
   $$("[data-min]", el).forEach((b) => b.onclick = () => { F.min = +b.dataset.min; renderEdges(el); });
   const rb = el.querySelector("#ed-ruled"); if (rb) rb.onclick = () => { F.showRuled = !F.showRuled; renderEdges(el); };
