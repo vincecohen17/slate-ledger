@@ -142,6 +142,20 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   Nov 20 fair studies (not shipped, both below 2 SE out of sample): refitting the consensus book weights on closing
   prices vs results (45k props, 2.6k lines, Nov 15-20 holdout) gained nothing (props +0.04 mnats, t 0.2); an over
   shift on main-line-derived fairs (alts -0.14, pick'em -0.06 logit) gained 2.6 / 0.4 mnats out of sample (t 1.6 / 0.8).
+- Game-lines study (Dec 16, Vince: "a working game lines method"). What the record says: (1) the close is efficient: no bias in
+  18 sport x market cells at the close (6.8k market-games) and every sport's model loses to it (skill t -2 to -8; NHL closest,
+  t -0.8), so no pick-a-side model exists yet; (2) taking game-line price edges loses (-11%, t -1.7, 516 games; alt sides
+  under 10% fair -42%, t -3.3, against a flagged +31%); (3) the fair is biased on lopsided game lines: even-margin de-vig
+  leaves longshots too high. fairadj.slope_eval fits one pooled slope b (logit(p') = b logit(p), b 1.079; 1.02-1.19 in all
+  12 sport x market groups) for spreads / totals / team totals incl. alternates, applied in build._slope_fair (FAIR_SLOPE,
+  line.fairSlope, raw kept in fairRaw) only while its walk-forward gain is 2+ SE (Dec 16: t 1.93, not live; calib/fairadj.json
+  slope / evalSlope, mstats.fairadj); (4) the game-line method with a record is making the favorite side: paper maker fills on
+  sides with fair 55%+ returned +8.7% (t 5.7, 965 games, 90% of them Nov 16-29, alt spreads / alt totals / team totals,
+  NCAAB and NCAAF, mostly ProphetX) while fair under 45% returned +0.3% against a posted +12%. Methods maker_line_fav /
+  maker_line_dog (paper rows split by fair, results only, capped at promising), makers.suggest ranks game-line favorites x1.5
+  and sides under 35% x0.5 (o.fav / o.sideW, pills on the Make orders cards). ncaab_road (market method, road team ATS: 53.9%
+  at the close over 864 games, t 2.3, one of 18 cells scanned) is on the board as a forward test; market-method rules now see
+  league / mk / side. Proof still needed: real fills (maker cards log with source "maker").
 - Self-correcting fair (`engine/fairadj.py` -> calib/fairadj.json, applied in build._finish_line via build.FAIR_SHIFT, pre-game
   modes only): a logit shift for the tracked side (Over/Yes/home) per sport|kind and market, recency weighted (half-life 14 d,
   backtest rows a 0.15-weight prior), live only for sport|kinds whose walk-forward gain vs the raw fair is 2+ SE with 200+ scored rows that carried a shift (NBA props:

@@ -28,6 +28,73 @@ GATE_T, MIN_SHIFTED = 2.0, 200
 MARKET_T, MARKET_MIN_CLUS = 3.3, 100
 
 
+# Dec 16 2026 (game-lines study): favourite-longshot slope for game-line ladders. Splitting each book's margin evenly between
+# the two sides (what our de-vig does) leaves the longshot side of a lopsided line too high: books load their margin on the
+# longshot (Shin 1993; Strumbelj 2014; the "power" de-vig of Clarke et al. 2017). On 169k graded spread / total / team-total
+# rows (alternates included) the tracked side's fair under 10% hit 1.5-3.6 points less than it said and over 90% hit 1-3 points
+# more, in every sport; a logistic fit y ~ sigmoid(b x logit(f)) gives b about 1.08 (1.02-1.19 in all 12 sport x market
+# groups), and flagged alt-line "edges" on sides under 10% returned -42% (t -3.3, 339 games) against a flagged EV of +31%.
+# So the fair for those markets is stretched away from 50%: logit(p') = b x logit(p), one pooled b for every sport, refit on
+# every run. It is symmetric (both sides move consistently) and leaves a 50/50 main number alone. Like the shifts, it only
+# goes live when its walk-forward test (b fit on earlier days only, scored by log loss against the raw fair, SE clustered by
+# game) shows a gain 2+ SE above zero. Moneylines are left out (main numbers priced by the sharp books; 950 rows, no gain).
+SLOPE_BIN, SLOPE_MIN_DAYS, SLOPE_MIN_ROWS = 0.05, 10, 5000
+
+
+def slope_group(g):
+    try:
+        _sp, kind, mk = g.split("|")
+    except ValueError:
+        return False
+    return kind == "line" and ("spreads" in mk or "totals" in mk)
+
+
+def _slope_fit(bins):
+    """b of y ~ sigmoid(b x), x = logit(raw fair), from {x bin: [n, sum y]} (Newton steps on the binned likelihood)"""
+    b = 1.0
+    for _ in range(40):
+        g1 = h = 0.0
+        for x, (n, sy) in bins.items():
+            p = _sg(b * x)
+            g1 += (sy - n * p) * x
+            h += n * p * (1 - p) * x * x
+        if h <= 0:
+            break
+        step = g1 / h
+        b += step
+        if abs(step) < 1e-7:
+            break
+    return b
+
+
+def slope_eval(live):
+    rows = [r for r in live if slope_group(r.get("g") or "") and r.get("y") in (0, 1) and 0.005 < r["f"] < 0.995]
+    by = defaultdict(list)
+    for r in rows:
+        by[r["d"]].append(r)
+    cum = defaultdict(lambda: [0, 0.0])
+    vals, cl, ntrain = [], [], 0
+    for i, d in enumerate(sorted(by)):
+        if i >= SLOPE_MIN_DAYS and ntrain >= SLOPE_MIN_ROWS:
+            b = _slope_fit(cum)
+            for r in by[d]:
+                vals.append(_ll(r["f"], r["y"]) - _ll(_sg(b * _lg(r["f"])), r["y"]))
+                cl.append(r.get("gid") or r["d"])
+        for r in by[d]:
+            c = cum[round(_lg(r["f"]) / SLOPE_BIN) * SLOPE_BIN]
+            c[0] += 1
+            c[1] += r["y"]
+            ntrain += 1
+    if ntrain < SLOPE_MIN_ROWS:
+        return None
+    b = _slope_fit(cum)
+    m, se = _cluster_t(vals, cl)
+    t = None if not se else m / se
+    return {"n": len(vals), "clusters": len(set(cl)), "rows": ntrain, "b": round(b, 4), "gain": None if m is None else round(m, 6),
+            "se": None if not se else round(se, 6), "t": None if t is None else round(t, 2),
+            "on": bool(t is not None and t >= GATE_T and m > 0 and 1.0 < b < 1.5)}
+
+
 def _lg(p):
     p = min(max(p, 1e-4), 1 - 1e-4)
     return math.log(p / (1 - p))
@@ -181,10 +248,25 @@ def compute(data_dir, log=print):
     applied = {k: v for k, v in full.items() if _top(k) in on or k in mon}
     res = {"at": dt.datetime.utcnow().isoformat() + "Z", "halfLife": HALF_LIFE, "shifts": applied, "fitted": full, "eval": ev,
            "evalMarket": evm}
+    try:
+        es = slope_eval(live)
+    except Exception:
+        es = None
+    if es:
+        res["evalSlope"] = es
+        res["slope"] = {"line": es["b"]} if es["on"] else {}
+        log(f"fairadj: game-line longshot slope b {es['b']} (walk-forward gain t {es['t']}, {'live' if es['on'] else 'not live'})")
     os.makedirs(os.path.join(data_dir, "calib"), exist_ok=True)
     json.dump(res, open(os.path.join(data_dir, "calib", "fairadj.json"), "w"), indent=0)
     log(f"fairadj: {len(applied)} shifts live in {len(on)} sport groups of {len(ev)} tested, {len(mon)} single markets")
     return res
+
+
+def load_slope(data_dir):
+    try:
+        return json.load(open(os.path.join(data_dir, "calib", "fairadj.json"))).get("slope") or {}
+    except Exception:
+        return {}
 
 
 def load(data_dir):

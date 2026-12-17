@@ -230,7 +230,14 @@ def suggest(game_docs, prop_docs, now):
         k = it["key"].split("|", 1)[1]
         if k not in best or it["exp100"] > best[k]["exp100"]:
             best[k] = it
-    out = sorted(best.values(), key=lambda x: (not x["competitive"], -x["ev"] * (0.5 + x["pFill"])))
+    # Dec 16 game-lines study: on game lines the paper record runs with the side's fair, not its posted EV: -1.5% under 35%,
+    # about +2% at 35-55%, +7.0% at 55-65% (t 3.7) and +10.8% at 65-80% (t 5.9), both halves of the record. The even-margin
+    # de-vig understates favourites (fairadj.py slope), so the favorite side ranks ahead and the longshot side behind.
+    for it in best.values():
+        if it["kind"] != "prop":
+            it["fav"] = it["fair"] >= 0.55
+            it["sideW"] = 1.5 if it["fair"] >= 0.55 else 0.5 if it["fair"] < 0.35 else 1.0
+    out = sorted(best.values(), key=lambda x: (not x["competitive"], -x["ev"] * (0.5 + x["pFill"]) * x.get("sideW", 1.0)))
     side_of = {o["key"].split("|", 1)[1].rsplit("|", 1)[0] + "|" + o["side"]: o for o in out}
     for o in out:
         p = side_of.get(o["key"].split("|", 1)[1].rsplit("|", 1)[0] + "|" + o["behind"]["side"])

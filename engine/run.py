@@ -1534,6 +1534,7 @@ def main():
     if MODE not in ("live", "watch"):       # the self-correcting fair (fairadj.py): pre-game prices only
         import fairadj
         build.FAIR_SHIFT = fairadj.load(DATA_DIR)
+        build.FAIR_SLOPE = fairadj.load_slope(DATA_DIR)
     if MODE == "probe":
         import probe  # noqa: F401  (runs on import)
         return
@@ -1812,7 +1813,7 @@ def publish(game_docs, prop_docs, status, stamp):
                     pass
             try:        # the self-correcting fair: what's live, and the walk-forward test behind it
                 fa = json.load(open(os.path.join(DATA_DIR, "calib", "fairadj.json")))
-                mstats["fairadj"] = {k: fa.get(k) for k in ("at", "halfLife", "shifts", "eval", "evalMarket")}
+                mstats["fairadj"] = {k: fa.get(k) for k in ("at", "halfLife", "shifts", "eval", "evalMarket", "slope", "evalSlope")}
             except Exception:
                 pass
         except Exception as e:

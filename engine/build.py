@@ -69,6 +69,26 @@ def _price_entry(dec, fee, fair_p):
     return e
 
 
+FAIR_SLOPE = {}       # {"line": b}: favourite-longshot slope for game-line spreads / totals / team totals (fairadj.py, when live)
+
+
+def _slope_fair(line, fair, outcomes):
+    """stretch a lopsided game-line fair away from 50% (logit x b): our even-margin de-vig leaves the longshot side too high
+    (fairadj.py, Dec 16). Spreads / totals / team totals and their alternates and periods; moneylines untouched."""
+    b = FAIR_SLOPE.get("line")
+    mk = line.get("market") or ""
+    if not b or not fair or len(outcomes) != 2 or _CTX.get("kind") != "line" or not ("spreads" in mk or "totals" in mk):
+        return fair
+    a, o = outcomes
+    if a not in fair or o not in fair:
+        return fair
+    p = min(max(fair[a], 1e-4), 1 - 1e-4)
+    q = 1 / (1 + math.exp(-b * math.log(p / (1 - p))))
+    line.setdefault("fairRaw", {k: _r(v) for k, v in fair.items()})
+    line["fairSlope"] = round(b, 4)
+    return {a: q, o: 1 - q}
+
+
 FAIR_SHIFT = {}       # group -> logit shift for the side the tracker grades (Over / Yes / home); fairadj.py, set by run.py
 _CTX = {"sport": None, "kind": None, "home": None}
 
@@ -101,6 +121,7 @@ def _shift_fair(line, fair, outcomes):
 def _finish_line(line, quotes, outcomes):
     fair, source, wsum = _consensus(quotes, outcomes)
     fair = _shift_fair(line, fair, outcomes)
+    fair = _slope_fair(line, fair, outcomes)
     newest = max((q["updated"] for q in quotes if q["updated"]), default=None)
     out_quotes, best, best_venue = [], {}, {}
     for q in quotes:

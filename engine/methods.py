@@ -99,6 +99,20 @@ METHODS = [
      lambda s: (s.get("mv") or 0) >= 0.03),
     ("fade_move", "Fade the move", "The side the line moved 3+ points away from.", "market",
      lambda s: (s.get("mv") or 0) <= -0.03),
+    # Dec 16 game-lines study: the paper maker record split by which side of a game line the order is on. Favourites returned
+    # +7.0% at fair 55-65% (t 3.7) and +10.8% at 65-80% (t 5.9), both halves of the record positive; the longshot side (under
+    # 35%) -1.5%. Same cause as the longshot slope in fairadj.py: an even-margin de-vig understates the favourite.
+    ("maker_line_fav", "Make the favorite side of a game line", "A maker order (5%+ over the fair, one tick ahead) on the favorite "
+     "side of a spread, total, team total or moneyline: our fair for that side is 55% or more. Paper only, like every maker order.",
+     "paper", lambda r: r.get("m") == "maker" and not r.get("player") and (r.get("fair") or 0) >= 0.55),
+    ("maker_line_dog", "Make the underdog side of a game line", "The same order on the side our fair has under 45%: kept on the "
+     "board as the comparison (the de-vig overstates this side).",
+     "paper", lambda r: r.get("m") == "maker" and not r.get("player") and (r.get("fair") or 1) < 0.45),
+    # one cell of an 18-cell scan (sport x market at the close, Dec 16): flagged, not believed until it holds going forward
+    ("ncaab_road", "NCAAB road team against the spread", "College basketball road teams covered 53.9% at the closing number "
+     "(864 games, t 2.3), the only one of 18 sport x market cells past 2 SE, which one in 18 does by luck about a third of the "
+     "time. Paper-bet at the best venue price to see if it holds.", "market",
+     lambda s: s.get("league") == "NCAAB" and s.get("mk") == "spreads" and s.get("side") == "B"),
     ("maker", "Maker orders", "A limit order on an exchange 5%+ better than the sharp fair, one tick ahead of the best price "
      "(engine/makers.py). Paper only: counted as a possible fill when the order behind ours went, graded at our price; judged "
      "on one-sided fills (locked pairs shown apart) and never adopted on paper.", "paper", None),
@@ -157,7 +171,8 @@ def observe(data_dir, game_docs, now, log=print):
             continue
         for key, sig in sides.items():
             mk, ab = key.split("|")
-            hits = [m[0] for m in METHODS if m[3] == "market" and m[4](sig)]
+            sig = {**sig, "league": d.get("league"), "mk": mk, "side": ab}       # sport-specific market methods (Dec 16)
+            hits = [m[0] for m in METHODS if m[3] == "market" and _safe(m[4], sig)]
             if not hits:
                 continue
             l = _main_line(d, mk)
@@ -346,21 +361,24 @@ def summarize(data_dir, now, log=print):
     for key, name, blurb, src, rule in METHODS:
         m = {"key": key, "name": name, "blurb": blurb, "src": src}
         if src == "paper":            # its own paper record (track/methods/graded.jsonl, m = key) plus how often they fill
-            rows = [r for r in paper if r.get("m") == key]
+            rows = [r for r in paper if (_safe(rule, r) if rule else r.get("m") == key)]
             # Nov 20: judged on one-sided fills only. A locked pair (our paper fill plus the other side taken elsewhere)
             # wins ~98% by construction, so 13k of them carried the t-stat while the fills behind them were never real.
             # Locks are reported apart, and a paper record can reach "promising" at most: it is adopted only once real
             # orders run (fills on a thin exchange feed are a guess: a level that vanished may be a maker pulling out).
             m["live"] = _stats([r for r in rows if not r.get("locked")], now)
             m["locks"] = _stats([r for r in rows if r.get("locked")], now)
-            st_ = _status(m["live"])
+            # the split records (maker_line_*) are judged on results alone: their CLV is against our own fair, which is
+            # exactly what the favorite / underdog split says is off
+            st_ = _status(m["live"], use_clv=(key == "maker"))
             m["status"] = "promising" if st_ == "adopted" else st_
             m["paperOnly"] = True
-            try:
-                import makers
-                m["fill"] = makers.fill_summary(data_dir)
-            except Exception:
-                pass
+            if key == "maker":
+                try:
+                    import makers
+                    m["fill"] = makers.fill_summary(data_dir)
+                except Exception:
+                    pass
         elif src == "edges":
             rows = _dedupe([r for r in edges if _safe(rule, r)])
             # the edge log's CLV is against our own fair at the close (model-shaped on alt lines), which runs well above
