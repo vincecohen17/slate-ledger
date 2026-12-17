@@ -46,6 +46,11 @@ jobs:
           PROPHETX_DATA_KEY: ${{ secrets.PROPHETX_DATA_KEY }}
           PROPHETX_ACCESS_KEY: ${{ secrets.PROPHETX_ACCESS_KEY }}
           PROPHETX_SECRET_KEY: ${{ secrets.PROPHETX_SECRET_KEY }}
+          # account reads for auto-logging bets and balances (optional; read-only keys; nothing uses them to trade)
+          KALSHI_KEY_ID: ${{ secrets.KALSHI_KEY_ID }}
+          KALSHI_PRIVATE_KEY: ${{ secrets.KALSHI_PRIVATE_KEY }}
+          POLYMARKET_KEY_ID: ${{ secrets.POLYMARKET_KEY_ID }}
+          POLYMARKET_SECRET_KEY: ${{ secrets.POLYMARKET_SECRET_KEY }}
           DATA_DIR: data
           MODE: ${{ github.event.inputs.mode || (github.event_name == 'schedule' && 'auto') || '' }}
         run: python engine/run.py
