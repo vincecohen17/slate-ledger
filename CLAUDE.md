@@ -604,7 +604,11 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   through Dec 31 2026); the engine had ceil-to-cent and 0.05. site util.js predFee mirrors both. Edge-card rows logged before this carry the
   old costs (not re-priced). Vince's Kalshi key came with read + write scope: the engine sends GETs only. Next: bets and balances into the
   ledger from these reads. ProphetX app links: its share links are AppsFlyer OneLinks (prophetx.onelink.me/E5Yi/<short id>; the web fallback
-  is the home page, the bet is resolved inside the app), so a per-bet app link needs the long form's parameter names (being tested).
+  is the home page, the bet is resolved inside the app), and the long form with the web link's own parameters works: https://prophetx.onelink.me/E5Yi?action=addtobetslip&lineID=<lid>&currency=cash
+  opened the app with the pick in the slip on Vince's iPhone (deep_link_value = the web link only opened the app). On a computer that
+  link lands on the home page, so fast.js slipLink(x, stake, phone) / config.slip_link(..., phone=True) use it on phones only
+  (common.js PHONE from the user agent; phone alerts always) and keep the www.prophetx.co link on a laptop. Novig's share links
+  (go.novig.co/JHQQ/<id>) look like the same service; its parameters are untested.
 - Promo emails (Dec 17, stage 1 = a read-only look through Vince's Gmail, 3 weeks): DraftKings (Predictions and Pick6), Polymarket and Bovada
   email their offers with the terms in plain text (amount, minimum, expiry); Novig sends general marketing; ProphetX, Kalshi, PrizePicks,
   Underdog, Dabble, Betr, Chalkboard and Fliff sent nothing, so their promos are in-app only. Same-day tokens (Pick6 boosts) expire that

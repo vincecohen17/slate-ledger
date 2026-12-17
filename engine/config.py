@@ -362,14 +362,18 @@ def venue_ids(pe, prices=None, o=None):
     return out
 
 
-def slip_link(x, stake=None):
+PX_APP = "https://prophetx.onelink.me/E5Yi"      # ProphetX's app-link service: on a phone it opens the app with the pick in the slip
+
+
+def slip_link(x, stake=None, phone=False):
     """a link that opens the venue with this exact bet in its slip, or None when the venue only has a game page (the site's
-    fast.js slipLink, kept the same). x: an edge or an arb leg carrying venue_ids (+ vl, its game page, for Kalshi's path)"""
+    fast.js slipLink, kept the same). x: an edge or an arb leg carrying venue_ids (+ vl, its game page, for Kalshi's path).
+    phone: the link is for a phone (alerts): ProphetX then gets its app link, which on a computer only opens the home page"""
     b = x.get("book")
     if b == "novig" and x.get("nid"):
         return f"https://novig.com/events/{x['nid']}/oddsapi/{round(float(stake), 2):g}" if stake and stake > 0 else f"https://novig.com/events/{x['nid']}/oddsapi/0"
     if b == "prophetx" and x.get("lid"):
-        return f"https://www.prophetx.co/?action=addtobetslip&lineID={x['lid']}&currency=cash"
+        return f"{PX_APP if phone else 'https://www.prophetx.co/'}?action=addtobetslip&lineID={x['lid']}&currency=cash"
     if b == "prizepicks" and x.get("pp"):
         return f"https://app.prizepicks.com/?projections={x['pp']}"
     if b == "kalshi" and x.get("kt") and x.get("vl"):
@@ -381,7 +385,7 @@ def slip_link(x, stake=None):
     return None
 
 
-def open_link(x, stake=None):
+def open_link(x, stake=None, phone=False):
     """the slip link, else the venue's page for the game (https only), else None"""
     vl = x.get("vl")
-    return slip_link(x, stake) or (vl if isinstance(vl, str) and vl.startswith("https://") else None)
+    return slip_link(x, stake, phone) or (vl if isinstance(vl, str) and vl.startswith("https://") else None)

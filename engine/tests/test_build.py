@@ -660,6 +660,8 @@ def test_slip_links():
     assert C.slip_link({"book": "novig", "nid": "abc"}, 51.93) == "https://novig.com/events/abc/oddsapi/51.93"
     assert C.slip_link({"book": "novig", "nid": "abc"}) == "https://novig.com/events/abc/oddsapi/0"
     assert C.slip_link({"book": "prophetx", "lid": "L9"}) == "https://www.prophetx.co/?action=addtobetslip&lineID=L9&currency=cash"
+    assert C.slip_link({"book": "prophetx", "lid": "L9"}, phone=True) == "https://prophetx.onelink.me/E5Yi?action=addtobetslip&lineID=L9&currency=cash"      # its app link
+    assert C.open_link({"book": "novig", "nid": "N1"}, phone=True) == C.open_link({"book": "novig", "nid": "N1"})
     k = {"book": "kalshi", "kt": "KXNBA1H-26DEC17ATLDEN-ATL:yes", "vl": "https://kalshi.com/markets/KXNBAGAME/professional-basketball-game/KXNBAGAME-26DEC17ATLDEN"}
     assert C.slip_link(k) == "https://kalshi.com/markets/KXNBA1H/professional-basketball-game/KXNBA1H-26DEC17ATLDEN?marketTicker=KXNBA1H-26DEC17ATLDEN-ATL&orderSide=yes"
     assert C.slip_link({"book": "kalshi", "kt": "T-A:no"}) is None

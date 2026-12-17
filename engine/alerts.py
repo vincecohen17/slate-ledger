@@ -47,13 +47,13 @@ def arb_actions(o):
     """a button per leg that opens it at its venue: the sportsbook leg first (its price is the one that disappears, so it is
     placed first), then the exchange with the bet in its slip where the venue has such a link"""
     legs = sorted(o.get("legs") or [], key=lambda l: 1 if l.get("exch") else 0)
-    pairs = [(l, C.open_link(l)) for l in legs]
+    pairs = [(l, C.open_link(l, phone=True)) for l in legs]      # alerts are read on the phone
     return _acts((f"{i + 1}. {l.get('name') or l['book']}{' slip' if C.slip_link(l) else ''}", u) for i, (l, u) in enumerate(p for p in pairs if p[1]))
 
 
 def edge_actions(edges):
     """a button for each of the first three edges that has a link: straight to the bet slip, or the game's page"""
-    return _acts((f"{e.get('bookName') or e['book']}: {e.get('label') or ''}", C.open_link(e)) for e in edges)
+    return _acts((f"{e.get('bookName') or e['book']}: {e.get('label') or ''}", C.open_link(e, phone=True)) for e in edges)
 
 
 def _post(cfg, title, body, tags="", priority=3, click=None, actions=None):

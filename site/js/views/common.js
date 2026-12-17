@@ -271,8 +271,9 @@ export function logSheet(pre = {}) {
 // One tap from a bet to the venue (Dec 17). Where the venue has an add-to-slip link (Novig with the stake filled in, ProphetX,
 // Kalshi with the market and side picked) it opens with this exact bet in the slip; the others open the game's page.
 // You still confirm the bet in the app: nothing is placed from here. x: an edge or an arb leg; stake in dollars (optional).
+const PHONE = typeof navigator !== "undefined" && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || "");
 export const openBtn = (x, stake) => {
-  const slip = slipLink(x, stake), name = x.bookName || x.name || x.book;
+  const slip = slipLink(x, stake, PHONE), name = x.bookName || x.name || x.book;
   const href = slip || (x.vl && /^https:\/\//.test(x.vl) ? x.vl : null);
   if (!href) return "";
   return `<a class="btn sm ${slip ? "" : "ghost"} open-slip" href="${esc(href)}" target="_blank" rel="noopener" title="${slip ? `Opens ${esc(name)} with this bet in the slip${x.book === "novig" && stake > 0 ? `, $${(+stake).toFixed(2)} filled in` : ""}: you confirm it there` : `Opens this game in ${esc(name)}: find the line there`}">${slip ? "Bet slip" : "Open"} ↗</a>`;
