@@ -533,6 +533,32 @@ def test_nhl_goals_from_shrunk_shooting_pct():
     assert abs(r["g"] - r["sog"] * sh) < 1e-12 and abs(r["pts"] - r["g"]) < 1e-12     # no assists: points = goals
 
 
+def test_nhl_shots_from_attempts_and_fitted_minutes():
+    import model_nhl as N
+    def game(i, rows):
+        return {"date": f"2026-11-{i + 1:02d}T00:00Z", "players": [
+            {"id": pid, "name": pid, "team": "LA", "pos": "C", "timeOnIce": toi, "shotsTotal": sog, "shotsMissed": miss, "goals": 0, "assists": 0}
+            for pid, toi, sog, miss in rows]}
+    def model(wild_miss, calm_miss):
+        m = object.__new__(N.NHL)
+        m.prior = [game(i % 28, [("wild", 20, 2, wild_miss), ("calm", 20, 2, calm_miss)]) for i in range(60)]
+        m.cur = [game(i, [("wild", 10 + i, 2, wild_miss), ("calm", 20, 2, calm_miss)]) for i in range(12)]
+        m._players()
+        return m
+    m = model(2, 0.5)
+    assert m.has_miss and abs(m.lg_share["F"] - 4 / 6.5) < 1e-9
+    # same shots on goal a game: the one who also misses more takes more attempts, so he projects higher
+    assert m.rates("wild")["sog"] > m.rates("calm")["sog"]
+    S, A = 24 + 120, 24 + 120 + 0.5 * 72
+    att = (12 * 2.5 + 400 * 2.5 / 20) / (240 + 400)
+    assert abs(m.rates("calm")["sog"] - att * (S + N.K_SHARE * m.lg_share["F"]) / (A + N.K_SHARE)) < 1e-12
+    c, l5, l10, se, la = N.TOI_FIT
+    assert abs(m.proj_toi("wild") - (c + l5 * 19 + l10 * 16.5 + se * 15.5 + la * 21)) < 1e-9
+    # box scores without missed shots: the plain shots rate, not shots x a share
+    m = model(0, 0)
+    assert not m.has_miss and abs(m.rates("calm")["sog"] - 0.1) < 1e-12
+
+
 def test_polymarket_depth_from_book():
     import polydepth as P
     import oppverify as V

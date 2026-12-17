@@ -6,8 +6,9 @@ Goalie: goals saved above expected per 60, shrunk hard toward zero; the likely s
 goalie with the most starts in the team's last five games (confirm before betting).
 Game: independent Poisson regulation scores; overtime/shootout won by home 52%; the total adds
 one goal when regulation ends tied.
-Players: per-60 rates from box scores x projected TOI x opponent and game-environment factors; goals = shots x a
-shooting % shrunk toward the position's league rate (K_SH shots).
+Players: per-60 rates from box scores x projected TOI x opponent and game-environment factors; shots on goal = unblocked
+attempts (shots + misses) x an on-goal share shrunk toward the position's (K_SHARE attempts); goals = shots x a shooting %
+shrunk toward the position's league rate (K_SH shots).
 """
 import math
 from datetime import datetime, timedelta
@@ -18,6 +19,8 @@ import stats as ST
 MP2ESPN = {"LAK": "LA", "NJD": "NJ", "SJS": "SJ", "TBL": "TB"}
 K_TEAM = 20
 K_SH = 300         # shots of league shooting % behind each skater's own (Dec 10)
+K_SHARE = 200      # attempts of the position's on-goal share behind each skater's own (Dec 17)
+TOI_FIT = (0.558, 0.285, 0.214, 0.316, 0.154)   # projected minutes: constant, last 5, last 10, season, last game (2024-25 box scores)
 HOME = 1.04
 MARKETS = {"player_shots_on_goal": ["sog"], "player_points": ["pts"], "player_goals": ["g"], "player_assists": ["a"],
            "player_blocked_shots": ["blk"], "player_total_saves": ["saves"], "player_goal_scorer_anytime": ["g"],
@@ -190,7 +193,7 @@ class NHL:
 
     # ---------------- players
     def _players(self):
-        keys = {"sog": "shotsTotal", "g": "goals", "a": "assists", "blk": "blockedShots", "hits": "hits"}
+        keys = {"sog": "shotsTotal", "g": "goals", "a": "assists", "blk": "blockedShots", "hits": "hits", "miss": "shotsMissed"}
         self.logs = defaultdict(list)
         for g in self.cur:
             for p in g["players"]:
@@ -237,6 +240,17 @@ class NHL:
                 for r in logs:
                     tot[grp][0] += r["g"]; tot[grp][1] += r["sog"]
         self.lg_sh = {k: (v[0] / v[1] if v[1] else 0.09) for k, v in tot.items()}
+        # on-goal share of unblocked attempts by position, last season (this season's if none); has_miss: the box scores carry
+        # missed shots (normally ~0.5 a shot), else rates() keeps the plain shots rate
+        att = defaultdict(lambda: [0.0, 0.0])
+        now = [(pid, r) for pid, logs in self.logs.items() for r in logs]
+        for pid, r in (list(self.prior_p.items()) or now):
+            v = att["D" if self.pos.get(pid) == "D" else "F"]
+            v[0] += r["sog"]; v[1] += r["sog"] + r["miss"]
+        self.lg_share = {k: v[0] / v[1] for k, v in att.items() if v[1]}
+        ok = lambda rs: not rs or sum(r["miss"] for r in rs) > 0.2 * sum(r["sog"] for r in rs)
+        self.has_miss = bool(self.lg_share) and ok([r for _, r in now]) and ok(list(self.prior_p.values()))
+        self.lg_att = (agg["sog"] + sum(r["miss"] for _, r in now)) / agg["toi"] if agg["toi"] else 0
 
     def rates(self, pid):
         logs, pr = self.logs.get(pid, []), self.prior_p.get(pid)
@@ -249,6 +263,15 @@ class NHL:
             else:
                 prior, km = self.lg_rate.get(k, 0), 150
             out[k] = (cs + prior * km) / (ct + km)
+        grp = "D" if self.pos.get(pid) == "D" else "F"
+        if self.has_miss and grp in self.lg_share:
+            # shots on goal = attempts (shots + misses) x on-goal share: a miss says nearly as much about volume as a shot on
+            # goal (Dec 17 lab: NHL bt, with the fitted minutes, stacked walk-forward t 2.72; live rows same sign)
+            S = sum(r["sog"] for r in logs)
+            A = S + sum(r["miss"] for r in logs)
+            ps, pa = (pr["sog"], pr["sog"] + pr["miss"]) if pr else (0.0, 0.0)
+            prior, km = (pa / pr["toi"], 400) if pr and pr["toi"] > 200 else (self.lg_att, 150)
+            out["sog"] = (A + prior * km) / (ct + km) * (S + ps + K_SHARE * self.lg_share[grp]) / (A + pa + K_SHARE)
         # goals = shots x shooting %, the shooting % (this season + last) shrunk toward his position's league rate with
         # K_SH shots: goals / 60 shrunk only toward his own last season kept shooting luck (Dec 10 lab: NHL bt, stacked
         # walk-forward +0.15 mnats/row t 2.37, calibrated +2.55 t 7.8 on goals / anytime / points; anytime slope b 0.80 -> 1.03)
@@ -264,8 +287,10 @@ class NHL:
     def proj_toi(self, pid):
         logs = self.logs.get(pid, [])
         if len(logs) >= 3:
-            l5 = [r["toi"] for r in logs[-5:]]
-            return 0.6 * sum(l5) / len(l5) + 0.4 * sum(r["toi"] for r in logs) / len(logs)
+            T = [r["toi"] for r in logs]
+            avg = lambda x: sum(x) / len(x)
+            c, l5, l10, season, last = TOI_FIT
+            return c + l5 * avg(T[-5:]) + l10 * avg(T[-10:]) + season * avg(T) + last * T[-1]
         pr = self.prior_p.get(pid)
         if logs:
             return sum(r["toi"] for r in logs) / len(logs)
