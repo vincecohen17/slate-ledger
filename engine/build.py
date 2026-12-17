@@ -850,7 +850,7 @@ def edges(game_docs, prop_docs, min_edge=C.EDGE_LEAN, min_weight=2.0):
                         "matchup": f"{doc['away']} @ {doc['home']}", "market": line.get("market") or doc.get("market"),
                         "side": o, "point": pt, "team": line.get("team"),
                         "label": label(o), "book": q["book"], "bookName": q["name"], "avail": pe.get("avail"),
-                        **({"lid": pe["lid"]} if pe.get("lid") else {}),
+                        **C.venue_ids(pe, q["prices"], o),
                         **({"vl": doc["links"][q["book"]]} if (doc.get("links") or {}).get(q["book"]) else {}),
                         "am": pe.get("allInAm", pe["am"]), "cost": pe.get("cost"), "fair": line["fair"][o],
                         "fairAm": line["fairAm"][o], "edge": e, "ev": pe.get("ev"),

@@ -1,0 +1,175 @@
+"""Fast books: keep the exchange prices on the board current between engine runs.
+
+The full run prices everything about every 5 minutes. In between, the prices that move fastest are the ones other bettors
+set: Kalshi, Novig, ProphetX. Each published edge and arb leg at those venues carries the venue's own ids (config.venue_ids),
+so one pass can re-read just those books (a handful of calls, a few seconds, no Odds API credits) and publish the price a
+taker pays now, the dollars on offer and the edge against the same fair. READ-ONLY: GET requests, nothing is placed.
+
+  source(edges, opps)   what to re-read, built by the full run -> RTDB pre/fastsrc
+  price(src, books)     {key: {c all-in cost, am, av dollars, e edge, ev} | 0 when the venue no longer offers it}
+  Loop.step()           one pass: fetch the source when it changed, read the books, publish RTDB pre/fast (+ pre/fastAt)
+
+Runs from the watcher once a minute (run.py _fast_pass) and, when there is an always-on box, from mode fastloop every
+FAST_EVERY_S seconds; the watcher stands down while another writer's pre/fastAt is fresh. The site lays pre/fast over
+S.edges and S.opps (store.js applyFast) while it is newer than the board and under 3 minutes old.
+"""
+import base64
+import json
+import os
+import time
+import zlib
+from datetime import datetime, timezone
+
+import build
+import config as C
+import direct
+
+VENUES = ("kalshi", "novig", "prophetx")
+EVERY_S = int(os.environ.get("FAST_EVERY_S") or 20)
+COOL_S = 300                    # a venue that refused us (429 / repeated errors) is left alone this long
+
+
+def key(e):
+    """the site's key for an edge (views/takes.js keyOf): numbers written as JavaScript writes them"""
+    pt = e.get("point")
+    return "|".join([e.get("gameId") or "", e.get("market") or "", str(e.get("side") or ""), "" if pt is None else f"{pt:g}",
+                     e.get("player") or "", e.get("book") or ""])
+
+
+def _eid(link):
+    t = direct._tail(link).split("-")[-1]
+    return int(t) if t.isdigit() else None
+
+
+def source(edges, opps):
+    rows = []
+
+    def add(k, x):
+        v = x.get("book")
+        r = {"k": k, "v": v, "f": x.get("fair")}
+        if v == "kalshi" and x.get("kt"):
+            r["kt"] = x["kt"]
+        elif v == "novig" and x.get("nid") and x.get("onid"):
+            r["nid"], r["onid"] = x["nid"], x["onid"]
+        elif v == "prophetx" and x.get("lid") and _eid(x.get("vl")):
+            r["lid"], r["eid"] = x["lid"], _eid(x["vl"])
+        else:
+            return
+        rows.append(r)
+
+    for e in edges or []:
+        if not e.get("pickem") and not e.get("live"):
+            add(key(e), e)
+    for o in opps or []:
+        for i, l in enumerate(o.get("legs") or []):
+            if o.get("key"):
+                add(f"{o['key']}#{i}", l)
+    return {"rows": rows, "eids": sorted({r["eid"] for r in rows if r.get("eid")})}
+
+
+def books(src, now, skip=(), log=print):
+    """read the top of book for just the markets in the source"""
+    bk = direct.Books()
+    rows = src.get("rows") or []
+    tick = sorted({r["kt"].rsplit(":", 1)[0] for r in rows if r.get("kt")})
+    jobs = (("kalshi", bool(tick), lambda: bk.load_kalshi(tick)),
+            ("novig", any(r["v"] == "novig" for r in rows), lambda: bk.load_novig(now, [], hours=50, budget=10)),
+            ("prophetx", bool(src.get("eids")), lambda: bk.load_prophetx(src["eids"])))
+    for name, want, fn in jobs:
+        if not want or name in skip:
+            continue
+        try:
+            fn()
+        except Exception as e:
+            log(f"fast {name} failed: {type(e).__name__}: {str(e)[:100]}")
+    return bk
+
+
+def price(src, bk):
+    out = {}
+    for r in src.get("rows") or []:
+        v = r["v"]
+        if not bk.ok.get(v):
+            continue
+        t = bk.take(v, {k: r[k] for k in ("kt", "nid", "lid") if r.get(k)}, {"nid": r.get("onid")}, r.get("eid"))
+        if t is None:              # this market wasn't in what we read: say nothing about it
+            continue
+        p, dollars = t
+        if p is None:
+            out[r["k"]] = 0
+            continue
+        pe = build._price_entry(1 / p, C.book(v).get("fee"), r.get("f"))
+        out[r["k"]] = {"c": pe["cost"], "am": pe.get("allInAm", pe["am"]), "av": int(dollars),
+                       **({"e": pe["edge"], "ev": pe["ev"]} if "edge" in pe else {})}
+    return out
+
+
+def unz(s):
+    if not s:
+        return None
+    return json.loads(zlib.decompress(base64.b64decode(s[2:])) if s.startswith("z:") else s)
+
+
+class Loop:
+    """state between passes: the cached source, venues cooling off, what was last sent"""
+
+    def __init__(self, data_dir, log=print, who="watch"):
+        self.data_dir, self.log, self.who = data_dir, log, who
+        self.src, self.src_at, self.cool = None, None, {}
+
+    def _ref(self, path):
+        import rt
+        return rt.ref(path, self.data_dir)
+
+    def other_writer(self, within_s=50):
+        """another fast writer (the always-on box) published in the last within_s seconds"""
+        try:
+            v = self._ref("pre/fastAt").get() or ""
+            who, at = v.split("|", 1)
+            age = (datetime.now(timezone.utc) - datetime.fromisoformat(at.replace("Z", "+00:00"))).total_seconds()
+            return who != self.who and age < within_s
+        except Exception:
+            return False
+
+    def step(self):
+        """one pass; returns (sides priced, sides gone, seconds) or None when there was nothing to do"""
+        import novig
+        import rt
+        t0 = time.time()
+        at = self._ref("pre/fastsrcAt").get()
+        if not at:
+            return None
+        if at != self.src_at or self.src is None:
+            self.src, self.src_at = unz(self._ref("pre/fastsrc").get()) or {"rows": []}, at
+        if not self.src.get("rows"):
+            return None
+        if novig.STATE.get("stop") and "novig" not in self.cool:
+            self.cool["novig"] = time.time() + COOL_S
+        for v in [v for v, until in self.cool.items() if time.time() >= until]:
+            del self.cool[v]
+            if v == "novig":
+                novig.STATE.update(stop=False, errors=0)
+        now = datetime.now(timezone.utc)
+        bk = books(self.src, now, skip=tuple(self.cool), log=self.log)
+        q = price(self.src, bk)
+        iso = now.isoformat().replace("+00:00", "Z")
+        # written every pass: the time moves, and the site shows how fresh the read is
+        self._ref("pre").update({"fast": rt.z({"at": iso, "src": at, "by": self.who, "ok": [v for v in VENUES if bk.ok.get(v)], "q": q}),
+                                 "fastAt": f"{self.who}|{iso}"})
+        return len([1 for x in q.values() if x]), len([1 for x in q.values() if not x]), round(time.time() - t0, 1)
+
+
+def publish_source(edges, opps, data_dir, now_iso, log=print):
+    """the full run's part: what the fast passes should re-read (written only when it changed)"""
+    import rt
+    src = source(edges, opps)
+    fn = os.path.join(data_dir, "latest", "fastsrc_state.json")
+    h = rt._h(json.dumps(src, sort_keys=True))
+    try:
+        old = json.load(open(fn)).get("h")
+    except Exception:
+        old = None
+    if h != old:
+        rt.ref("pre", data_dir).update({"fastsrc": rt.z(src), "fastsrcAt": now_iso})
+        json.dump({"h": h, "at": now_iso, "rows": len(src["rows"])}, open(fn, "w"))
+    return len(src["rows"])

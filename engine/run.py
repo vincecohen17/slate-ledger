@@ -805,6 +805,11 @@ def watch():
         if hot_soon and time.time() - last_hot > (KEY_DOWN_ASK_MIN if key_down else C.HOT_ASK_MIN) * 60:
             if _dispatch("auto", f"hot refresh, {hot_soon} games"):
                 last_hot = time.time()
+        # exchange prices on the board, re-read from the venues every pass (no credits); stands down while the always-on box does it
+        try:
+            _fast_pass()
+        except Exception as e:
+            log(f"watch: fast books failed ({type(e).__name__}: {str(e)[:80]})")
         # steam: a sharp move with Vince's venues still at the old price, caught within STEAM_EVERY_MIN
         if time.time() - last_steam >= (KEY_DOWN_ASK_MIN if _key_down() else C.STEAM_EVERY_MIN) * 60 - 5:
             last_steam = time.time()
@@ -853,6 +858,50 @@ def LB_closing():
 
 
 _STEAM_API = None
+
+
+_FAST = [None, 0]
+
+
+def _fast_pass():
+    """one fast-books pass from the watcher (fastbooks.Loop): skipped while another writer's stamp is under 50 s old"""
+    import fastbooks
+    if _FAST[0] is None:
+        firestore_db()                      # makes sure the Firebase app is up
+        _FAST[0] = fastbooks.Loop(DATA_DIR, log=log, who="watch")
+    if _FAST[0].other_writer():
+        return None
+    r = _FAST[0].step()
+    _FAST[1] += 1
+    if r and _FAST[1] % 10 == 1:
+        log(f"watch: fast books {r[0]} priced, {r[1]} gone, {r[2]} s")
+    return r
+
+
+def fastloop():
+    """mode fastloop (the always-on box): a fast-books pass every FAST_EVERY_S seconds, forever. Read-only."""
+    import fastbooks
+    import firebase_admin
+    from firebase_admin import credentials
+    if not firebase_admin._apps:            # the box's key may be a Realtime Database-only account: no Firestore client here
+        firebase_admin.initialize_app(credentials.Certificate(json.loads(os.environ["FIREBASE_SERVICE_ACCOUNT"])))
+    lp, n, bad = fastbooks.Loop(DATA_DIR, log=log, who=os.environ.get("FAST_WHO", "box")), 0, 0
+    once = os.environ.get("FAST_ONCE") or os.environ.get("GITHUB_ACTIONS")      # on GitHub: one pass, as a check
+    log(f"fast loop: every {fastbooks.EVERY_S} s")
+    while True:
+        t0 = time.time()
+        try:
+            r = lp.step()
+            n, bad = n + 1, 0
+            if once or n % 30 == 1:
+                log(f"fast loop: {'nothing to price' if not r else f'{r[0]} priced, {r[1]} gone, {r[2]} s'}")
+        except Exception as e:
+            bad += 1
+            log(f"fast loop: pass failed ({type(e).__name__}: {str(e)[:100]})")
+        del _LOG[:-200]
+        if once:
+            return
+        time.sleep(max(2, min(300, fastbooks.EVERY_S * (1 if bad < 3 else 2 ** min(bad - 2, 4))) - (time.time() - t0)))
 
 
 def _steam_pass(_unused=None):
@@ -1531,7 +1580,7 @@ def rebuild():
 
 
 def main():
-    if MODE not in ("live", "watch"):       # the self-correcting fair (fairadj.py): pre-game prices only
+    if MODE not in ("live", "watch", "fastloop"):       # the self-correcting fair (fairadj.py): pre-game prices only
         import fairadj
         build.FAIR_SHIFT = fairadj.load(DATA_DIR)
         build.FAIR_SLOPE = fairadj.load_slope(DATA_DIR)
@@ -1553,6 +1602,8 @@ def main():
         return live()
     if MODE == "watch":
         return watch()
+    if MODE == "fastloop":
+        return fastloop()
     if MODE == "ppprobe":
         return _ppprobe()
     if MODE == "marketbackfill":
@@ -2069,6 +2120,11 @@ def publish(game_docs, prop_docs, status, stamp):
                                       mstats=mstats, mkt=mboard)
             pre_ok = True
             log(f"realtime database: {npcs} pieces, {kb} KB")
+            try:       # what the fast passes re-read between runs (fastbooks.py): the exchange edges and arb legs just published
+                import fastbooks
+                log(f"fast books: {fastbooks.publish_source(edge_list[:400], opp_list, DATA_DIR, iso(NOW), log)} exchange prices to keep current")
+            except Exception as e:
+                log(f"fast books source failed ({type(e).__name__}: {str(e)[:80]})")
         except Exception as e:
             log(f"realtime database write failed ({type(e).__name__}); using Firestore for the board")
         try:

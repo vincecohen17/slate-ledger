@@ -2,6 +2,7 @@
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import build, oddsmath as M
+import config as C
 
 T = "2026-10-27T20:00:00Z"
 def bm(key, markets, t=T):
@@ -564,6 +565,50 @@ def test_polymarket_depth_from_book():
     ok, why = V._size_ok(o, [{"cost": 0.14, "avail": None, "sizeUnknown": True}, {"cost": 0.86, "avail": 300}])
     assert not ok and "couldn't read" in why
     assert V._size_ok(o, [{"cost": 0.14, "avail": 200}, {"cost": 0.86, "avail": 300}])[0]
+
+def test_venue_ids():
+    """edges and arb legs carry the venue's own ids, so a price can be re-read and a bet slip opened without matching"""
+    pr = {"Over": {"nid": "aaa", "cost": 0.5}, "Under": {"nid": "bbb", "cost": 0.52}}
+    assert C.venue_ids(pr["Over"], pr, "Over") == {"nid": "aaa", "onid": "bbb"}
+    assert C.venue_ids({"kt": "KXNBA-1:yes"}, {}, "Yes") == {"kt": "KXNBA-1:yes"}
+    assert C.venue_ids({"lid": "L1", "cost": 0.4}) == {"lid": "L1"}
+    assert C.venue_ids({"nid": "aaa"}, {"Over": {"nid": "aaa"}}, "Over") == {"nid": "aaa"}      # other side not quoted: no ask to read
+    assert C.venue_ids({"cost": 0.4}) == {}
+
+
+def test_fastbooks():
+    """the fast pass re-prices published exchange edges and arb legs from the venues' own books: all-in cost, edge against
+    the same fair, dollars on offer; a side the venue no longer offers is marked gone; a venue that wasn't read is left out"""
+    import fastbooks as FB
+
+    class Bk:
+        ok = {"kalshi": True, "novig": True, "prophetx": False}
+
+        def take(self, venue, pe, pe_opp, eid=None):
+            if venue == "kalshi":
+                return (0.40, 250.0) if pe["kt"] == "T1:yes" else (None, 0)
+            if venue == "novig":
+                return (0.50, 120.0) if pe_opp.get("nid") == "o2" else None
+            return None
+
+    edges = [{"gameId": "g1", "market": "h2h", "side": "A", "point": None, "book": "kalshi", "kt": "T1:yes", "fair": 0.45, "edge": 0.03},
+             {"gameId": "g1", "market": "h2h", "side": "B", "point": None, "book": "kalshi", "kt": "T2:no", "fair": 0.55, "edge": 0.03},
+             {"gameId": "g2", "market": "player_points", "side": "Over", "point": 20.5, "player": "P", "book": "novig", "nid": "o1", "onid": "o2", "fair": 0.56, "edge": 0.04},
+             {"gameId": "g2", "market": "h2h", "side": "A", "point": None, "book": "prophetx", "lid": "L", "vl": "https://x/a-b-123?c=1", "fair": 0.5, "edge": 0.03},
+             {"gameId": "g3", "market": "h2h", "side": "A", "point": None, "book": "bovada", "fair": 0.5, "edge": 0.03}]
+    opps = [{"key": "k1", "kind": "arb", "legs": [{"book": "bovada", "dec": 2.75}, {"book": "novig", "nid": "o1", "onid": "o2", "fair": 0.6}]}]
+    src = FB.source(edges, opps)
+    assert len(src["rows"]) == 5 and src["eids"] == [123], src                        # 4 exchange edges + 1 arb leg
+    assert FB.key(edges[2]) == "g2|player_points|Over|20.5|P|novig"
+    out = FB.price(src, Bk())
+    a = out[FB.key(edges[0])]
+    assert abs(a["c"] - M.all_in_prob(0.40, "kalshi")) < 1e-4 and a["av"] == 250 and abs(a["e"] - (0.45 - a["c"])) < 1e-4, a
+    assert out[FB.key(edges[1])] == 0                                                 # no longer offered
+    n = out[FB.key(edges[2])]
+    assert abs(n["c"] - M.all_in_prob(0.50, "novig")) < 1e-4 and n["av"] == 120
+    assert FB.key(edges[3]) not in out and FB.key(edges[4]) not in out                # venue not read / not an exchange
+    assert abs(out["k1#1"]["c"] - n["c"]) < 1e-4 and "k1#0" not in out
+    assert FB.source([], [])["rows"] == []
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 import { marketMoves, marketDriven, whyRecord, steamItems, steamList } from "./market.js";
 import { S, testAlert, saveOppCheck, saveSettings } from "../store.js";
 import { esc, bookLogo, am, pct, prob, fmtTime, money, centsTag, toast, kUsd, $$, odds } from "../util.js";
-import { edgeCard, bindLog, fold } from "./common.js";
+import { edgeCard, bindLog, fold, openBtn } from "./common.js";
 import { arbSheet } from "../arbs.js";
 import { fundStake } from "../arbfund.js";
 import { makersHtml, bindMakers } from "./makers.js";
@@ -40,7 +40,7 @@ function oppCard(o) {
     ${o.suspect ? `<div class="tiny neg" style="margin-top:4px">Too good to be true? A leg is far from the sharp fair: check the venue's rules (void on DNP, overtime) and that the price is live before placing either side.</div>` : ""}
     <div class="col" style="gap:6px;margin-top:8px">${o.legs.map((l, i) => `<div class="op-leg">${bookLogo(l.book, l.name, 22)}<span class="col" style="gap:0;min-width:0"><b class="op-lab">${esc(l.label)}</b><span class="tiny muted">${esc(l.name)}${l.fair != null ? ` · fair ${prob(l.fair)}` : ""}${l.age != null ? ` · <span class="op-age ${legAge(o, l) > 5 ? "neg" : ""}" data-a="${l.age}" data-at="${esc(o.at || "")}" title="how long ago we pulled this price (keeps counting while the page is open)">${ageTxt(legAge(o, l))}</span>` : ""}</span>
         <span class="tiny op-hold">${l.holdTo != null ? `works to <b class="num">${odds(l.holdTo)}</b>${centsTag(l.holdTo, l.book) ? ` (${centsTag(l.holdTo, l.book)})` : ""}` : ""}${availPill(l, st[i])}</span></span>
-      <span class="col" style="align-items:flex-end;gap:0"><b class="num">${odds(l.am)}</b>${centsTag(l.am, l.book) ? `<span class="tiny muted">${centsTag(l.am, l.book)} in app</span>` : ""}</span><span class="num op-stake">${money(st[i])}</span></div>`).join("")}</div>
+      <span class="col" style="align-items:flex-end;gap:0"><b class="num">${odds(l.am)}</b>${centsTag(l.am, l.book) ? `<span class="tiny muted">${centsTag(l.am, l.book)} in app</span>` : ""}</span><span class="col" style="align-items:flex-end;gap:3px"><span class="num op-stake">${money(st[i])}</span>${openBtn(l, st[i])}</span></div>`).join("")}</div>
     ${o.moving ? `<div class="tiny neg" style="margin-top:6px"><b>Market on the move:</b> ${esc(o.moving)} in the last 45 min. Gaps like this usually close within minutes (one venue catches up or its order gets taken): check both prices in the apps before placing either leg.</div>`
       : o.legs.some((l) => legAge(o, l) > 5) ? `<div class="tiny neg" style="margin-top:6px">Some prices here are over 5 minutes old: check both legs are still up at these prices before placing either one.</div>` : ""}
     <div class="tiny" style="margin-top:8px">${o.kind === "arb"

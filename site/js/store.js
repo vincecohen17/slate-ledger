@@ -1,5 +1,6 @@
 // Live data from Firestore. Engine docs carry their body as a JSON string in `payload`.
 import { db, rtdb, doc, collection, onSnapshot, query, where, setDoc, deleteDoc, rref, onValue, rupdate } from "./fb.js";
+import { fastOk, applyEdges, applyOpps } from "./fast.js";
 
 export const S = {
   games: new Map(), status: null, edges: [], reports: null,
@@ -58,10 +59,17 @@ function listen(path, fn) {
 }
 const ents = (o) => Object.entries(o || {});
 
+const RAW = { edges: [], opps: [], fast: null };      // the board's own edges and arbs, and the latest fast read
+function applyFast() {
+  const ok = fastOk(RAW.fast, S.status?.updated);
+  S.edges = ok ? applyEdges(RAW.edges, RAW.fast) : RAW.edges;
+  S.opps = ok ? applyOpps(RAW.opps, RAW.fast) : RAW.opps;
+  S.fastAt = ok ? RAW.fast.at : null;
+}
 const PRE = { games: new Map(), altLines: new Map(), propDocs: new Map(), altRows: new Map(), altGames: new Set(), allAlt: false };
 function watchPre() {
-  listen("pre/status", async (v) => { S.status = v ? await dec("pre/status", v) : null; });
-  listen("pre/edges", async (v) => { S.edges = v ? (await dec("pre/edges", v)).items : []; });
+  listen("pre/status", async (v) => { S.status = v ? await dec("pre/status", v) : null; applyFast(); });
+  listen("pre/edges", async (v) => { RAW.edges = v ? (await dec("pre/edges", v)).items : []; applyFast(); });
   listen("pre/reports", async (v) => { S.reports = v ? await dec("pre/reports", v) : null; });
   listen("pre/fin/board", async (v) => { S.finals = v ? (await dec("pre/fin/board", v)).games || [] : []; });
   listen("pre/mu", async (v) => {
@@ -172,7 +180,9 @@ export function start() {
   watchCol("promoreq", S.promoreq, (d) => d.data());       // promos described in words for Claude's promo desk
   watchCol("wallet", S.wallet, (d) => d.data());
   subs.push(onSnapshot(doc(db, "settings", "owner"), (d) => { S.settings = { ...SETTINGS0, ...(d.exists() ? d.data() : {}) }; changed(); }, onErr));
-  listen("pre/opps", async (v) => { S.opps = v ? (await dec("pre/opps", v)).items || [] : []; });
+  listen("pre/opps", async (v) => { RAW.opps = v ? (await dec("pre/opps", v)).items || [] : []; applyFast(); });
+  // exchange prices re-read from the venues between engine runs (engine fastbooks.py): laid over the edges and arbs
+  listen("pre/fast", async (v) => { RAW.fast = v ? await dec("pre/fast", v) : null; applyFast(); });
   listen("pre/mkt", async (v) => { S.mkt = v ? await dec("pre/mkt", v) : null; });       // market behavior per game (engine market.py)
   listen("live/steam", async (v) => { S.steam = v ? await dec("live/steam", v) : null; });   // sharp moves a venue hasn't followed (engine steam.py)
   mstatsOn = false;
