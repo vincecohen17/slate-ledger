@@ -53,6 +53,9 @@ def paged(path, key, params=None, pages=10):
     return out
 
 
+SAMPLE = {}       # one raw trade and the count read this run (shadow.py saves it: the tape's field names are checked there)
+
+
 def _levels(rows):
     out = []
     for r in rows or []:
@@ -79,7 +82,11 @@ def trades(ticker, min_ts, pages=3):
     out = []
     for t in paged("/markets/trades", "trades", {"ticker": ticker, "min_ts": int(min_ts), "limit": 1000}, pages=pages):
         if not isinstance(t, dict) or "_error" in t:
+            if isinstance(t, dict):
+                SAMPLE["error"] = t
             continue
+        SAMPLE.setdefault("raw", t)
+        SAMPLE["seen"] = SAMPLE.get("seen", 0) + 1
         yp = t.get("yes_price_dollars")
         if yp is None and t.get("yes_price") is not None:
             yp = float(t["yes_price"]) / 100
@@ -87,6 +94,7 @@ def trades(ticker, min_ts, pages=3):
         try:
             ts = datetime.fromisoformat(str(t.get("created_time")).replace("Z", "+00:00")).timestamp()
             out.append({"t": ts, "yes": float(yp), "n": float(n), "taker": t.get("taker_side")})
+            SAMPLE["parsed"] = SAMPLE.get("parsed", 0) + 1
         except Exception:
             continue
     return out

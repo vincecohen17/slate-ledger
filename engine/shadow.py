@@ -235,6 +235,8 @@ def run(data_dir, game_docs, prop_docs, fin_by_gid, now, log=print):
     for e in ev:
         tot[e["ev"]] = tot.get(e["ev"], 0) + 1
     st["lastAt"], st["calls"] = now.isoformat(), n_calls
+    if kalshi.SAMPLE:
+        st["tape"] = {**st.get("tape", {}), **kalshi.SAMPLE}      # one raw trade, trades seen / parsed this run
     json.dump(st, open(_p(data_dir, "state.json"), "w"))
     rest = [o for o in op.values() if o.get("status") == "resting"]
     board = {"updated": now.isoformat(), "venue": VENUE, "candidates": len(cands), "resting": len(rest),
