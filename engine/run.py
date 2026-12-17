@@ -1623,6 +1623,11 @@ def main():
             exchprobe2.run(DATA_DIR, log=log)
         except Exception as e:
             log(f"exchprobe2 failed: {type(e).__name__}: {str(e)[:160]}")
+        try:        # Dec 17: Vince's own account at Kalshi / Polymarket US (signed GETs; shapes to the private data repo)
+            import acctprobe
+            acctprobe.run(DATA_DIR, log=log)
+        except Exception as e:
+            log(f"acctprobe failed: {type(e).__name__}: {str(e)[:160]}")
         if os.environ.get("PROBE_ALL"):
             for mod in (novig, prophetx, kalshi):
                 try:
