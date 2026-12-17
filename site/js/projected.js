@@ -5,7 +5,8 @@
 // (spreads and moneylines). An arb can't win both legs; a middle can. Each linked group gets one consistent set of
 // outcomes, so the range, the chance to finish up and the hedge math are exact.
 import { S } from "./store.js";
-import { esc, money, prob, am, fmtTime, mktName, bookLogo, headshot, teamLogo, odds } from "./util.js";
+import { esc, money, prob, am, fmtTime, mktName, bookLogo, headshot, teamLogo, odds, oddsTxt, oddsTxtP } from "./util.js";
+import { betMath } from "./pjmath.js";
 import { settleProfit } from "./promo.js";
 import { sitText } from "./views/live.js";
 import { pOver } from "./dist.js";
@@ -514,6 +515,22 @@ function ring(p, was, cls) {
 const pctUp = (x) => (x > 0.995 && x < 0.99995 ? ">99%" : x < 0.005 && x > 0.00005 ? "<1%" : `${Math.round(x * 100)}%`);
 // dayOf(b): the Pacific day a bet belongs to (its last game). With it, "today" counts only bets whose last game is today:
 // what settled today plus today's open bets, never a bet that settles another day or one graded late from yesterday.
+// "Show the math" under each open bet (Dec 17): the fair now in all three price formats on the closed line, and inside it the
+// price taken, its break-even, the fair when logged, where the chance now comes from (each leg of a parlay), and the
+// expected-value sum. Open state is kept across the card's minute-by-minute re-renders.
+const OPEN_MATH = new Set();
+if (typeof document !== "undefined") document.addEventListener("toggle", (ev) => { const d = ev.target; if (d?.dataset?.pjm) { if (d.open) OPEN_MATH.add(d.dataset.pjm); else OPEN_MATH.delete(d.dataset.pjm); } }, true);
+const fairTxt = (p) => p >= 0.9995 ? "100% (won)" : p <= 0.0005 ? "0% (lost)" : oddsTxtP(p);
+function mathFold(r, fmt) {
+  if (r.push || r.p == null) return "";
+  const b = r.b, was = b.fairAtLog ?? b.fair ?? null, id = String(b.id || b.label || "");
+  const legs = r.srcs.map((x) => ({ label: x.leg?.label, p: x.p ?? r.p, src: x.src, est: x.est, held: x.held }));
+  const m = betMath({ p: r.p, was, win: r.win, lose: r.lose, legs }, fmt, fairTxt);
+  const price = b.am != null ? `<div class="pjm-r"><span class="k">Your price</span><b class="num">${esc(oddsTxt(b.am))}</b>${b.promoId ? `<span class="n">paid out with the promo attached</span>` : ""}</div>` : "";
+  return `<details class="fold pj-math" data-pjm="${esc(id)}" ${OPEN_MATH.has(id) ? "open" : ""}><summary><span>Fair now <b class="num">${esc(fairTxt(r.p))}</b> <span class="tiny">· break-even ${(m.be * 100).toFixed(1)}%</span></span><span class="tiny">the math</span></summary>
+    <div class="fold-b">${price}${m.rows.map((x) => `<div class="pjm-r"><span class="k">${esc(x.k)}</span><b class="num">${esc(x.v)}</b>${x.n ? `<span class="n">${esc(x.n)}</span>` : ""}</div>`).join("")}</div></details>`;
+}
+
 export function projectedCard({ items, title, fmt = money, units = false, settledToday = 0, dayOf = null, today = null }) {
   const rows = items.map((b) => project(b, b.promoId ? S.promos.get(b.promoId) : null, units)).filter(Boolean);
   if (!rows.length) return "";
@@ -564,9 +581,9 @@ export function projectedCard({ items, title, fmt = money, units = false, settle
             ${multi ? `<span class="small ellip">${esc(x.leg.label || "")}${lst ? ` <span class="tiny muted">· ${lst.away?.score ?? ""}–${lst.home?.score ?? ""} ${esc(sitText(lst, x.leg.league || b.league))}</span>` : ""}</span>`
               : lst ? `<span class="tiny muted">${lst.away?.score ?? ""}–${lst.home?.score ?? ""} ${esc(sitText(lst, b.league))}</span>` : ""}
             ${progressHtml(progress(x.leg, x))}</div></div>`;
-        }).join("")}</div>${!units && multi ? hedgeHtml(b, r, legs) : ""}
+        }).join("")}</div>${!units && multi ? hedgeHtml(b, r, legs) : ""}${mathFold(r, fmt)}
       </div>`;
     }).join("")}</div>
-    <div class="tiny muted">The ring is the chance right now (its tick is where it started). Player stats come from the live box score every minute; the dot on each bar is the projected finish, the line is what the bet needs.</div>
+    <div class="tiny muted">The ring is the chance right now (its tick is where it started); "Fair now" under each bet is that chance as a price, and opens the math. Player stats come from the live box score every minute; the dot on each bar is the projected finish, the line is what the bet needs.</div>
   </div>`;
 }

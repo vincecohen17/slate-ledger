@@ -611,6 +611,11 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   (go.novig.co/JHQQ/<id>) are the same service: https://go.novig.co/JHQQ?deep_link_value=events%2F<outcomeId>%2Foddsapi%2F<stake> (the
   web link's path, URL-encoded) put the prop in the app's slip on his phone; the full web URL as deep_link_value only opened the app.
   Same phone-only rule (NV_APP in fast.js / config.py). Whether the stake in the path fills in the app is unchecked.
+- Math under each open bet (Dec 17, Vince): the projected-profit card (projected.js projectedCard, used on Today, Ledger, Live and Picks)
+  shows under every bet a closed line "Fair now <American · % · decimal> · break-even x%" that opens the math: the price taken, its
+  break-even (risk ÷ (risk + win), so promos count), the fair when logged, the fair now with where it comes from (each leg of a parlay and
+  their product), the expected-value sum and value now (expected ÷ money at risk). `site/js/pjmath.js` betMath / srcWords (no imports;
+  node tests/node/pjmath_test.mjs) builds the rows, projected.js mathFold renders them (open state kept in OPEN_MATH across re-renders).
 - Promo emails (Dec 17, stage 1 = a read-only look through Vince's Gmail, 3 weeks): DraftKings (Predictions and Pick6), Polymarket and Bovada
   email their offers with the terms in plain text (amount, minimum, expiry); Novig sends general marketing; ProphetX, Kalshi, PrizePicks,
   Underdog, Dabble, Betr, Chalkboard and Fliff sent nothing, so their promos are in-app only. Same-day tokens (Pick6 boosts) expire that

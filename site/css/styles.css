@@ -846,3 +846,15 @@ table.st th[data-dir="a"]::after { content: " ▲"; font-size: 9px; } table.st t
   .bar.chip-scroll .chip { flex: none; }
 }
 .fold-b > .pb-card { margin: 0 !important; }
+
+/* the math under each open bet on the projected-profit card */
+.pj-math { margin: 8px 0 0; }
+.pj-math > summary { padding: 7px 10px; font-size: 12px; align-items: baseline; }
+.pj-math > summary b { color: var(--fg); }
+.pj-math .fold-b { padding: 4px 10px 8px; }
+.pjm-r { display: grid; grid-template-columns: minmax(104px, 34%) minmax(0, 1fr); column-gap: 10px; row-gap: 1px; padding: 6px 0; border-top: 1px dashed var(--line); font-size: 13px; }
+.pjm-r:first-child { border-top: 0; }
+.pjm-r .k { color: var(--muted); overflow-wrap: anywhere; }
+.pjm-r b { overflow-wrap: anywhere; }
+.pjm-r .n { grid-column: 1 / -1; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.pj-math > summary > span:last-child { white-space: nowrap; }
