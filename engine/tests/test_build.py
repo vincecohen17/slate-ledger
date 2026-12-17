@@ -599,6 +599,8 @@ def test_fastbooks():
     opps = [{"key": "k1", "kind": "arb", "legs": [{"book": "bovada", "dec": 2.75}, {"book": "novig", "nid": "o1", "onid": "o2", "fair": 0.6}]}]
     src = FB.source(edges, opps)
     assert len(src["rows"]) == 5 and src["eids"] == [123], src                        # 4 exchange edges + 1 arb leg
+    assert "ev" not in src["rows"][2]
+    assert FB.source([dict(edges[2], vl="https://novig.com/event-markets/0f3e8a52-1111-2222-3333-444455556666")], [])["rows"][0]["ev"] == "0f3e8a52-1111-2222-3333-444455556666"
     assert FB.key(edges[2]) == "g2|player_points|Over|20.5|P|novig"
     out = FB.price(src, Bk())
     a = out[FB.key(edges[0])]

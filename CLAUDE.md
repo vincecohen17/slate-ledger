@@ -555,7 +555,30 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   Local preview (no sign-in): tests/preview/make_data.py <copy of data repo files> <out dir> builds rt.json / fs.json (keep them out of git),
   tests/preview/shoot.py <out dir> <png dir> route... serves site/ with a stub fb.js and screenshots each route at 390 and 1280 px (exit 1 on
   a page error, sideways scroll, or a missing section from env EXPECT). Tests: node tests/node/nav_test.mjs, node tests/node/today_test.mjs.
-  Next phases: Bet cards (one compact layout; the full edge card overlaps on a phone), Ledger / Wallet pass, Promos pass, Reports trim.
+  Phase 2 (Dec 17): common.js edgeCard is one compact card everywhere (class ec): the bet and price, a fair / edge / stake line, the
+  actions (Bet slip or Open first, Log, + Lab), then one line of why; the full reason block, record pills, model, recent games sit under
+  a fold keyed by the edge. Next phases: Ledger / Wallet pass, Promos pass, Reports trim, the Edges tab's explainer notes.
+- Bet-slip links (Dec 17). The feed's includeLinks carries an add-to-slip link per outcome for Novig (https://novig.com/events/<outcomeId>/
+  oddsapi/<wager>: the stake rides in the link), ProphetX (?action=addtobetslip&lineID=), Kalshi (the market page with marketTicker and
+  orderSide), PrizePicks (?projections=<id>-o-<line>), and the sportsbooks DraftKings / FanDuel / BetMGM / theScore; Bovada, BetOnline,
+  Polymarket, Fliff give a game page only; Dabble, Underdog, Pick6 nothing. config.venue_ids puts kt / nid + onid (the other outcome: its
+  bid is this side's ask) / lid on edges (build.edges) and arb legs (opps._leg; legs also carry vl, the venue's game page).
+  `site/js/fast.js` slipLink(x, stake) builds the link from those ids (Kalshi's path from the game page vl); common.js openBtn(x, stake)
+  shows "Bet slip" (filled) or "Open" (game page) on edge cards (stake = the card's Kelly stake) and on each arb leg (that leg's stake).
+  Nothing is placed: the app's own slip confirms. Not done: PrizePicks projection ids on pick'em edges; whether each link opens the
+  phone app or the mobile site is the venue's doing (untested from here).
+- Fast books (`engine/fastbooks.py`, Dec 17): exchange prices kept current between full runs. Each pre-game run publishes RTDB
+  pre/fastsrc (+ pre/fastsrcAt): the published edges (first 400) and arb legs at Kalshi / Novig / ProphetX with their ids and fair
+  (publish_source; latest/fastsrc_state.json). A pass (Loop.step) re-reads just those books through direct.Books (Kalshi by ticker,
+  Novig window read plus single games it missed, ProphetX by event id; 2-4 s, no Odds API credits, GETs only) and writes pre/fast
+  {at, by, ok, q: {key: {c all-in cost, am, av dollars, e, ev} | 0 = no longer offered}} and pre/fastAt "who|time". Keys: fastbooks.key
+  = site fast.js fastKey (gameId|market|side|point|player|book; arb legs "<opp key>#<i>"). Runs from the watcher every minute
+  (run._fast_pass; stands down while another writer's fastAt is under 50 s old) and from mode fastloop every FAST_EVERY_S (20) seconds:
+  on GitHub that mode does one pass (a check), on the always-on box it loops (tools/gcp/setup.sh: a free-tier e2-micro VM in a project
+  of its own, secrets in Secret Manager fetched into the process only, systemd slate-fast, daily restart to pick up the repo). The site
+  (store.js applyFast) lays pre/fast over S.edges / S.opps while it is newer than the board and under 3 min old: prices, edge, size;
+  arbs re-split and re-sized, dropped when a leg is gone or the pair stops paying; header "exchanges Ns ago". First check: 78 of 94
+  priced in 2.7 s (Kalshi 2/2, ProphetX 47/47, Novig 29/45 before the single-game read was added).
 - `site/` Firebase Hosting app, plain ES modules (Google sign-in; Firestore rules allow only the owner email,
   filled at deploy time from the private data repo `config/access.json`). Screens: Board, Game (overview,
   lines, props, pick), Edges, Picks, Bet Lab (parlays to 20 legs, same-game correlation), Promos (plain-words

@@ -51,6 +51,9 @@ def source(edges, opps):
             r["kt"] = x["kt"]
         elif v == "novig" and x.get("nid") and x.get("onid"):
             r["nid"], r["onid"] = x["nid"], x["onid"]
+            ev = direct._tail(x.get("vl"))
+            if len(ev) > 20:                 # Novig's own event id: read just that game when the window read missed it
+                r["ev"] = ev
         elif v == "prophetx" and x.get("lid") and _eid(x.get("vl")):
             r["lid"], r["eid"] = x["lid"], _eid(x["vl"])
         else:
@@ -82,6 +85,18 @@ def books(src, now, skip=(), log=print):
             fn()
         except Exception as e:
             log(f"fast {name} failed: {type(e).__name__}: {str(e)[:100]}")
+    if "novig" not in skip and bk.ok.get("novig"):
+        import novig
+        miss = list(dict.fromkeys(r["ev"] for r in rows if r["v"] == "novig" and r.get("ev") and r["nid"] not in bk.n_seen))
+        for ev in miss[:12]:
+            if novig.STATE.get("stop"):
+                break
+            try:
+                d = novig.get("/v3/catalog/markets", {"event": ev, "limit": 2000})
+                bk._novig_items(d.get("items") if isinstance(d, dict) else None)
+            except Exception as e:
+                log(f"fast novig event failed: {type(e).__name__}: {str(e)[:80]}")
+                break
     return bk
 
 
