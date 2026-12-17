@@ -15,7 +15,7 @@ export function applyEdges(edges, fast) {
     const f = q[fastKey(e)];
     if (f === undefined) { out.push(e); continue; }
     if (!f || (f.e != null && f.e < MIN_EDGE)) continue;            // the venue no longer offers it, or the price caught up
-    out.push({ ...e, am: f.am, cost: f.c, edge: f.e ?? e.edge, ev: f.ev ?? e.ev, avail: f.av, fastAt: fast.at, was: { am: e.am, edge: e.edge } });
+    out.push({ ...e, am: f.am, cost: f.c, edge: f.e ?? e.edge, ev: f.ev ?? e.ev, avail: f.av ?? e.avail, fastAt: fast.at, was: { am: e.am, edge: e.edge } });
   }
   return out;
 }
@@ -27,7 +27,7 @@ export function applyOpps(opps, fast) {
     const fs = (o.legs || []).map((_, i) => (o.key ? q[`${o.key}#${i}`] : undefined));
     if (fs.every((f) => f === undefined)) { out.push(o); continue; }
     if (fs.some((f) => f === 0)) continue;
-    const legs = o.legs.map((l, i) => (fs[i] ? { ...l, am: fs[i].am, dec: +(1 / fs[i].c).toFixed(4), avail: fs[i].av, age: 0, direct: true } : l));
+    const legs = o.legs.map((l, i) => (fs[i] ? { ...l, am: fs[i].am, dec: +(1 / fs[i].c).toFixed(4), avail: fs[i].av ?? l.avail, age: 0, direct: true } : l));
     const n = { ...o, legs, fastAt: fast.at };
     if (o.kind === "arb") {
       const c = legs.map((l) => 1 / l.dec), S = c.reduce((a, b) => a + b, 0);

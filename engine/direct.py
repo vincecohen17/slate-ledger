@@ -19,9 +19,13 @@ import build
 import config as C
 import kalshi
 import novig
+import polydepth
 import prophetx
 
-VENUES = ("kalshi", "novig", "prophetx")
+VENUES = ("kalshi", "novig", "prophetx", "polymarket_us")
+PM_KEEP = ("slug", "question", "sportsMarketType", "sportsMarketTypeV2", "line", "bestBidQuote", "bestAskQuote", "status", "active", "closed")
+PM_GAP = 0.25               # seconds between gateway calls (Dec 17 probe: 20 event calls a quarter second apart, no 429)
+PM_OFF = 0.12               # a direct Polymarket price this far from the feed's is taken as a wrong match, not a move
 NOVIG_QTY = 0.01            # Novig qty -> $1 contracts (checked against the feed's dollars on offer, Dec 17)
 
 
@@ -40,6 +44,7 @@ class Books:
     def __init__(self):
         self.k, self.n, self.nmid, self.nvol, self.px, self.px_ev = {}, {}, {}, {}, {}, set()
         self.n_seen = set()
+        self.pm_ev, self.pmk = {}, {}            # Polymarket US: event slug -> its markets, market slug -> market (slimmed)
         self.ok = {v: False for v in VENUES}
         self.calls = {v: 0 for v in VENUES}
         self.secs = {v: 0.0 for v in VENUES}
@@ -109,6 +114,91 @@ class Books:
             self.px.update(prophetx.ladders(mk))
         self.ok["prophetx"], self.secs["prophetx"] = bool(self.px), round(time.time() - t0, 1)
 
+    # Polymarket US (Dec 17): its gateway needs no key. One event call carries every market of a game with its best bid
+    # and ask (a 764-market NBA game in one response); the many-markets call re-reads chosen markets by slug (40 a call).
+    # No size in either: the dollars on offer stay the feed's (main lines) or come from polydepth's book reads.
+    @staticmethod
+    def _pm_slim(m):
+        out = {k: m.get(k) for k in PM_KEEP}
+        out["marketSides"] = [{"team": {"name": (x.get("team") or {}).get("name")}, "description": x.get("description"), "long": x.get("long")}
+                              for x in m.get("marketSides") or []]
+        return out
+
+    def _pm_get(self, path):
+        import json
+        import urllib.error
+        import urllib.request
+        w = getattr(self, "_pm_last", 0.0) + PM_GAP - time.time()
+        if w > 0:
+            time.sleep(w)
+        self._pm_last = time.time()
+        self.calls["polymarket_us"] += 1
+        try:
+            with urllib.request.urlopen(urllib.request.Request(polydepth.GW + path, headers=polydepth.UA), timeout=15) as r:
+                return json.loads(r.read().decode() or "null")
+        except urllib.error.HTTPError as e:
+            if e.code == 429:
+                self._pm_stop = True
+            return None
+        except Exception:
+            return None
+
+    def load_polymarket_events(self, slugs, budget=25):
+        t0 = time.time()
+        for sl in list(dict.fromkeys(slugs)):
+            if time.time() - t0 > budget or getattr(self, "_pm_stop", False):
+                break
+            body = self._pm_get(f"/v1/events/slug/{sl}") or {}
+            evs = body.get("events") or ([body["event"]] if body.get("event") else [])
+            if not evs:
+                continue
+            mk = [self._pm_slim(m) for m in evs[0].get("markets") or [] if m.get("slug")]
+            self.pm_ev[sl] = mk
+            self.pmk.update({m["slug"]: m for m in mk})
+        self.ok["polymarket_us"], self.secs["polymarket_us"] = bool(self.pmk), round(time.time() - t0, 1)
+
+    def load_polymarket_markets(self, mslugs, budget=10):
+        import urllib.parse
+        t0, ms = time.time(), sorted(set(mslugs))
+        for i in range(0, len(ms), 40):
+            if time.time() - t0 > budget or getattr(self, "_pm_stop", False):
+                break
+            body = self._pm_get("/v1/markets?limit=100&" + "&".join("slug=" + urllib.parse.quote(x) for x in ms[i:i + 40]))
+            for m in (body.get("markets") or []) if isinstance(body, dict) else []:
+                if m.get("slug"):
+                    self.pmk[m["slug"]] = self._pm_slim(m)
+        self.ok["polymarket_us"], self.secs["polymarket_us"] = bool(self.pmk), round(time.time() - t0, 1)
+
+    def pm_stamp(self, d, r):
+        """put each Polymarket price's own market on it (pe['pm'] = '<market slug>:long|short'), matched once from the game's
+        event (polydepth.find): the fast loop and the shadow orders then re-read that market without matching anything"""
+        mk = self.pm_ev.get(_tail((d.get("links") or {}).get("polymarket_us")))
+        if not mk:
+            return
+        market = r.get("market") or d.get("market")
+        for q in r.get("quotes") or []:
+            if q.get("book") != "polymarket_us":
+                continue
+            for o, pe in (q.get("prices") or {}).items():
+                if pe.get("pm"):
+                    continue
+                pt = r.get("point")
+                if pt is not None and "spreads" in (market or "") and o == d.get("away"):
+                    pt = -pt
+                m, long = polydepth.find(mk, {"market": market, "side": o, "point": pt, "team": r.get("team")}, r.get("player"))
+                if m:
+                    pe["pm"] = f"{m['slug']}:{'long' if long else 'short'}"
+
+    @staticmethod
+    def _pm_px(m, long):
+        """(best bid, best ask) of one side of a Polymarket market; the short side is the long side mirrored"""
+        if not m or m.get("closed") or m.get("active") is False or (m.get("status") or "MARKET_STATUS_OPEN") != "MARKET_STATUS_OPEN":
+            return None
+        bid, ask = _f((m.get("bestBidQuote") or {}).get("value")), _f((m.get("bestAskQuote") or {}).get("value"))
+        if long:
+            return (bid if 0 < bid < 1 else 0.0), (ask if 0 < ask < 1 else None)
+        return (round(1 - ask, 4) if 0 < ask < 1 else 0.0), (round(1 - bid, 4) if 0 < bid < 1 else None)
+
     # ---- what a taker pays on a side: (implied price, dollars that can be staked there), (None, 0) = nothing on offer,
     #      None = this side wasn't read (keep the feed's)
     def take(self, venue, pe, pe_opp, eid=None):
@@ -135,6 +225,13 @@ class Books:
                 return None
             lv = (self.px.get(lid) or {}).get("lv") or []
             return (lv[0][0], lv[0][1] * lv[0][0]) if lv and 0 < lv[0][0] < 1 else (None, 0)
+        if venue == "polymarket_us":
+            pm = pe.get("pm")
+            m = self.pmk.get(pm.rsplit(":", 1)[0]) if pm else None
+            if not m:
+                return None
+            px = self._pm_px(m, pm.endswith(":long"))
+            return (px[1], None) if px and px[1] else (None, 0)        # size isn't in this read: None = keep what we had
         return None
 
     # ---- the maker's view of a side: (best resting bid, the ask we must stay under, $1 contracts at that bid), or None
@@ -158,6 +255,9 @@ class Books:
             own, opp = self.px.get(c["sid"]), self.px.get(c["opp"])
             best = (round(1 - opp["lv"][0][0], 4), opp["lv"][0][1]) if opp and opp["lv"] else (0.0, 0.0)
             return best[0], (own["lv"][0][0] if own and own["lv"] else 1.0), best[1]
+        if venue == "polymarket_us":
+            px = self._pm_px(self.pmk.get(c["slug"]), c["long"])
+            return None if px is None else (px[0], px[1] or 1.0, 0.0)
         return None
 
 
@@ -187,7 +287,15 @@ def load(game_docs, prop_docs, now, log=print):
                 for pe in (q.get("prices") or {}).values():
                     if pe.get("kt"):
                         tickers.append(pe["kt"].rsplit(":", 1)[0])
-    for name, fn in (("kalshi", lambda: bk.load_kalshi(tickers)), ("novig", lambda: bk.load_novig(now, nev)), ("prophetx", lambda: bk.load_prophetx(pev))):
+    pms = {}
+    for d, r in _rows(game_docs, prop_docs):
+        if any(q.get("book") == "polymarket_us" for q in r.get("quotes") or []):
+            sl = _tail((d.get("links") or {}).get("polymarket_us"))
+            if sl:
+                pms[sl] = min(pms.get(sl) or "9", d.get("commence") or "9")
+    pm_slugs = sorted(pms, key=pms.get)
+    for name, fn in (("kalshi", lambda: bk.load_kalshi(tickers)), ("novig", lambda: bk.load_novig(now, nev)), ("prophetx", lambda: bk.load_prophetx(pev)),
+                     ("polymarket_us", lambda: bk.load_polymarket_events(pm_slugs))):
         try:
             fn()
         except Exception as e:
@@ -202,6 +310,8 @@ def overlay(game_docs, prop_docs, bk, now, log=print):
     for d, r in _rows(game_docs, prop_docs):
         outs = r.get("outcomes") or []
         touched = False
+        if bk.ok.get("polymarket_us"):
+            bk.pm_stamp(d, r)
         for q in r.get("quotes") or []:
             v = q.get("book")
             if v not in VENUES or not bk.ok[v] or len(outs) != 2:
@@ -227,10 +337,19 @@ def overlay(game_docs, prop_docs, bk, now, log=print):
                     continue
                 fp = (r.get("fair") or {}).get(o)
                 ne = build._price_entry(1 / price, C.book(v).get("fee"), fp)
-                for k in ("kt", "nid", "lid"):
+                if v == "polymarket_us" and pe.get("cost") is not None and abs(ne["cost"] - pe["cost"]) > PM_OFF:
+                    st[v]["off"] = st[v].get("off", 0) + 1          # most likely the wrong market: keep the feed's price, drop the id
+                    pe.pop("pm", None)
+                    new[o] = pe
+                    continue
+                for k in ("kt", "nid", "lid", "pm"):
                     if pe.get(k):
                         ne[k] = pe[k]
-                ne["avail"], ne["src"] = int(dollars), "direct"
+                ne["src"] = "direct"
+                if dollars is not None:
+                    ne["avail"] = int(dollars)
+                elif pe.get("avail") is not None:
+                    ne["avail"] = pe["avail"]
                 if pe.get("cost") is not None:
                     st[v]["diffs"].append(abs(ne["cost"] - pe["cost"]))
                     if abs(ne["cost"] - pe["cost"]) >= 0.01:
@@ -258,5 +377,6 @@ def overlay(game_docs, prop_docs, bk, now, log=print):
         out[v] = {**s, "medianDiff": round(ds[len(ds) // 2], 4) if ds else None, "calls": bk.calls[v], "secs": bk.secs[v]}
         if bk.ok[v]:
             log(f"direct {v}: {s['sides']} sides priced from its own book ({bk.calls[v]} calls, {bk.secs[v]} s), "
-                f"{s['moved']} off the feed by 1c+, {s['gone']} no longer offered, median gap {out[v]['medianDiff']}")
+                f"{s['moved']} off the feed by 1c+, {s['gone']} no longer offered, median gap {out[v]['medianDiff']}"
+                + (f", {s['off']} kept on the feed (12+ pts apart: a wrong match)" if s.get("off") else ""))
     return out

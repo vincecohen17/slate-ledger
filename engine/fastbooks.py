@@ -24,7 +24,7 @@ import build
 import config as C
 import direct
 
-VENUES = ("kalshi", "novig", "prophetx")
+VENUES = ("kalshi", "novig", "prophetx", "polymarket_us")
 EVERY_S = int(os.environ.get("FAST_EVERY_S") or 20)
 COOL_S = 300                    # a venue that refused us (429 / repeated errors) is left alone this long
 
@@ -56,6 +56,8 @@ def source(edges, opps):
                 r["ev"] = ev
         elif v == "prophetx" and x.get("lid") and _eid(x.get("vl")):
             r["lid"], r["eid"] = x["lid"], _eid(x["vl"])
+        elif v == "polymarket_us" and x.get("pm"):
+            r["pm"] = x["pm"]
         else:
             return
         rows.append(r)
@@ -77,7 +79,8 @@ def books(src, now, skip=(), log=print):
     tick = sorted({r["kt"].rsplit(":", 1)[0] for r in rows if r.get("kt")})
     jobs = (("kalshi", bool(tick), lambda: bk.load_kalshi(tick)),
             ("novig", any(r["v"] == "novig" for r in rows), lambda: bk.load_novig(now, [], hours=50, budget=10)),
-            ("prophetx", bool(src.get("eids")), lambda: bk.load_prophetx(src["eids"])))
+            ("prophetx", bool(src.get("eids")), lambda: bk.load_prophetx(src["eids"])),
+            ("polymarket_us", any(r.get("pm") for r in rows), lambda: bk.load_polymarket_markets([r["pm"].rsplit(":", 1)[0] for r in rows if r.get("pm")])))
     for name, want, fn in jobs:
         if not want or name in skip:
             continue
@@ -106,7 +109,7 @@ def price(src, bk):
         v = r["v"]
         if not bk.ok.get(v):
             continue
-        t = bk.take(v, {k: r[k] for k in ("kt", "nid", "lid") if r.get(k)}, {"nid": r.get("onid")}, r.get("eid"))
+        t = bk.take(v, {k: r[k] for k in ("kt", "nid", "lid", "pm") if r.get(k)}, {"nid": r.get("onid")}, r.get("eid"))
         if t is None:              # this market wasn't in what we read: say nothing about it
             continue
         p, dollars = t
@@ -114,7 +117,7 @@ def price(src, bk):
             out[r["k"]] = 0
             continue
         pe = build._price_entry(1 / p, C.book(v).get("fee"), r.get("f"))
-        out[r["k"]] = {"c": pe["cost"], "am": pe.get("allInAm", pe["am"]), "av": int(dollars),
+        out[r["k"]] = {"c": pe["cost"], "am": pe.get("allInAm", pe["am"]), **({"av": int(dollars)} if dollars is not None else {}),
                        **({"e": pe["edge"], "ev": pe["ev"]} if "edge" in pe else {})}
     return out
 
@@ -166,6 +169,8 @@ class Loop:
                 novig.STATE.update(stop=False, errors=0)
         now = datetime.now(timezone.utc)
         bk = books(self.src, now, skip=tuple(self.cool), log=self.log)
+        if getattr(bk, "_pm_stop", False):            # the Polymarket gateway said slow down
+            self.cool["polymarket_us"] = time.time() + COOL_S
         q = price(self.src, bk)
         iso = now.isoformat().replace("+00:00", "Z")
         # written every pass: the time moves, and the site shows how fresh the read is

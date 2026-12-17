@@ -605,6 +605,46 @@ def test_venue_ids():
     assert C.venue_ids({"cost": 0.4}) == {}
 
 
+def test_direct_polymarket():
+    """Polymarket US prices come from its own gateway: each side is matched to its market once (pm id), the long side pays
+    the ask, the short side 1 - the bid, all-in with its fee; a price 12+ pts from the feed's is a wrong match and the feed
+    stays; the fast loop re-prices by the pm id alone"""
+    import direct as D
+    import fastbooks as FB
+    from datetime import datetime, timezone
+    def side(name, desc, long):
+        return {"team": {"name": name}, "description": desc, "long": long}
+    mk = [{"slug": "m-spread-3pt5", "sportsMarketType": "basketball_team_full_game_spread", "sportsMarketTypeV2": "SPORTS_MARKET_TYPE_SPREAD", "line": 3.5,
+           "bestBidQuote": {"value": "0.5200"}, "bestAskQuote": {"value": "0.5400"}, "status": "MARKET_STATUS_OPEN", "active": True, "closed": False,
+           "marketSides": [side("H", "-3.50", True), side("A", "+3.50", False)]},
+          {"slug": "m-total-220pt5", "sportsMarketType": "basketball_team_full_game_total", "sportsMarketTypeV2": "SPORTS_MARKET_TYPE_TOTAL", "line": 220.5,
+           "bestBidQuote": {"value": "0.1000"}, "bestAskQuote": {"value": "0.1200"}, "status": "MARKET_STATUS_OPEN", "active": True, "closed": False,
+           "marketSides": [side(None, "Over", True), side(None, "Under", False)]}]
+    bk = D.Books()
+    bk.pm_ev["nba-a-h"], bk.ok["polymarket_us"] = mk, True
+    bk.pmk.update({m["slug"]: m for m in mk})
+    def q(prices):
+        return {"book": "polymarket_us", "name": "Polymarket US", "venue": True, "prices": prices}
+    import build as BLD
+    pe = lambda p: BLD._price_entry(1 / p, "polymarket", 0.5)
+    doc = {"id": "g1", "home": "H", "away": "A", "commence": "2026-12-18T02:00:00Z", "links": {"polymarket_us": "https://polymarket.us/event/nba-a-h?x=1"},
+           "lines": [{"market": "spreads", "point": -3.5, "outcomes": ["A", "H"], "fair": {"A": 0.5, "H": 0.5}, "quotes": [q({"A": pe(0.47), "H": pe(0.55)})]},
+                     {"market": "totals", "point": 220.5, "outcomes": ["Over", "Under"], "fair": {"Over": 0.5, "Under": 0.5}, "quotes": [q({"Over": pe(0.48), "Under": pe(0.54)})]}]}
+    out = D.overlay([doc], [], bk, datetime(2026, 12, 17, tzinfo=timezone.utc), log=lambda *_: None)
+    sp = doc["lines"][0]["quotes"][0]["prices"]
+    assert sp["H"]["pm"] == "m-spread-3pt5:long" and sp["A"]["pm"] == "m-spread-3pt5:short", sp
+    assert abs(sp["H"]["cost"] - M.all_in_prob(0.54, "polymarket")) < 1e-4 and abs(sp["A"]["cost"] - M.all_in_prob(0.48, "polymarket")) < 1e-4      # ask; 1 - bid
+    assert sp["H"]["src"] == "direct" and doc["lines"][0]["quotes"][0]["direct"]
+    tot = doc["lines"][1]["quotes"][0]["prices"]                    # the gateway says 12c / 90c against the feed's 48c / 54c: a wrong match
+    assert "pm" not in tot["Over"] and tot["Over"].get("src") != "direct" and out["polymarket_us"]["sides"] == 2 and out["polymarket_us"].get("off") == 2, (tot, out)
+    assert bk.make("polymarket_us", {"slug": "m-spread-3pt5", "long": False})[:2] == (0.46, 0.48)               # maker's view of the short side
+    e = {"gameId": "g1", "market": "spreads", "side": "H", "point": -3.5, "book": "polymarket_us", "fair": 0.6, **C.venue_ids(sp["H"])}
+    src = FB.source([e], [])
+    assert src["rows"][0]["pm"] == "m-spread-3pt5:long"
+    f = FB.price(src, bk)[FB.key(e)]
+    assert abs(f["c"] - M.all_in_prob(0.54, "polymarket")) < 1e-4 and "av" not in f and abs(f["e"] - (0.6 - f["c"])) < 1e-4, f
+
+
 def test_fastbooks():
     """the fast pass re-prices published exchange edges and arb legs from the venues' own books: all-in cost, edge against
     the same fair, dollars on offer; a side the venue no longer offers is marked gone; a venue that wasn't read is left out"""
