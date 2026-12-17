@@ -18,7 +18,7 @@ GAP = 0.12                 # seconds between calls: well under the public read b
 _last = [0.0]
 
 
-def get(path, params=None, timeout=15, tries=3):
+def get(path, params=None, timeout=8, tries=2):
     url = BASE + path + ("?" + urllib.parse.urlencode({k: v for k, v in (params or {}).items() if v is not None}) if params else "")
     for i in range(tries):
         wait = GAP - (time.time() - _last[0])

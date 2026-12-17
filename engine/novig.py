@@ -47,8 +47,23 @@ def have_key():
     return bool(os.environ.get("NOVIG_KEY_ID") and os.environ.get("NOVIG_PRIVATE_KEY"))
 
 
-def get(path, params=None, timeout=15):
+STATE = {"stop": False, "errors": 0}      # a 429 or three errors in a run stop every further read in that run
+
+
+def get(path, params=None, timeout=6):
     """a signed GET; returns the parsed body or {"_error": code, "_body": text}"""
+    if STATE["stop"]:
+        return {"_error": "stopped"}
+    d = _get(path, params, timeout)
+    if isinstance(d, dict) and d.get("_error"):
+        STATE["errors"] += 1
+        STATE["last"] = {"code": d["_error"], "path": path.split("/")[-1], "body": str(d.get("_body"))[:160]}
+        if d["_error"] == 429 or STATE["errors"] >= 3:
+            STATE["stop"] = True
+    return d
+
+
+def _get(path, params, timeout):
     q = urllib.parse.urlencode({k: v for k, v in (params or {}).items() if v is not None})
     ts = int(time.time() * 1000)
     hdr = {"Accept": "application/json", "User-Agent": "slate-ledger (read-only)", "Novig-Key-Id": os.environ["NOVIG_KEY_ID"],

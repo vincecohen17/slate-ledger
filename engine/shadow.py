@@ -39,7 +39,8 @@ SIZE = 50.0                 # dollars a shadow order risks
 AHEAD_H, MIN_AHEAD_MIN = 48, 15
 MAX_OPEN = 150              # resting orders a venue
 MAX_SPREAD, MAX_ASK_GAP, MAX_EDGE = 0.25, 0.15, 0.60     # as makers.py: past these the book is stale or the numbers don't match
-BUDGET_S = 25               # seconds a venue may spend on bulk reads, and again on new candidates (the board waits on this)
+HARD_S = 40                 # seconds a venue may spend checking its open orders
+BUDGET_S = 20               # seconds a venue may spend on bulk reads, and again on new candidates (the board waits on this)
 
 
 def _iso(t):
@@ -298,8 +299,12 @@ def _venue(ad, op, vs, game_docs, prop_docs, now, ev):
         ev.append({"at": now.isoformat(), "ev": kind, "venue": ad.name, "key": o["key"], "gameId": o["gameId"], "label": o["label"],
                    "bid": o.get("bid"), "fair": o.get("fairNow", o.get("fair")), **kw})
 
-    for k, o in list(mine.items()):
+    t0, skipped = time.time(), 0
+    for k, o in sorted(mine.items(), key=lambda kv: kv[1].get("checkedTs", 0)):       # the longest-unchecked first
         if o.get("status") != "resting":
+            continue
+        if time.time() - t0 > HARD_S:           # the board waits on this pass: the rest are checked next run
+            skipped += 1
             continue
         if "tapeTs" not in o and o.get("fills"):      # orders from before Dec 17: the same trade was counted every run
             seen, keep = set(), []
@@ -399,7 +404,9 @@ def _venue(ad, op, vs, game_docs, prop_docs, now, ev):
             resting += 1
             logev("post", o, edge=o["ev"], ask=o["ask"])
     vs["cursor"] = (start_i + looked) % max(1, len(cooled)) if cooled and ad.max_new < 10 ** 5 else 0
-    vs["why"], vs["samples"], vs["calls"] = why, samples, ad.calls
+    vs["why"], vs["samples"], vs["calls"], vs["skipped"], vs["secs"] = why, samples, ad.calls, skipped, round(time.time() - t0, 1)
+    if ad.name == "novig":
+        vs["api"] = dict(novig.STATE)
     wt = vs.setdefault("whyTot", {})
     for k_, v_ in why.items():
         wt[k_] = wt.get(k_, 0) + v_
@@ -414,7 +421,7 @@ def _venue(ad, op, vs, game_docs, prop_docs, now, ev):
             tot[e["ev"]] = tot.get(e["ev"], 0) + 1
             e["_c"] = 1
     return {"candidates": len(cands), "resting": resting, "tot": tot, "why": wt, "edgeOneTickAhead": vs.get("edgeOneTickAhead"),
-            "calls": ad.calls, "fillSrc": ad.fill_src}
+            "calls": ad.calls, "fillSrc": ad.fill_src, "secs": vs["secs"], "skipped": skipped}
 
 
 def run(data_dir, game_docs, prop_docs, fin_by_gid, now, log=print):
@@ -495,7 +502,7 @@ def run(data_dir, game_docs, prop_docs, fin_by_gid, now, log=print):
                                for o in rest), key=lambda o: -(o.get("ev") or 0))[:60]}
     for name, v in venues.items():
         n = lambda k: sum(1 for e in ev if e["venue"] == name and e["ev"] == k)
-        log(f"shadow {name}: {v['candidates']} sides linked, {v['calls']} reads, {v['resting']} resting, "
+        log(f"shadow {name}: {v['candidates']} sides linked, {v['calls']} reads in {v['secs']} s ({v['skipped']} left for next run), {v['resting']} resting, "
             + ", ".join(f"{n(k)} {k}" for k in ("post", "fill", "requote", "cancel", "expire")))
     if rows:
         log(f"shadow: {len(rows)} graded")

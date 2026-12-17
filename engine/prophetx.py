@@ -30,7 +30,7 @@ def mode():
     return None
 
 
-def _req(path, params=None, headers=None, body=None, timeout=15):
+def _req(path, params=None, headers=None, body=None, timeout=8):
     url = BASE + path + ("?" + urllib.parse.urlencode(params) if params else "")
     hdr = {"Accept": "application/json", "User-Agent": "slate-ledger (read-only)", **(headers or {})}
     data = json.dumps(body).encode() if body is not None else None
