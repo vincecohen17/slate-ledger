@@ -203,11 +203,56 @@ def poly_market_probe(data_dir, log=print):
     return res
 
 
+def novig_probe():
+    """Novig's account routes (docs.novig.com: management::read): the cash wallet and its transactions. GETs only."""
+    import novig
+    if not novig.have_key():
+        return {"key": False}
+    out = {"key": True, "routes": {}}
+    for path, q in (("/v3/account/balance", None), ("/v3/account/transactions", {"limit": 50}), ("/v3/account/transfers", {"limit": 20}),
+                    ("/v3/subaccounts", None), ("/v3/keys", None)):
+        try:
+            d = novig._get(path, q, 8)
+        except Exception as e:
+            return {"key": True, "keyError": f"{type(e).__name__}: {str(e)[:120]}"}
+        err = isinstance(d, dict) and d.get("_error")
+        out["routes"][path] = _shape(err or 200, d.get("_body") if err else d)
+        if path == "/v3/account/transactions" and not err:      # which kinds of rows exist (deposit, withdrawal, fill, ...)
+            kinds = {}
+            for r in (d.get("items") or []):
+                kinds[r.get("kind")] = kinds.get(r.get("kind"), 0) + 1
+            out["kinds"] = kinds
+        time.sleep(0.4)
+    return out
+
+
+def prophetx_probe():
+    """ProphetX's balance route with the trading token (login, then GETs only); candidates until one answers"""
+    import prophetx
+    if prophetx.mode() != "trading":
+        return {"key": False}
+    hdr, mm, _ = prophetx._auth()
+    if not hdr:
+        return {"key": True, "keyError": "login failed"}
+    out = {"key": True, "routes": {}}
+    for path in (mm + "/get_balance", "/v2" + mm + "/get_balance", mm + "/get_wallet_balance", mm + "/get_wager_histories", "/v2" + mm + "/get_wager_histories",
+                 mm + "/get_my_wagers"):
+        d = prophetx._req(path, {"limit": 20} if "wager" in path else None, headers=hdr)
+        err = isinstance(d, dict) and d.get("_error")
+        out["routes"][path] = _shape(err or 200, d.get("_body") if err else d)
+    return out
+
+
 def run(data_dir, log=print):
     res = {"at": time.time(), "kalshi": kalshi_probe(), "polymarket": poly_probe()}
+    for v, fn in (("novig", novig_probe), ("prophetx", prophetx_probe)):
+        try:
+            res[v] = fn()
+        except Exception as e:
+            res[v] = {"key": True, "keyError": f"{type(e).__name__}: {str(e)[:120]}"}
     os.makedirs(os.path.join(data_dir, "latest", "exch"), exist_ok=True)
     json.dump(res, open(os.path.join(data_dir, "latest", "exch", "acct_probe.json"), "w"), indent=1)
-    for v in ("kalshi", "polymarket"):
+    for v in ("kalshi", "polymarket", "novig", "prophetx"):
         r = res[v]
         if not r.get("key"):
             log(f"acct probe {v}: no key")
