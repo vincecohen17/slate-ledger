@@ -645,6 +645,33 @@ def test_direct_polymarket():
     assert abs(f["c"] - M.all_in_prob(0.54, "polymarket")) < 1e-4 and "av" not in f and abs(f["e"] - (0.6 - f["c"])) < 1e-4, f
 
 
+def test_shadow_polymarket():
+    """Polymarket shadow fills are inferred: shares traded since the last look, and the last trade at our price or lower for our side"""
+    import shadow as SH
+
+    class Bk:
+        ok = {"polymarket_us": True}
+        calls = {"polymarket_us": 0}
+        feed = []
+
+        def _pm_get(self, path):
+            return self.feed.pop(0)
+    md = lambda st, lp: {"marketData": {"sharesTraded": str(st), "lastTradePx": {"value": str(lp)} if lp else None}}
+    ids = SH.Polymarket(Bk()).ids({"pm": "m-x:short"}, {}, {})
+    assert ids == {"key": "polymarket_us:m-x:short", "slug": "m-x", "long": False} and SH.Polymarket(Bk()).ids({}, {}, {}) is None
+    def run(side_long, bid, before, after):
+        bk = Bk(); bk.feed = [md(*before)]
+        ad = SH.Polymarket(bk); o = {"slug": "m", "long": side_long, "bid": bid}
+        ad.posted(o)
+        ad2 = SH.Polymarket(bk); bk.feed = [md(*after)]
+        return ad2.fills(o, 0)[0]
+    assert run(True, 0.45, (100, 0.47), (160, 0.45)) == 60            # sold down to our bid: filled
+    assert run(True, 0.45, (100, 0.47), (160, 0.47)) == 0             # traded above our bid: someone else's
+    assert run(True, 0.45, (100, 0.47), (100, 0.44)) == 0             # nothing traded
+    assert run(False, 0.45, (100, 0.50), (130, 0.56)) == 30           # short side: long bought at 56c = our side at 44c
+    assert run(False, 0.45, (100, 0.50), (130, 0.50)) == 0
+
+
 def test_fastbooks():
     """the fast pass re-prices published exchange edges and arb legs from the venues' own books: all-in cost, edge against
     the same fair, dollars on offer; a side the venue no longer offers is marked gone; a venue that wasn't read is left out"""

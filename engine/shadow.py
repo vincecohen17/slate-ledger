@@ -22,7 +22,8 @@ assumed (its docs show a fee on maker fills but not the rate).
 
 A check every run (about 5 minutes when the board is live) is what a bot on this engine could do, so stale orders sit
 exposed that long here too. Events go to track/shadow/log.jsonl; fills are graded from the final with closing-market CLV
-into track/methods/graded.jsonl (m "shadow", venue): Methods keys shadow_kalshi / shadow_novig / shadow_prophetx.
+into track/methods/graded.jsonl (m "shadow", venue): Methods keys shadow_kalshi / shadow_novig / shadow_prophetx /
+shadow_polymarket_us (Dec 17: fills inferred from the market's traded-shares counter and last trade price).
 """
 import json
 import os
@@ -196,7 +197,51 @@ class ProphetX(_Venue):
         return got, since
 
 
-ADAPTERS = (Kalshi, Novig, ProphetX)
+class Polymarket(_Venue):
+    """Polymarket US (Dec 17). Ids: the market each price was matched to (pe['pm'] = '<market slug>:long|short', stamped by
+    direct.overlay). Quotes: the gateway's best bid / ask (direct.Books). It has no public tape, so a fill is inferred from
+    the market's own counters (GET /v1/markets/<slug>/bbo: sharesTraded, lastTradePx): shares traded since our last look
+    and the last trade went off at our price or worse for the seller of our side. Makers pay no fee."""
+    name, tick, fill_src = "polymarket_us", 0.01, "inferred"
+
+    def __init__(self, books):
+        super().__init__(books)
+        self._seen = {}
+
+    def ids(self, pe, pe_opp, doc):
+        pm = pe.get("pm")
+        if not pm:
+            return None
+        slug, side = pm.rsplit(":", 1)
+        return {"key": "polymarket_us:" + pm, "slug": slug, "long": side == "long"}
+
+    def cost(self, bid):
+        return MK._cost("polymarket_us", bid)
+
+    def _read(self, slug):
+        if slug not in self._seen:
+            md = (self.bk._pm_get(f"/v1/markets/{slug}/bbo") or {}).get("marketData")
+            try:
+                self._seen[slug] = {"st": float(md.get("sharesTraded") or 0), "lp": float((md.get("lastTradePx") or {}).get("value") or 0) or None} if md else None
+            except Exception:
+                self._seen[slug] = None
+        return self._seen[slug]
+
+    def posted(self, o):
+        o["pm0"] = self._read(o["slug"])
+
+    def fills(self, o, since):
+        now, was = self._read(o["slug"]), o.get("pm0")
+        if not now:
+            return 0.0, since
+        o["pm0"] = now
+        if not was or now["st"] <= was["st"] + 1e-9 or now["lp"] is None:
+            return 0.0, since
+        px = now["lp"] if o["long"] else 1 - now["lp"]          # the last trade, as a price for OUR side
+        return (now["st"] - was["st"] if px <= o["bid"] + 1e-9 else 0.0), since
+
+
+ADAPTERS = (Kalshi, Novig, ProphetX, Polymarket)
 
 
 def books_calls(ad):

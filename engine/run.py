@@ -878,6 +878,17 @@ def _fast_pass():
     return r
 
 
+def _engine_changed():
+    """True when origin/main has engine/ files this checkout doesn't (the always-on box updates itself: Dec 17). Never raises."""
+    import subprocess
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        subprocess.run(["git", "-C", repo, "fetch", "-q", "--depth", "1", "origin", "main"], timeout=40, check=True, capture_output=True)
+        return subprocess.run(["git", "-C", repo, "diff", "--quiet", "HEAD", "FETCH_HEAD", "--", "engine/"], timeout=20, capture_output=True).returncode == 1
+    except Exception:
+        return False
+
+
 def fastloop():
     """mode fastloop (the always-on box): a fast-books pass every FAST_EVERY_S seconds, forever. Read-only."""
     import time
@@ -902,6 +913,9 @@ def fastloop():
             log(f"fast loop: pass failed ({type(e).__name__}: {str(e)[:100]})")
         del _LOG[:-200]
         if once:
+            return
+        if n % 45 == 0 and _engine_changed():       # about every 15 min: new engine code on main -> exit, the service restarts on it
+            log("fast loop: the engine changed on main; restarting to pick it up")
             return
         time.sleep(max(2, min(300, fastbooks.EVERY_S * (1 if bad < 3 else 2 ** min(bad - 2, 4))) - (time.time() - t0)))
 

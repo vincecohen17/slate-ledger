@@ -122,6 +122,10 @@ METHODS = [
     ("shadow_prophetx", "Shadow maker orders, ProphetX (real book, fills inferred)", "Decided against ProphetX's real ladder. It has no public "
      "tape, so a fill is inferred when the level behind ours shrank while the market's matched total rose. Nothing is placed.",
      "paper", lambda r: r.get("m") == "shadow" and r.get("venue") == "prophetx"),
+    ("shadow_polymarket_us", "Shadow maker orders, Polymarket (real book, fills inferred)", "Decided against Polymarket US's real best bid and "
+     "ask. It has no public tape, so a fill is inferred when the market's traded-shares count rose and its last trade went off at our "
+     "price or worse for the seller. Nothing is placed.",
+     "paper", lambda r: r.get("m") == "shadow" and r.get("venue") == "polymarket_us"),
     ("teaser_leg", "NFL teaser legs (sharp ladder)", "A side whose chance at its spread moved 6 points, read off the sharp alternate-spread "
      "ladder, is 73.9% or more: worth a leg of a two-team teaser at -120. Paper-graded at that price (1.354 a leg).",
      "paper", lambda r: r.get("m") == "teaser_leg"),

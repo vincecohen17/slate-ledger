@@ -24,7 +24,7 @@ import prophetx
 
 VENUES = ("kalshi", "novig", "prophetx", "polymarket_us")
 PM_KEEP = ("slug", "question", "sportsMarketType", "sportsMarketTypeV2", "line", "bestBidQuote", "bestAskQuote", "status", "active", "closed")
-POLY_DIRECT = False          # off (Dec 17, 3:50 PM PT): matching every Polymarket row against a 700-market event one by one made the full run slow; index first, then turn on
+POLY_DIRECT = True           # on again Dec 17 evening: the read costs its 20 s budget and nothing else (the slow run that day was GitHub's queue)
 PM_GAP = 0.25               # seconds between gateway calls (Dec 17 probe: 20 event calls a quarter second apart, no 429)
 PM_OFF = 0.12               # a direct Polymarket price this far from the feed's is taken as a wrong match, not a move
 NOVIG_QTY = 0.01            # Novig qty -> $1 contracts (checked against the feed's dollars on offer, Dec 17)
@@ -144,7 +144,7 @@ class Books:
         except Exception:
             return None
 
-    def load_polymarket_events(self, slugs, budget=25):
+    def load_polymarket_events(self, slugs, budget=20):
         t0 = time.time()
         for sl in list(dict.fromkeys(slugs)):
             if time.time() - t0 > budget or getattr(self, "_pm_stop", False):
