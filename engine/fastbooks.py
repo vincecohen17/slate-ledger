@@ -41,7 +41,8 @@ def _eid(link):
     return int(t) if t.isdigit() else None
 
 
-def source(edges, opps):
+def source(edges, opps, now_iso=None):
+    """the rows to re-read; with now_iso, edges on games that have started are left out (their books are live)"""
     rows = []
 
     def add(k, x):
@@ -63,7 +64,7 @@ def source(edges, opps):
         rows.append(r)
 
     for e in edges or []:
-        if not e.get("pickem") and not e.get("live"):
+        if not e.get("pickem") and not e.get("live") and not (now_iso and (e.get("commence") or "9") <= now_iso):
             add(key(e), e)
     for o in opps or []:
         for i, l in enumerate(o.get("legs") or []):
@@ -185,7 +186,7 @@ class Loop:
 def publish_source(edges, opps, data_dir, now_iso, log=print):
     """the full run's part: what the fast passes should re-read (written only when it changed)"""
     import rt
-    src = source(edges, opps)
+    src = source(edges, opps, now_iso)
     fn = os.path.join(data_dir, "latest", "fastsrc_state.json")
     h = rt._h(json.dumps(src, sort_keys=True))
     try:

@@ -679,6 +679,13 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   untested on real data). `engine/discounts.py` find -> latest/discounts.json + RTDB pre/disc; Today "Discounted now" (our chance from the
   player's sharp mean vs the 57.7% a pick needs at the standard two-pick payout; the PrizePicks row opens its add-pick link). The feed
   does not carry the payout: the row says to check it in the app. No record or alert for them yet.
+- Games in play and the direct books (Dec 17, night). The board keeps a started game for 6 h with its last pre-game prices (run.load_cache),
+  and direct.overlay was laying the venues' own LIVE prices over them: against the pre-game fair they read as huge edges (5:53 PM: 2,816
+  edges, 640 market-priced props "5%+", every one on a game in play, 289 not muted). The site hides started games and no false alert went
+  out (thin / losing-kind filters caught them), but they filled the fast loop's 400 rows. Fixed: overlay skips a doc whose start has
+  passed, alerts.pregame guards the edge and lag alerts, fastbooks.source / run.publish leave started games out. Found while checking
+  why no phone alert came after 3:32 PM: a replay of the saved board every 40 min (alerts filters, stats/methods.json proof) showed no
+  alert-worthy edge after that and no arb at 3% that was verified; alerts themselves work (8 sent Dec 17; proven-only means props 5%+).
 - Fast books (`engine/fastbooks.py`, Dec 17): exchange prices kept current between full runs. Each pre-game run publishes RTDB
   pre/fastsrc (+ pre/fastsrcAt): the published edges (first 400) and arb legs at Kalshi / Novig / ProphetX with their ids and fair
   (publish_source; latest/fastsrc_state.json). A pass (Loop.step) re-reads just those books through direct.Books (Kalshi by ticker,

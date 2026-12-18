@@ -2157,7 +2157,7 @@ def publish(game_docs, prop_docs, status, stamp):
             log(f"realtime database: {npcs} pieces, {kb} KB")
             try:       # what the fast passes re-read between runs (fastbooks.py): the exchange edges and arb legs just published
                 import fastbooks
-                log(f"fast books: {fastbooks.publish_source(edge_list[:400], opp_list, DATA_DIR, iso(NOW), log)} exchange prices to keep current")
+                log(f"fast books: {fastbooks.publish_source([e for e in edge_list if (e.get("commence") or "9") > iso(NOW)][:400], opp_list, DATA_DIR, iso(NOW), log)} exchange prices to keep current")
             except Exception as e:
                 log(f"fast books source failed ({type(e).__name__}: {str(e)[:80]})")
             try:       # two small extras: discounted pick'em lines (Today) and the email review list (Promos)

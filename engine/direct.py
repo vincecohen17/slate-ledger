@@ -308,7 +308,10 @@ def overlay(game_docs, prop_docs, bk, now, log=print):
     """lay each venue's own price and size over the feed's; returns per-venue counts"""
     iso = now.isoformat()
     st = {v: {"sides": 0, "gone": 0, "moved": 0, "diffs": []} for v in VENUES}
+    start = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     for d, r in _rows(game_docs, prop_docs):
+        if (d.get("commence") or "9") <= start:
+            continue        # in play: the venue's book is live now; against the pre-game fair its price read as a huge edge (Dec 17)
         outs = r.get("outcomes") or []
         touched = False
         if bk.ok.get("polymarket_us"):

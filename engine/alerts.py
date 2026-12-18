@@ -81,6 +81,11 @@ def _am(x):
 PROVE_GAMES, PROVE_T = 100, 2.0
 
 
+def pregame(e, now):
+    """the edge's game has not started (a row with no start time is left to the other checks)"""
+    return (e.get("commence") or "9") > now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def _proof(data_dir):
     try:
         M = json.load(open(os.path.join(data_dir, "stats", "methods.json")))
@@ -197,7 +202,7 @@ def send(data_dir, now, edges=(), opps=(), graded=(), log=print):
                 import policy
                 hits = proven(e, proof)
                 strong = policy.core(e) and bool(hits)
-                if e.get("live") or e.get("est") or not strong or e.get("supBand") in ("below", "beyond") or e.get("avoid") or (e.get("score") or 0) < cfg.get("minScore", 0.04) \
+                if not pregame(e, now) or e.get("live") or e.get("est") or not strong or e.get("supBand") in ("below", "beyond") or e.get("avoid") or (e.get("score") or 0) < cfg.get("minScore", 0.04) \
                         or (e.get("avail") is not None and e["avail"] < THIN) \
                         or (e.get("book") == "polymarket_us" and e.get("avail") is None):   # a few dollars behind it, or size unknown
                     continue
@@ -225,7 +230,7 @@ def send(data_dir, now, edges=(), opps=(), graded=(), log=print):
             lag = []
             for e in edges:
                 w = e.get("why") or {}
-                if w.get("k") != "lag" or e.get("live") or e.get("muted") or e.get("avoid") or e.get("est") or (e.get("edge") or 0) < cfg.get("lagMinEdge", 0.02) \
+                if w.get("k") != "lag" or not pregame(e, now) or e.get("live") or e.get("muted") or e.get("avoid") or e.get("est") or (e.get("edge") or 0) < cfg.get("lagMinEdge", 0.02) \
                         or (e.get("avail") is not None and e["avail"] < THIN) or (e.get("book") == "polymarket_us" and e.get("avail") is None):
                     continue
                 hits = [h for h in proven(e, proof) if h[0] == "venue_lag"]

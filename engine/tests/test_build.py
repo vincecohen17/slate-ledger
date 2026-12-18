@@ -811,6 +811,45 @@ def test_discounted_lines():
     assert discounts.find(docs, "2026-12-18T02:00:00Z") == []                 # the game has started: nothing to list
 
 
+def test_started_games_left_alone():
+    """a game that has started keeps its last pre-game prices: the venues' own books are live by then, and a live price
+    against the pre-game fair read as a huge edge (Dec 17 evening: 640 "5%+" prop edges, all on games in play); such
+    edges are not alerted and not re-read by the fast loop either"""
+    import alerts as A
+    import build as BLD
+    import direct as D
+    import fastbooks as FB
+    from datetime import datetime, timezone
+    mk = [{"slug": "m-spread-3pt5", "sportsMarketType": "basketball_team_full_game_spread", "sportsMarketTypeV2": "SPORTS_MARKET_TYPE_SPREAD", "line": 3.5,
+           "bestBidQuote": {"value": "0.5200"}, "bestAskQuote": {"value": "0.5400"}, "status": "MARKET_STATUS_OPEN", "active": True, "closed": False,
+           "marketSides": [{"team": {"name": "H"}, "description": "-3.50", "long": True}, {"team": {"name": "A"}, "description": "+3.50", "long": False}]}]
+    def doc():
+        pe = lambda p: BLD._price_entry(1 / p, "polymarket", 0.5)
+        return {"id": "g1", "home": "H", "away": "A", "commence": "2026-12-18T02:00:00Z", "links": {"polymarket_us": "https://polymarket.us/event/nba-a-h?x=1"},
+                "lines": [{"market": "spreads", "point": -3.5, "outcomes": ["A", "H"], "fair": {"A": 0.5, "H": 0.5},
+                           "quotes": [{"book": "polymarket_us", "name": "Polymarket US", "venue": True, "prices": {"A": pe(0.47), "H": pe(0.55)}}]}]}
+    def books():
+        bk = D.Books()
+        bk.pm_ev["nba-a-h"], bk.ok["polymarket_us"] = mk, True
+        bk.pmk.update({m["slug"]: m for m in mk})
+        return bk
+    quiet = lambda *_: None
+    before, during = doc(), doc()
+    feed_cost = during["lines"][0]["quotes"][0]["prices"]["H"]["cost"]
+    D.overlay([before], [], books(), datetime(2026, 12, 18, 1, 59, tzinfo=timezone.utc), log=quiet)
+    out = D.overlay([during], [], books(), datetime(2026, 12, 18, 2, 0, 30, tzinfo=timezone.utc), log=quiet)
+    assert before["lines"][0]["quotes"][0]["prices"]["H"].get("src") == "direct"                  # a minute before the start: the venue's price
+    h = during["lines"][0]["quotes"][0]["prices"]["H"]
+    assert h.get("src") != "direct" and h["cost"] == feed_cost and out["polymarket_us"]["sides"] == 0, (h, out)
+    now = datetime(2026, 12, 18, 2, 0, 30, tzinfo=timezone.utc)
+    assert A.pregame({"commence": "2026-12-18T02:05:00Z"}, now) and not A.pregame({"commence": "2026-12-18T02:00:00Z"}, now)
+    assert A.pregame({}, now)                                                                     # no start time on the row: not ours to drop
+    e1 = {"gameId": "g1", "market": "spreads", "side": "H", "point": -3.5, "book": "kalshi", "fair": 0.6, "kt": "T-A:yes", "commence": "2026-12-18T02:00:00Z"}
+    e2 = {**e1, "gameId": "g2", "kt": "T-B:yes", "commence": "2026-12-18T05:00:00Z"}
+    src = FB.source([e1, e2], [], now_iso="2026-12-18T02:00:30Z")
+    assert [r["kt"] for r in src["rows"]] == ["T-B:yes"], src["rows"]
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):
