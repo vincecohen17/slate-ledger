@@ -816,6 +816,11 @@ def watch():
         if hot_soon and time.time() - last_hot > (KEY_DOWN_ASK_MIN if key_down else C.HOT_ASK_MIN) * 60:
             if _dispatch("auto", f"hot refresh, {hot_soon} games"):
                 last_hot = time.time()
+        # every other game, site open or not (Dec 18): a board run every BG_ASK_MIN while a game starts within BG_AHEAD_H;
+        # the run pulls what is past the background clock and spends nothing when all of it is fresh
+        elif board_soon and not hot_soon and time.time() - last_hot > max(C.BG_ASK_MIN, KEY_DOWN_ASK_MIN if key_down else 0) * 60:
+            if _dispatch("auto", "background refresh"):
+                last_hot = time.time()
         # exchange prices on the board, re-read from the venues every pass (no credits); stands down while the always-on box does it
         try:
             _fast_pass()
@@ -998,7 +1003,7 @@ def _watch_wanted():
     if not want:            # hot games (picks, bets, arbs, edges) in the next 18 h keep their prices fresh through the watcher
         want = _hot_soon() > 0
     if not want:            # no open bet soon: still keep the watcher up for close capture when any game starts soon
-        hz = iso(NOW + timedelta(hours=WATCH_AHEAD_H))
+        hz = iso(NOW + timedelta(hours=max(WATCH_AHEAD_H, C.BG_AHEAD_H)))
         want = any(iso(NOW) < (v or "") <= hz for v in starts.values())
     if not want:
         try:
@@ -1045,7 +1050,7 @@ def _closer(asked, st0, hold=False):
             asked |= {g["id"] for g in due}
         elif not stale:
             asked |= {g["id"] for g in due}
-    horizon = iso(NOW + timedelta(hours=WATCH_AHEAD_H))
+    horizon = iso(NOW + timedelta(hours=max(WATCH_AHEAD_H, C.BG_AHEAD_H)))
     return any(iso(NOW) < (g.get("commence") or "") <= horizon for g in games)
 
 
@@ -1223,6 +1228,26 @@ def _limit(table, hours_to_start):
         if hours_to_start <= h:
             return m
     return None
+
+
+def _due_lines(hrs, age, on, bg, min_age=0):
+    """is a sport's line pull due? on = the site is open (or a forced run): the fast clock; bg = the background clock"""
+    return bool((on and age > max(_limit(C.LINES_STALE, hrs) or 240, min_age))
+                or (bg and age > max(_limit(C.BG_LINES_STALE, hrs) or 480, min_age)))
+
+
+def _due_props(hrs, age, age_x, on, bg):
+    """(core, extended) due for a game's event markets; alternates, periods and specials go EXTENDED_SLOWER times slower"""
+    lim, lb = _limit(C.PROPS_STALE, hrs), _limit(C.BG_PROPS_STALE, hrs)
+    core = (on and lim is not None and age > lim) or (bg and lb is not None and age > lb)
+    ext = (on and lim is not None and age_x > lim * C.EXTENDED_SLOWER) or (bg and lb is not None and age_x > lb * C.EXTENDED_SLOWER)
+    return bool(core), bool(ext)
+
+
+def _bg_ok(used, cap, now):
+    """room for background pulls: under BG_DAY_SHARE of the day's cap, released through the day (the day turns at 07:00 UTC)"""
+    t = now - timedelta(hours=7)
+    return used < C.BG_DAY_SHARE * cap * min(1.0, (t.hour * 60 + t.minute) / 1440 + C.BG_HEAD)
 
 
 def _paced_cap(P, st, plan_key):
@@ -1406,6 +1431,8 @@ def auto():
     # hot games (picks, open bets, arbs, edges) keep fresh prices with the site closed too, within the day's budget
     hot = _hot(st, C.core_markets) if paid and not close_only else {}
     hot_ok = paid and (active or force or st.get("usedToday", 0) < C.HOT_DAY_SHARE * _paced_cap(P, st, plan_key))
+    # the site is closed: every game still refreshes, on the slower background clock, inside its share of the day
+    bg = paid and not close_only and not (active or force) and _bg_ok(st.get("usedToday", 0), _paced_cap(P, st, plan_key), NOW)
     def _hrs(t):
         return (datetime.fromisoformat(t.replace("Z", "+00:00")) - NOW).total_seconds() / 3600
     hot_lines = {}
@@ -1440,10 +1467,9 @@ def auto():
     for s, evs in soon.items():
         hrs = (datetime.fromisoformat(evs[0]["commence_time"].replace("Z", "+00:00")) - NOW).total_seconds() / 3600
         age = _age_min(st["lines"].get(s))
-        lim = max(_limit(C.LINES_STALE, hrs) or 240, P["min_lines_age"])
         close = paid and hrs * 60 <= C.CLOSE_WINDOW_MIN and age > C.CLOSE_STALE_MIN
         hot_due = hot_ok and s in hot_lines and age > _limit(C.HOT_STALE, max(0, hot_lines[s]))
-        if not (close or hot_due or ((active or force) and age > lim)):
+        if not (close or hot_due or _due_lines(hrs, age, active or force, bg, P["min_lines_age"])):
             continue
         try:
             data = api.odds(s, C.GAME_MARKETS, C.GAME_REGIONS, commenceTimeTo=horizon)
@@ -1467,11 +1493,10 @@ def auto():
                 hrs = (datetime.fromisoformat(ev["commence_time"].replace("Z", "+00:00")) - NOW).total_seconds() / 3600
                 age = _age_min(st["events"].get(ev["id"]))
                 age_x = _age_min(st.setdefault("eventsX", {}).get(ev["id"]))
-                lim = _limit(C.PROPS_STALE, hrs)
                 close = hrs * 60 <= C.CLOSE_WINDOW_MIN and age > C.CLOSE_STALE_MIN
-                core = close or ((active or force) and lim is not None and age > lim)
                 # alternates, periods and specials move less: refreshed at a third of the pace
-                ext = (active or force) and lim is not None and age_x > lim * C.EXTENDED_SLOWER and not close
+                core, ext = _due_props(hrs, age, age_x, active or force, bg)
+                core, ext = close or core, ext and not close
                 h = hot.get(ev["id"]) if hot_ok else None
                 if h:               # a hot game: core markets on the hot clock, extended ones too when something on it lives there
                     hl = _limit(C.HOT_STALE, max(0, hrs))
@@ -1536,7 +1561,7 @@ def auto():
     stale_stats = _age_min(st.get("stats")) > 20
     if not api.used_run and not ms_used and not stale_stats:
         save_state(st)
-        log(f"active={active} nothing stale ({len(hot)} hot games, all fresh)")
+        log(f"active={active} background={bool(bg)} nothing stale ({len(hot)} hot games, all fresh)")
         return
     game_docs, prop_docs = load_cache()
     prev = {}
@@ -1553,7 +1578,7 @@ def auto():
     publish(game_docs, prop_docs, status, stamp=NOW.strftime("%Y-%m-%dT%H%M%S"))
     log(f"hot games: {len(hot)} ({sum('pick' in h['why'] for h in hot.values())} picks, {sum('bet' in h['why'] for h in hot.values())} bets, "
         f"{sum(bool({'arb', 'middle'} & set(h['why'])) for h in hot.values())} arbs/middles, {sum('edge' in h['why'] for h in hot.values())} edges)")
-    log(f"active={active} force={force} pulled {pulled} credits {api.used_run} (today {st['usedToday']}), left {api.remaining}")
+    log(f"active={active} force={force} background={bool(bg)} pulled {pulled} credits {api.used_run} (today {st['usedToday']}), left {api.remaining}")
 
 
 def plan():
@@ -2169,7 +2194,9 @@ def publish(game_docs, prop_docs, status, stamp):
                 fnd = promodesk.found(DATA_DIR, NOW)
                 if fnd is not None:
                     rt.put("found", fnd, DATA_DIR)
-                log(f"extras: {len(disc)} discounted pick'em lines, {len((fnd or {}).get('items') or [])} email items")
+                import alerts
+                n_pa = alerts.promos(fnd, disc, DATA_DIR, NOW, log=log)
+                log(f"extras: {len(disc)} discounted pick'em lines, {len((fnd or {}).get('items') or [])} email items, {n_pa} promo alerts sent")
             except Exception as e:
                 log(f"extras failed ({type(e).__name__}: {str(e)[:80]})")
         except Exception as e:

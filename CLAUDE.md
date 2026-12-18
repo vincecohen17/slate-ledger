@@ -686,6 +686,19 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   passed, alerts.pregame guards the edge and lag alerts, fastbooks.source / run.publish leave started games out. Found while checking
   why no phone alert came after 3:32 PM: a replay of the saved board every 40 min (alerts filters, stats/methods.json proof) showed no
   alert-worthy edge after that and no arb at 3% that was verified; alerts themselves work (8 sent Dec 17; proven-only means props 5%+).
+- Background refresh and promo alerts (Dec 18, Vince: "prices aren't updating unless I stay on the site"; alerts "for arbs and edges and
+  promos throughout the day"). He was right for most of the board: with the site closed an auto run pulled only closes and hot games
+  (open picks, pending bets, arbs and 3%+ edges already found), so a new edge or arb on any other game was only found with the site open
+  (runs themselves never stopped: 7-12 board runs an hour around the clock Dec 17-18, 2-5k credits an hour closed vs ~10k open).
+  Now every game refreshes with the site closed too, on a slower clock: config BG_LINES_STALE (10 min inside 3 h, 30 to 12 h, 120 to
+  36 h, 480 past) and BG_PROPS_STALE (15 / 45 / 240 min; alternates and periods 3x slower), run._due_lines / _due_props, while the day
+  has used under BG_DAY_SHARE 70% of its paced cap, released through the day (run._bg_ok: BG_HEAD 25% from the day's first minute, all
+  of it by ~5 PM PT), so a busy morning cannot spend the evening. Hot games (to 85%), the site-open clock (to 100%) and closes keep
+  their own budgets. The watcher asks for a board run every BG_ASK_MIN 10 min while a game starts within BG_AHEAD_H 12 h (and stays up
+  for those); the log line carries background=True. Watch the day's credits for a week: 150k a day cap, 4.6M left Dec 18.
+  alerts.promos (run.publish extras): a new offer from the email scan and a new discounted pick'em line (DISC_MIN 5+ pts) each alert
+  once, outside quiet hours (one found at night goes out in the morning), first run seeds; cfg promos: false turns it off, discMin sets
+  the bar; state alerts_state promoSeen / discSeen. The email scan ran four times Dec 18 with both inboxes read.
 - Fast books (`engine/fastbooks.py`, Dec 17): exchange prices kept current between full runs. Each pre-game run publishes RTDB
   pre/fastsrc (+ pre/fastsrcAt): the published edges (first 400) and arb legs at Kalshi / Novig / ProphetX with their ids and fair
   (publish_source; latest/fastsrc_state.json). A pass (Loop.step) re-reads just those books through direct.Books (Kalshi by ticker,

@@ -850,6 +850,64 @@ def test_started_games_left_alone():
     assert [r["kt"] for r in src["rows"]] == ["T-B:yes"], src["rows"]
 
 
+def test_background_refresh():
+    """with the site closed every game still refreshes, on a slower clock, inside a share of the day's credits that is
+    released through the day (Dec 18: non-hot games were only pulled with the site open, so new edges and arbs on them
+    never reached the phone)"""
+    import run as R
+    from datetime import datetime, timezone
+    # game lines: site open = the fast clock; closed = the background clock; neither = nothing
+    assert R._due_lines(2, 6, True, False) and not R._due_lines(2, 6, False, False)
+    assert not R._due_lines(2, 6, False, True) and R._due_lines(2, 11, False, True)            # inside 3 h: every 10 min
+    assert not R._due_lines(8, 25, False, True) and R._due_lines(8, 31, False, True)           # 3-12 h: every 30 min
+    assert R._due_lines(100, 500, False, True) and not R._due_lines(100, 300, False, True)     # days out: every 8 h
+    # props: core on the background clock, alternates and periods three times slower; nothing past 36 h
+    assert R._due_props(2, 16, 16, False, True) == (True, False)
+    assert R._due_props(2, 16, 46, False, True) == (True, True)
+    assert R._due_props(2, 14, 14, False, True) == (False, False)
+    assert R._due_props(8, 50, 50, False, True) == (True, False)
+    assert R._due_props(40, 9999, 9999, False, True) == (False, False)
+    assert R._due_props(2, 11, 11, True, False) == (True, False) and R._due_props(2, 11, 11, False, False) == (False, False)
+    # the background share of the day's cap opens up through the day (the day turns at 11 PM Pacific = 07:00 UTC)
+    cap = 150_000
+    night = datetime(2026, 12, 18, 8, 0, tzinfo=timezone.utc)        # midnight Pacific
+    noon = datetime(2026, 12, 18, 20, 0, tzinfo=timezone.utc)        # noon Pacific
+    eve = datetime(2026, 12, 19, 3, 0, tzinfo=timezone.utc)          # 7 PM Pacific
+    assert R._bg_ok(20_000, cap, night) and not R._bg_ok(40_000, cap, night)
+    assert R._bg_ok(80_000, cap, noon) and not R._bg_ok(90_000, cap, noon)
+    assert R._bg_ok(104_000, cap, eve) and not R._bg_ok(106_000, cap, eve)                    # never past 70% of the cap
+
+
+def test_promo_alerts():
+    """a new offer from the email scan and a new discounted pick'em line each go to the phone once, outside quiet hours;
+    the first run only notes what is already there"""
+    import alerts as A
+    import tempfile
+    from datetime import datetime, timezone
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "latest"))
+    sent = []
+    keep = (A._cfg, A._post)
+    A._cfg = lambda _d: {"topic": "t", "quietStart": 23, "quietEnd": 7}
+    A._post = lambda cfg, title, body, **kw: sent.append((title, body, kw.get("click")))
+    try:
+        day = datetime(2026, 12, 18, 20, 0, tzinfo=timezone.utc)          # noon Pacific
+        promo = lambda i, kind="promo": {"id": i, "kind": kind, "venue": "pick6", "venueName": "DK Pick6", "text": "DK Pick6: 30% boost on a 3+ pick entry", "expires": "2026-12-18"}
+        disc = lambda player, edge: {"gameId": "g1", "player": player, "market": "player_rush_yds", "book": "prizepicks", "bookName": "PrizePicks",
+                                     "point": 46.5, "std": 62.5, "p": 0.5774 + edge, "be": 0.5774, "edge": edge, "league": "NFL", "pp": "1-o-46.5"}
+        assert A.promos({"items": [promo("a-1")]}, [disc("Old Runner", 0.09)], d, day) == 0 and not sent           # first run: seeded
+        n = A.promos({"items": [promo("a-1"), promo("a-2"), promo("a-3", "deposit")]}, [disc("Old Runner", 0.09), disc("New Runner", 0.08), disc("Small", 0.02)], d, day)
+        assert n == 2 and len(sent) == 2, sent
+        assert sent[0][0] == "1 new promo" and "DK Pick6" in sent[0][1] and sent[0][2].endswith("/#/promos"), sent[0]
+        assert sent[1][0].startswith("Discounted line") and "New Runner over 46.5 rush yards" in sent[1][1] and "65.7%" in sent[1][1] and "Small" not in sent[1][1], sent[1]
+        assert A.promos({"items": [promo("a-1"), promo("a-2")]}, [disc("New Runner", 0.08)], d, day) == 0 and len(sent) == 2      # each once
+        night = datetime(2026, 12, 19, 8, 0, tzinfo=timezone.utc)         # midnight Pacific: held, then sent in the morning
+        assert A.promos({"items": [promo("a-9")]}, [], d, night) == 0 and len(sent) == 2
+        assert A.promos({"items": [promo("a-9")]}, [], d, datetime(2026, 12, 19, 16, 0, tzinfo=timezone.utc)) == 1 and len(sent) == 3
+    finally:
+        A._cfg, A._post = keep
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):

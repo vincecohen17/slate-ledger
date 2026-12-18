@@ -257,6 +257,60 @@ def send(data_dir, now, edges=(), opps=(), graded=(), log=print):
     return n
 
 
+DISC_MIN = 0.05           # a discounted pick'em line is alerted at 5+ points over a pick's break-even
+
+
+def _stat(mk):
+    return (mk or "").replace("player_", "").replace("_", " ").replace("yds", "yards").replace("reception", "receiving")
+
+
+def promos(found, disc, data_dir, now=None, log=print):
+    """phone alerts for what the day brings beyond the board (Dec 18, Vince: "notifs for arbs and edges and promos"): a new
+    offer from the email scan (promodesk.found) and a new discounted pick'em line (discounts.find, DISC_MIN+). Each goes
+    once, outside quiet hours (one found at night waits for the morning); the first run only notes what is already there.
+    Discounted lines have no graded record yet: the alert says to check the payout in the app. Returns alerts sent."""
+    cfg = _cfg(data_dir)
+    if not cfg or not cfg.get("topic") or cfg.get("promos") is False:
+        return 0
+    now = now or datetime.now(timezone.utc)
+    st = _state(data_dir)
+    first = "promoSeen" not in st
+    seen, dseen = set(st.get("promoSeen") or []), set(st.get("discSeen") or [])
+    offers = [x for x in (found or {}).get("items") or [] if x.get("kind") == "promo" and x.get("id")]
+    lines = [(f"{x.get('gameId')}|{x.get('player')}|{x.get('market')}|{x.get('book')}|{x.get('point')}", x)
+             for x in disc or [] if (x.get("edge") or 0) >= cfg.get("discMin", DISC_MIN)]
+    new_o = [x for x in offers if x["id"] not in seen]
+    new_l = [(k, x) for k, x in lines if k not in dseen]
+    click = cfg.get("click", "https://slate-ledger.web.app")
+    n = 0
+    if first:
+        new_o, new_l = [], []
+        seen |= {x["id"] for x in offers}
+        dseen |= {k for k, _ in lines}
+    elif not _quiet(cfg, now):
+        try:
+            if new_o:
+                body = "\n".join(f"{x.get('venueName') or x.get('venue')}: {str(x.get('text') or x.get('subject') or '')[:110]}"
+                                 + (f" (ends {str(x['expires'])[:10]})" if x.get("expires") else "") for x in new_o[:5])
+                _post(cfg, f"{len(new_o)} new promo{'s' if len(new_o) > 1 else ''}", body, tags="gift", click=click + "/#/promos")
+                seen |= {x["id"] for x in new_o}
+                n += 1
+            if new_l:
+                body = "\n".join(f"{x['player']} over {x['point']} {_stat(x.get('market'))} at {x.get('bookName') or x['book']} (usual {x.get('std')}): "
+                                 f"{x['p'] * 100:.1f}% vs {x['be'] * 100:.1f}% needed" for _, x in new_l[:5])
+                pp = next((x["pp"] for _, x in new_l if x.get("book") == "prizepicks" and x.get("pp")), None)
+                _post(cfg, f"Discounted line{'s' if len(new_l) > 1 else ''}: check the payout in the app", body, tags="scissors", click=click + "/#/",
+                      actions=_acts([("PrizePicks: add the pick", f"https://app.prizepicks.com/?projections={pp}")]) if pp else None)
+                dseen |= {k for k, _ in new_l}
+                n += 1
+        except Exception as e:
+            log(f"promo alerts failed: {type(e).__name__}")
+    st = _state(data_dir)               # re-read: the board's own alerts may have saved since
+    st["promoSeen"], st["discSeen"] = sorted(seen)[-400:], sorted(dseen)[-400:]
+    json.dump(st, open(os.path.join(data_dir, "latest", "alerts_state.json"), "w"), separators=(",", ":"))
+    return n
+
+
 def share_topic(db, data_dir):
     """the topic, readable only by the owner's signed-in site (Firestore private/alerts), so the site can show how to
     subscribe and send a test alert. Written only when it changes; the topic never goes to this public repo or the logs."""

@@ -222,6 +222,16 @@ HOT_EDGE_MIN = 0.03
 HOT_MAX = 60             # at most this many hot games (picks and bets first, then arbs, then the biggest edges)
 HOT_DAY_SHARE = 0.85     # hot pulls with the site closed stop once the day has used this share of its paced cap
 HOT_ASK_MIN = 5
+# Background refresh (Dec 18, Vince: prices and alerts should not depend on the site being open). With the site closed
+# every game still refreshes, on a slower clock than the site-open one (LINES_STALE / PROPS_STALE), while the day has used
+# under BG_DAY_SHARE of its paced cap; that share opens up through the day (BG_HEAD of it from the day's first minute), so
+# a busy morning cannot spend the evening's pulls. Hot games and closes keep their own faster clocks and budgets.
+BG_LINES_STALE = [(3, 10), (12, 30), (36, 120), (9999, 480)]
+BG_PROPS_STALE = [(3, 15), (12, 45), (36, 240)]          # no props beyond 36h
+BG_DAY_SHARE = 0.7
+BG_HEAD = 0.25
+BG_ASK_MIN = 10          # the watcher asks for a board run this often while a game starts within BG_AHEAD_H
+BG_AHEAD_H = 12
 # Steam scanner (engine/steam.py, run by the watcher): main lines from the sharp books + Vince's venues every
 # STEAM_EVERY_MIN for sports with a game starting within STEAM_AHEAD_H; a sharp move of STEAM_MOVE+ with a venue still
 # at the old price worth STEAM_EDGE+ against the new fair is listed (site "Just moved") and alerted. 6 credits a sport a scan.
