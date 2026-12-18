@@ -662,8 +662,8 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   the same money move already in the wallet by hand within 36 h | skipped | new), Promos "From your email" card (views/promos.js foundHtml):
   Add reads the offer text with parsePromo into the form (promo id em-<id>, fromEmail), Log it writes wallet em-<id>, Dismiss keeps the
   id in settings/owner.foundSkip (pruned to the live list). Today's promo link shows "N new from email". Nothing saves without a tap.
-  The scheduled scan (5:47 AM, 9:47, 12:47, 3:47, 6:47, 9:47 PM PT) is NOT created yet: auto mode blocked the create; Vince has to approve it.
-  Existing scheduled tasks carry no Gmail connector (created before Gmail was connected); a new one should.
+  The scheduled scan "Slate Ledger email scan" runs at 5:47 AM, 9:47, 12:47, 3:47, 6:47 and 9:47 PM PT (created Dec 17 night once Vince
+  approved; it carries both Gmail connectors, which the older scheduled tasks, created before Gmail was connected, do not).
   Balances: `engine/acctsync.py` (auto / refresh / rebuild runs, read at most every 10 min, GETs only): Kalshi /portfolio/balance
   balance_dollars, Polymarket /v1/account/balances currentBalance (= displayedCash + a deposit still "available soon" + its bonus; Vince
   logs that bonus as cash), Novig /v3/account/balance, ProphetX /mm/get_balance data.balance (matched_wager_balance = open bets) ->
