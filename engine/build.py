@@ -227,6 +227,8 @@ def _collect(bookmakers, market_key, keyfn):
                 L = lines.setdefault(lid, {"point": pt, "quotes": {}})
                 q = L["quotes"].setdefault(b["key"], {"book": b, "dec": {}, "probs": {}, "updated": upd})
                 q["dec"][lab] = o.get("price")
+                if o.get("_main"):
+                    q["main"] = True
                 if b["key"] == "prizepicks" and "projections=" in (o.get("link") or ""):   # its add-this-pick link: "<id>-o-<line>"
                     q.setdefault("pp", {})[lab] = o["link"].split("projections=")[1].split("&")[0]
                 continue
@@ -670,6 +672,10 @@ def build_props(ev, label):
                 continue
             m = {**m, "outcomes": [_norm_outcome(o) for o in m.get("outcomes", [])]}
             base = base_market(m["key"])
+            if base == m["key"] and C.book(bm["key"], bm.get("title"))["kind"] == "dfs":
+                # where a pick'em line was listed: PrizePicks puts a discounted promo line in the main market, its
+                # ordinary goblins in the alternates (discounts.py reads the mark)
+                m["outcomes"] = [{**o, "_main": True} for o in m["outcomes"]]
             if base in mk_map:
                 mk_map[base]["outcomes"] = mk_map[base]["outcomes"] + m["outcomes"]
             else:
@@ -702,6 +708,7 @@ def build_props(ev, label):
                 {"book": q["book"]["key"], "name": q["book"]["name"], "point": L["point"],
                  "dec": C.dfs_dec(q["book"]["key"], q["dec"]),
                  **({"pp": q["pp"]} if q.get("pp") else {}),
+                 **({"inMain": True} if q.get("main") else {}),
                  **({"feedDec": q["dec"], "payEst": True} if q["book"]["key"] in C.DFS_PRICE_SCALE else {})} for q in dfs]}
             if quotes:
                 _finish_line(line, quotes, outcomes)
@@ -751,6 +758,13 @@ def build_props(ev, label):
                             ref = std_line.get((player, d["book"]), main["point"] if main else None)
                             if ref is not None and l["point"] != ref:
                                 d["alt"] = "goblin" if l["point"] < ref else "demon"
+                                d["std"] = ref
+                                # a discounted promo line, not an ordinary goblin: one-sided and below the app's own
+                                # line but listed in its MAIN market (PrizePicks, Dec 17: McCaffrey 46.5 rush yards
+                                # beside the 62.5), or a Pick6 yardage number off its x4.5 / x9.5 ladder (its Stat Slices)
+                                if d["alt"] == "goblin" and (d.get("inMain") or (
+                                        d["book"] == "pick6" and "yds" in mk and round(l["point"] % 5, 1) != 4.5)):
+                                    d["disc"] = "main" if d.get("inMain") else "ladder"
                             else:
                                 d["alt"] = True
                             d["pOver"] = _r(po)

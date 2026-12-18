@@ -187,6 +187,8 @@ export function start() {
   listen("live/steam", async (v) => { S.steam = v ? await dec("live/steam", v) : null; });   // sharp moves a venue hasn't followed (engine steam.py)
   mstatsOn = false;
   listen("pre/pickslive", async (v) => { S.picksLive = v ? await dec("pre/pickslive", v) : null; });
+  listen("pre/found", async (v) => { S.found = v ? await dec("pre/found", v) : null; });     // the email review list (engine promodesk.found)
+  listen("pre/disc", async (v) => { S.disc = v ? await dec("pre/disc", v) : null; });        // discounted pick'em lines (engine discounts.py)
 }
 
 export function stop() {

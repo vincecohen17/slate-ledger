@@ -1,4 +1,4 @@
-import { S, savePromo, deletePromo, loadAllProps, saveBet, saveWallet , savePromoReq, deletePromoReq } from "../store.js";
+import { S, savePromo, deletePromo, loadAllProps, saveBet, saveWallet , savePromoReq, deletePromoReq, saveSettings } from "../store.js";
 import { esc, am, prob, fmtTime, money, uid, toast, todayPT, bookLogo, sheet, $, $$, odds as odds3 } from "../util.js";
 import { VENUES, venueName, legSpec } from "../lab.js";
 const draftLine = (p, c) => p.promoLine ?? legSpec(c.leg).point;
@@ -7,7 +7,8 @@ import { KINDS, FIELDS, SPORTS, BET_TYPES, PICKEM, FEE_VENUES, kindOf, blank, no
 const vname = (p) => (p.venue === "other" && p.venueOther ? p.venueOther : venueName(p.venue));
 import { betImage, logSheet } from "./common.js";
 import { labWithPromo, addToLab } from "./lab.js";
-import { syncWalletPromos } from "../wallet.js";
+import { syncWalletPromos, accountOf } from "../wallet.js";
+import { foundList, walletEntry, skipWith, foundId, MONEY } from "../found.js";
 
 let draft = null, open = new Set(), checker = { q: "", key: null, odds: "", line: "", boost: "", mult: "" }, targetQ = "";
 const results = new Map();        // promo id -> {stamp, opts}
@@ -125,8 +126,8 @@ function form(p) {
           <b class="${o.ev >= 0 ? "pos" : "neg"}">${money(o.ev)}</b></li>`).join("")}</ol>`;
     } catch (e) { return ""; }
   })();
-  return `<div class="card col pr-form" style="gap:12px;margin-top:12px">
-    <div class="col" style="gap:4px"><b>${p.id ? "Edit promo" : "Check what I read"}</b><div class="small">${esc(explain(p))}</div>
+  return `<div class="card col pr-form" id="pr-form" style="gap:12px;margin-top:12px">
+    <div class="col" style="gap:4px"><b>${p.id && S.promos.has(p.id) ? "Edit promo" : "Check what I read"}</b><div class="small">${esc(explain(p))}</div>
       ${miss.length ? `<div class="tiny neg">Still need: ${esc(miss.map((x) => x[1]).join(", "))} (outlined below).</div>` : ""}</div>
     <div class="fgrid">
       <label class="f ${M.has("venue") ? "miss" : ""}">App<select data-k="venue" data-t="str">${venues.map((x) => `<option value="${x.key}" ${x.key === p.venue ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
@@ -311,6 +312,35 @@ function checkerCard() {
   return `<div class="card col" style="gap:10px"><div class="tiny muted">For specials, boosted prices, discounted lines or anything else: pick the bet, type the app's price or line, see if it's worth it.</div>${out}</div>`;
 }
 
+// From your email: offers and money emails Claude's scan found in both inboxes; nothing is saved until a button here is tapped
+let showFoundDone = false;
+const whenPT = (x) => (x ? new Date(x).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" }) : "");
+export const foundCtx = () => ({ wallet: [...S.wallet.values()], promos: [...S.promos.values()], skip: S.settings?.foundSkip || {}, accountOf });
+function foundRow(it) {
+  const name = it.venueName || venueName(it.venue), money$ = MONEY.includes(it.kind);
+  const lead = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*[:·-]\\s*`, "i");       // the offer text often opens with the app's name again
+  const what = money$ ? `${it.kind === "deposit" ? "Deposit" : it.kind === "withdrawal" ? "Withdrawal" : "Bonus credited"} <b class="num">${money(+it.amount)}</b>` : esc((it.text || it.subject || "Offer").replace(lead, ""));
+  const ends = it.expires ? (String(it.expires).length > 10 ? whenPT(it.expires) : new Date(`${it.expires}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })) : "";
+  const state = { saved: ["pos", money$ ? "in the wallet" : "saved"], match: ["pos", "already in your wallet"], skipped: ["", "dismissed"] }[it.state];
+  return `<div class="fd-row">
+    ${bookLogo(it.venue, name, 22)}
+    <span class="col" style="gap:2px;min-width:0"><span class="small">${money$ ? `${esc(name)} · ${what}` : `<b>${esc(name)}</b> · ${what}`}</span>
+      <span class="tiny muted">${esc(whenPT(it.at))}${ends ? ` · ends ${esc(ends)}` : ""}${it.note ? ` · ${esc(it.note)}` : ""}</span></span>
+    ${state ? `<span class="pill ${state[0]}">${state[1]}</span>` : `<span class="row" style="gap:6px;flex:none"><button class="btn sm" data-fdadd="${esc(it.id)}">${money$ ? "Log it" : "Add"}</button><button class="btn sm ghost" data-fdskip="${esc(it.id)}">Dismiss</button></span>`}
+  </div>`;
+}
+function foundHtml() {
+  if (!S.found) return "";
+  const L = foundList(S.found, foundCtx());
+  const bad = Object.entries(L.boxes).filter(([, v]) => v && v !== "ok").length;
+  return `<div class="card col" style="gap:8px;margin-top:12px" id="pr-found">
+    <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><b>From your email${L.todo.length ? ` (${L.todo.length})` : ""}</b>
+      <span class="tiny muted">${L.at ? `checked ${esc(whenPT(L.at))}` : ""}${bad ? ` · <span class="neg">${bad} inbox${bad > 1 ? "es" : ""} not read</span>` : ""}</span></div>
+    ${L.todo.length ? L.todo.map(foundRow).join("") : `<div class="tiny muted">Nothing new. Offers and deposit or withdrawal emails show here; nothing is saved until you tap Add or Log it.</div>`}
+    ${L.done.length ? `<button class="chip sm" id="pr-fddone" style="align-self:flex-start">${showFoundDone ? "Hide" : "Show"} handled (${L.done.length})</button>${showFoundDone ? L.done.map(foundRow).join("") : ""}` : ""}
+  </div>`;
+}
+
 // Claude's promo desk: requests written in words, their status, Claude's questions and what it set up
 function deskHtml() {
   const reqs = [...S.promoreq.values()].filter((r) => r.at && Date.now() - Date.parse(r.at) < 7 * 864e5).sort((a, b) => (b.at || "").localeCompare(a.at || "")).slice(0, 6);
@@ -344,6 +374,7 @@ export function renderPromos(el) {
       <div class="kpi"><div class="k">Worth right now</div><div class="v pos">${money(total)}</div><div class="s">expected value, best use of each</div></div>
       <div class="kpi"><div class="k">Promo bets settled</div><div class="v">${settled.length}</div></div>
       <div class="kpi"><div class="k">Promo P/L</div><div class="v ${plv >= 0 ? "pos" : "neg"}">${money(plv)}</div></div></div>
+    ${foundHtml()}
     <div class="card col" style="gap:8px;margin-top:12px">
       <b>Add a promo</b>
       <textarea id="pr-text" placeholder="Paste it from the app, e.g. 'Kalshi: no fees on NFL trades this weekend' · 'Bet $25 get $100 in bonus bets' · 'PrizePicks: LeBron 18.5 points discounted, more only' · 'FanDuel 30% SGP boost, 3+ legs, max $25'"></textarea>
@@ -368,6 +399,24 @@ function bind(el) {
   let tm = null;
   if (tx) tx.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { const t = tx.value.trim(); live.innerHTML = t.length > 6 ? readout(autoTarget(parsePromo(t))) : ""; }, 250); };
   $("#pr-read", el).onclick = () => { const t = $("#pr-text", el).value.trim(); if (!t) return; draft = autoTarget(parsePromo(t)); targetQ = ""; rerender(); };
+  // the email review list: Add reads an offer with the page's own reader into the form below (Save keeps it), Log it
+  // writes the deposit / withdrawal / bonus to the wallet, Dismiss hides it
+  const fd = (id) => (S.found?.items || []).find((x) => x.id === id);
+  $$("[data-fdadd]", el).forEach((b) => b.onclick = async () => {
+    const it = fd(b.dataset.fdadd); if (!it) return;
+    if (MONEY.includes(it.kind)) {
+      try { await saveWallet(walletEntry(it)); toast(`${it.kind === "bonus" ? "Bonus" : it.kind === "deposit" ? "Deposit" : "Withdrawal"} logged in the wallet`); } catch (e) { toast("Could not save: " + e.message); }
+      return rerender();
+    }
+    draft = autoTarget(parsePromo(it.text || it.subject || ""));
+    draft.id = foundId(it); draft.fromEmail = it.id;
+    if (VENUES.some((v) => v.key === it.venue) && (!draft.venue || draft.venue === "any")) draft.venue = it.venue;
+    if (it.expires && !draft.expires) draft.expires = String(it.expires).slice(0, 10);
+    targetQ = ""; rerender();
+    document.getElementById("pr-form")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  $$("[data-fdskip]", el).forEach((b) => b.onclick = () => saveSettings({ foundSkip: skipWith(S.settings?.foundSkip, b.dataset.fdskip, S.found) }).then(rerender).catch((e) => toast("Could not save: " + e.message)));
+  const fdd = $("#pr-fddone", el); if (fdd) fdd.onclick = () => { showFoundDone = !showFoundDone; rerender(); };
   $$("[data-new]", el).forEach((b) => b.onclick = () => { draft = blank(b.dataset.new, PICKEM.has(draft?.venue) ? draft.venue : "any"); targetQ = ""; if (["pickem_boost", "free_entry", "discounted_line"].includes(b.dataset.new)) draft.venue = "prizepicks"; if (b.dataset.new === "manual") { draft.venue = "other"; draft.credit = "cash"; } rerender(); });
   if (draft) {
     $$("[data-k]", el).forEach((i) => i.onchange = () => {

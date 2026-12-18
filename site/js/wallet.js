@@ -11,6 +11,8 @@
 // out + what's in the app now - in. So every check-in counts: a difference from what the ledger expected is part of
 // the profit, shown as a check-in adjustment. Bonus funds count as money only at apps where they work like cash
 // (settings.bonusCash[app], set per app on the Wallet); elsewhere they count once they turn into cash.
+// Automatic check-ins (auto: true, engine acctsync.py: Kalshi, Polymarket, Novig, ProphetX from their own APIs) carry cash
+// only (bonus null): the bonus balance stays as replayed. One entry an app a day, moved forward as the balance changes.
 import { S, savePromo } from "./store.js";
 import { settleProfit, kindOf, normalize, fundsOf } from "./promo.js";
 import { venueName } from "./lab.js";
@@ -63,11 +65,12 @@ export function venueState(venue0, now = Date.now()) {
       const e = x.e;
       if (e.type === "balance") {
         const first = opening == null;
-        const dc = first ? null : (+e.cash || 0) - cash, db = first ? null : (+e.bonus || 0) - bonus;
+        const noBonus = e.auto === true && e.bonus == null;      // an automatic check-in from the app's own API: cash only, bonus as replayed
+        const dc = first ? null : (+e.cash || 0) - cash, db = first || noBonus ? (first ? null : 0) : (+e.bonus || 0) - bonus;
         if (first) { opening = (+e.cash || 0) + openAt(x.at) + (cashLike ? (+e.bonus || 0) + openAt(x.at, bonusFunded) : 0); started = true; }
         else { unacc += dc; unaccBonus += db; }
         log.push({ ...e, first, diffCash: dc, diffBonus: db, expCash: first ? null : cash, expBonus: first ? null : bonus });
-        cash = +e.cash || 0; bonus = +e.bonus || 0;
+        cash = +e.cash || 0; if (!noBonus) bonus = +e.bonus || 0;
         continue;
       }
       if (e.type === "deposit") { cash += +e.amount || 0; if (opening != null) dep += +e.amount || 0; }

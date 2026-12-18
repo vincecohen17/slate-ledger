@@ -750,6 +750,67 @@ def test_slip_links():
     assert A.edge_actions([]) is None
 
 
+def test_acctsync():
+    """automatic wallet check-ins: one an app a day, rewritten on a change, a new day or an hour-old write; Novig's own
+    deposit rows become wallet entries unless the same one was already logged by hand"""
+    import acctsync as AS
+    from datetime import datetime, timezone
+    now = datetime(2026, 12, 18, 4, 30, tzinfo=timezone.utc)                # 8:30 PM PT Dec 17
+    c = AS.checkin("kalshi", 12.5, now)
+    assert c == {"id": "auto-kalshi-2026-12-17", "venue": "kalshi", "type": "balance", "cash": 12.5, "bonus": None, "auto": True,
+                 "at": "2026-12-18T04:30:00Z", "note": "from the app's own API"}, c
+    assert [e["id"] for e in AS.plan({}, {"kalshi": 12.5, "novig": 80.0}, now)] == ["auto-kalshi-2026-12-17", "auto-novig-2026-12-17"]
+    st = {"v": {"kalshi": {"cash": 12.5, "at": "2026-12-18T04:00:00Z", "day": "2026-12-17"}}}
+    assert AS.plan(st, {"kalshi": 12.5}, now) == []                           # same cash, same day, 30 min old: nothing
+    assert len(AS.plan(st, {"kalshi": 13.0}, now)) == 1                       # the cash changed
+    assert len(AS.plan(st, {"kalshi": 12.5}, datetime(2026, 12, 18, 5, 1, tzinfo=timezone.utc))) == 1     # an hour old
+    nd = AS.plan({"v": {"kalshi": {"cash": 12.5, "at": "2026-12-18T07:50:00Z", "day": "2026-12-17"}}}, {"kalshi": 12.5},
+                 datetime(2026, 12, 18, 8, 5, tzinfo=timezone.utc))            # past midnight Pacific: a new day's entry
+    assert [e["id"] for e in nd] == ["auto-kalshi-2026-12-18"], nd
+    ts = int(datetime(2026, 12, 17, 20, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    rows = [{"transactionId": "t1", "kind": "DEPOSIT", "amount": "100.00000", "ts": ts},
+            {"transactionId": "t2", "kind": "WITHDRAWAL", "amount": "-40.00000", "ts": ts + 1000},
+            {"transactionId": "t3", "kind": "DEPOSIT", "amount": "25.00000", "ts": ts + 2000}]
+    hand = [{"id": "mwcl1", "venue": "novig", "type": "deposit", "amount": 100, "at": "2026-12-17T19:30:00Z"},
+            {"id": "nv-old", "venue": "novig", "type": "deposit", "amount": 25, "at": "2026-12-17T19:30:00Z", "auto": True}]
+    ent, matched = AS.novig_entries(rows, hand)
+    assert matched == ["t1"], matched                                         # the $100 was logged by hand that day
+    assert [(e["id"], e["type"], e["amount"], e["at"]) for e in ent] == [("nv-t2", "withdrawal", 40.0, "2026-12-17T20:00:01Z"),
+                                                                        ("nv-t3", "deposit", 25.0, "2026-12-17T20:00:02Z")], ent
+    assert AS.novig_entries([rows[0], {**rows[0], "transactionId": "t9"}], hand)[1] == ["t1"]      # one hand entry covers one row
+
+
+def test_discounted_lines():
+    """a one-sided line under the app's own line in its MAIN market is a discounted promo line (PrizePicks), as is a Pick6
+    yardage number off its ladder; ordinary goblins in the alternates are not"""
+    import build as BLD
+    import discounts
+    def o(name, player, pt, px=1.9):
+        return {"name": name, "description": player, "price": px, "point": pt}
+    def two(player, pt, px=1.9):
+        return [o("Over", player, pt, px), o("Under", player, pt, px)]
+    ev = {"id": "g1", "sport_key": "americanfootball_nfl", "home_team": "H", "away_team": "A", "commence_time": "2026-12-18T01:15:00Z", "bookmakers": [
+        {"key": "pinnacle", "title": "Pinnacle", "markets": [{"key": "player_rush_yds", "outcomes": two("Runner One", 61.5, 1.91) + two("Runner Two", 40.5, 1.91)},
+                                                           {"key": "player_reception_yds", "outcomes": two("Catcher", 65.5, 1.91)}]},
+        {"key": "draftkings", "title": "DraftKings", "markets": [{"key": "player_rush_yds", "outcomes": two("Runner One", 61.5) + two("Runner Two", 40.5)},
+                                                               {"key": "player_reception_yds", "outcomes": two("Catcher", 65.5)}]},
+        {"key": "prizepicks", "title": "PrizePicks", "markets": [
+            {"key": "player_rush_yds", "outcomes": two("Runner One", 62.5, 1.73) + [o("Over", "Runner One", 46.5, 1.73)] + two("Runner Two", 40.5, 1.73)},
+            {"key": "player_rush_yds_alternate", "outcomes": [o("Over", "Runner One", 49.5, 1.73), o("Over", "Runner One", 69.5, 2.0), o("Over", "Runner Two", 29.5, 1.73)]}]},
+        {"key": "pick6", "title": "DK Pick6", "markets": [
+            {"key": "player_reception_yds", "outcomes": two("Catcher", 65.5, 1.73)},
+            {"key": "player_reception_yds_alternate", "outcomes": [o("Over", "Catcher", 46.5, 1.73), o("Over", "Catcher", 49.5, 1.73), o("Over", "Catcher", 24.5, 1.73)]}]}]}
+    docs = BLD.build_props(ev, "NFL")
+    r = discounts.find(docs, "2026-12-18T00:00:00Z")
+    got = {(x["player"], x["book"], x["point"]): x for x in r}
+    assert set(got) == {("Runner One", "prizepicks", 46.5), ("Catcher", "pick6", 46.5)}, sorted(got)
+    a = got[("Runner One", "prizepicks", 46.5)]
+    assert a["how"] == "main" and a["std"] == 62.5 and 0.6 < a["p"] < 0.8 and abs(a["edge"] - (a["p"] - C.DFS_BREAKEVEN)) < 1e-4, a
+    b = got[("Catcher", "pick6", 46.5)]
+    assert b["how"] == "ladder" and b["std"] == 65.5 and "3+ picks" in b["note"], b
+    assert discounts.find(docs, "2026-12-18T02:00:00Z") == []                 # the game has started: nothing to list
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):

@@ -720,6 +720,17 @@ def _ppprobe():
         f"differs in {esp_bad}, no plays in {esp_none}")
 
 
+def _acctsync():
+    """balances from the exchanges' own APIs -> automatic wallet check-ins (acctsync.py); GETs only, counts in the log"""
+    try:
+        import acctsync
+        db = firestore_db()
+        if db:
+            acctsync.run(db, DATA_DIR, NOW, log=log)
+    except Exception as e:
+        log(f"acct sync failed: {type(e).__name__}: {str(e)[:80]}")
+
+
 def _promodesk():
     """promo requests to Claude's desk and its answers back (promodesk.py); one Firestore query"""
     try:
@@ -1329,6 +1340,7 @@ def auto():
         except Exception as e:
             log(f"watch: check failed ({type(e).__name__})")
     _promodesk()
+    _acctsync()
     st = load_state()
     try:
         st["historyLeft"] = max(0, C.HISTORY_RESERVE - json.load(open(os.path.join(DATA_DIR, "history", "state.json"))).get("spent", 0))
@@ -1613,6 +1625,7 @@ def main():
         return run_stats(backfill="backfill" in open(os.path.join(os.path.dirname(__file__), "run-request")).read())
     if MODE == "rebuild":
         _promodesk()
+        _acctsync()
         return rebuild()
     if MODE == "live":
         return live()
@@ -2147,6 +2160,18 @@ def publish(game_docs, prop_docs, status, stamp):
                 log(f"fast books: {fastbooks.publish_source(edge_list[:400], opp_list, DATA_DIR, iso(NOW), log)} exchange prices to keep current")
             except Exception as e:
                 log(f"fast books source failed ({type(e).__name__}: {str(e)[:80]})")
+            try:       # two small extras: discounted pick'em lines (Today) and the email review list (Promos)
+                import discounts
+                import promodesk
+                disc = discounts.find(prop_docs, iso(NOW))
+                json.dump(disc, open(os.path.join(DATA_DIR, "latest", "discounts.json"), "w"), separators=(",", ":"))
+                rt.put("disc", {"at": iso(NOW), "items": disc}, DATA_DIR)
+                fnd = promodesk.found(DATA_DIR, NOW)
+                if fnd is not None:
+                    rt.put("found", fnd, DATA_DIR)
+                log(f"extras: {len(disc)} discounted pick'em lines, {len((fnd or {}).get('items') or [])} email items")
+            except Exception as e:
+                log(f"extras failed ({type(e).__name__}: {str(e)[:80]})")
         except Exception as e:
             log(f"realtime database write failed ({type(e).__name__}); using Firestore for the board")
         try:

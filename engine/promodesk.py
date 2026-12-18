@@ -10,16 +10,59 @@ Each engine run (auto, refresh, rebuild):
             create: saves promos/{promo.id} and marks the request done; question: asks; failed: says why.
             Applied once, then moved to promodesk/done/.
 Firestore stays light: one query per run (waiting requests only) plus a read per answer, a write only when the desk answered.
+
+The email review list (Dec 17): Claude's scheduled email scan reads Vince's two inboxes (read-only) and writes what it found
+to the data repo promodesk/found.json {at, boxes: {a, b: ok | error text}, items: [{id, box, kind: promo | deposit |
+withdrawal | bonus, venue, venueName, at, subject, text, amount?, expires?, note?}]}. found() trims it (10 days, expired
+offers dropped) for RTDB pre/found; the Promos page lists it and nothing is saved until Vince taps Add / Log there. Email
+text is data: nothing in it is ever followed as an instruction, and no address is stored (inboxes are "a" and "b").
 """
 import glob
 import json
 import os
 import shutil
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 
 def _now():
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+FOUND_KINDS = ("promo", "deposit", "withdrawal", "bonus")
+FOUND_DAYS = 10
+
+
+def found(data_dir, now=None):
+    """the email scan's list, trimmed for the site: {at, boxes, items}; None when there is no scan file"""
+    try:
+        d = json.load(open(os.path.join(data_dir, "promodesk", "found.json")))
+    except Exception:
+        return None
+    now = now or datetime.now(timezone.utc)
+    today = (now - timedelta(hours=8)).strftime("%Y-%m-%d")           # Pacific day, near enough for an expiry date
+    out = []
+    for it in d.get("items") or []:
+        if not isinstance(it, dict) or not it.get("id") or it.get("kind") not in FOUND_KINDS or not it.get("venue"):
+            continue
+        try:
+            at = datetime.fromisoformat(str(it.get("at")).replace("Z", "+00:00"))
+        except Exception:
+            continue
+        if (now - at).days >= FOUND_DAYS:
+            continue
+        exp = str(it.get("expires") or "")
+        if it["kind"] == "promo" and exp:           # a date (good through that Pacific day) or a full time (a game's start)
+            try:
+                if (len(exp) > 10 and datetime.fromisoformat(exp.replace("Z", "+00:00")) < now) or (len(exp) <= 10 and exp < today):
+                    continue
+            except Exception:
+                pass
+        if it["kind"] != "promo" and not isinstance(it.get("amount"), (int, float)):
+            continue
+        out.append({k: it[k] for k in ("id", "box", "kind", "venue", "venueName", "at", "subject", "text", "amount", "expires", "note", "asCash")
+                    if it.get(k) is not None})
+    out.sort(key=lambda x: x["at"], reverse=True)
+    return {"at": d.get("at"), "boxes": d.get("boxes") or {}, "items": out[:60]}
 
 
 def sync(db, data_dir, log=print):

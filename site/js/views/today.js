@@ -7,6 +7,8 @@ import { fundState } from "../arbfund.js";
 import { gameDay } from "./analysis.js";
 import { provenFor, kindOf } from "../proven.js";
 import { legEv } from "../fast.js";
+import { foundList } from "../found.js";
+import { accountOf } from "../wallet.js";
 
 const OPEN = ["open", "pending", undefined, null];
 const arbMin = () => S.settings?.arbMin ?? 0.03;
@@ -44,6 +46,22 @@ function edgeRow({ e, rec }) {
   </a>`;
 }
 
+// discounted pick'em lines (engine discounts.py): a promo line under the app's usual one, priced from the player's sharp line
+const statName = (mk) => (mk || "").replace(/^(player|batter|pitcher)_/, "").replace(/_/g, " ").replace("yds", "yards").replace("reception", "receiving");
+export const todayDisc = () => (S.disc?.items || []).filter(soon);
+function discRow(d) {
+  const href = d.book === "prizepicks" && d.pp ? `https://app.prizepicks.com/?projections=${d.pp}` : `#/game/${d.gameId}`;
+  return `<a class="card td-edge" href="${href}"${href.startsWith("http") ? ` target="_blank" rel="noopener"` : ""}>
+    ${bookLogo(d.book, d.bookName, 22)}
+    <span class="col" style="gap:2px;min-width:0"><b class="td-lab">${esc(d.player)} over ${d.point} ${esc(statName(d.market))}</b>
+      <span class="tiny muted ellip">${esc(d.bookName || "")} · ${esc(d.league || "")} ${fmtTime(d.commence)} · usual line ${d.std}</span>
+      <span class="tiny muted ellip">${esc(d.note || "check the payout in the app")}</span></span>
+    <span class="col td-px"><b class="num">${prob(d.p, 1)}</b>
+      <span class="tiny muted">needs ${prob(d.be, 1)}</span>
+      <span class="tiny pos">+${(d.edge * 100).toFixed(1)} pts</span></span>
+  </a>`;
+}
+
 function arbCard(o) {
   const tag = o.kind === "arb" ? `<span class="pill pos">arb +${(o.profit * 100).toFixed(2)}%</span>`
     : o.free ? `<span class="pill pos">no-risk middle +${((o.worst ?? 0) * 100).toFixed(1)}%</span>` : `<span class="pill s">middle · EV ${pct(o.ev)}</span>`;
@@ -75,6 +93,8 @@ export function renderToday(el) {
   const nSettled = raw.filter((b) => ["won", "lost", "push"].includes(b.status) && gameDay(b) === todayPT()).length;
   const promos = [...S.promos.values()].filter((p) => !p.used && !(p.expires && p.expires < todayPT()));
   const picks = [...S.picks.values()].filter((p) => OPEN.includes(p.status) && !["likely", "leg"].includes(p.tier));
+  const disc = todayDisc();
+  const nFound = foundList(S.found, { wallet: [...S.wallet.values()], promos: [...S.promos.values()], skip: S.settings?.foundSkip || {}, accountOf }).todo.length;
   const proj = pend.length ? projectedCard({ items: pend, title: "Projected profit on open bets", dayOf: gameDay, today: todayPT(), settledToday }) : "";
   el.innerHTML = `
     ${head(`Arbs now${act.length ? ` (${act.length})` : ""}`, "#/bet/arbs", act.length > 3 ? `All ${act.length}` : "Arbs & middles")}
@@ -86,13 +106,16 @@ export function renderToday(el) {
     ${edges.length ? `<div class="td-edges">${edges.slice(0, 5).map(edgeRow).join("")}</div>` : ""}
     ${edges.length > 5 || !edges.length ? none(edges.length ? `${edges.length - 5} more with a proven record on the <a href="#/bet/edges">Edges tab</a>.`
       : `No edge of a kind with a proven record right now (the bar the phone alerts use)${nKept ? `. ${nKept} unproven on the <a href="#/bet/edges">Edges tab</a>` : ""}.`) : ""}
+    ${disc.length ? `${head(`Discounted now (${disc.length})`)}
+    <div class="td-edges">${disc.slice(0, 6).map(discRow).join("")}</div>
+    <div class="tiny muted" style="margin-top:6px">Pick'em lines an app cut for a promo. Our chance comes from the sharp books' line for the player; "needs" is a pick's break-even in a standard two-pick entry.</div>` : ""}
     ${head(`Open bets${pend.length ? ` (${pend.length})` : ""}`, "#/ledger", "Ledger")}
     ${proj || none(`No open bets${nSettled ? ` · settled today: <b class="${settledToday >= 0 ? "pos" : "neg"}">${money(settledToday)}</b> over ${nSettled} bet${nSettled > 1 ? "s" : ""}` : ""}.`)}
     ${head("Wallet", "#/ledger/wallet", "Wallet")}
     ${walletHtml()}
     ${head("To use")}
     <div class="td-links">
-      <a class="card td-link" href="#/promos"><span><b>${promos.length}</b> promo${promos.length === 1 ? "" : "s"} waiting</span><span class="muted">→</span></a>
+      <a class="card td-link" href="#/promos"><span><b>${promos.length}</b> promo${promos.length === 1 ? "" : "s"} waiting${nFound ? ` · <b class="pos">${nFound} new from email</b>` : ""}</span><span class="muted">→</span></a>
       <a class="card td-link" href="#/picks"><span><b>${picks.length}</b> open pick${picks.length === 1 ? "" : "s"}</span><span class="muted">→</span></a>
     </div>`;
 }

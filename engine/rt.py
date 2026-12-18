@@ -238,3 +238,21 @@ def publish_pre(game_docs, prop_docs, edges, status, data_dir, log=print, mups=N
         sent += size
     json.dump(newh, open(fn, "w"), separators=(",", ":"))
     return sent // 1024, len(upd)
+
+
+def put(name, obj, data_dir):
+    """one small extra piece under pre/ (the email review list, discounted pick'em lines): written only when it changed,
+    hashes in latest/rt_extra.json. Returns True when it was sent."""
+    fn = os.path.join(data_dir, "latest", "rt_extra.json")
+    try:
+        old = json.load(open(fn))
+    except Exception:
+        old = {}
+    s = z(obj)
+    h = _h(s)
+    if old.get(name) == h:
+        return False
+    ref("pre", data_dir).update({name: s})
+    old[name] = h
+    json.dump(old, open(fn, "w"), separators=(",", ":"))
+    return True
