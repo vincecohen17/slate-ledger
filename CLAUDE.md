@@ -616,6 +616,27 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   break-even (risk ÷ (risk + win), so promos count), the fair when logged, the fair now with where it comes from (each leg of a parlay and
   their product), the expected-value sum and value now (expected ÷ money at risk). `site/js/pjmath.js` betMath / srcWords (no imports;
   node tests/node/pjmath_test.mjs) builds the rows, projected.js mathFold renders them (open state kept in OPEN_MATH across re-renders).
+- Polymarket US on the direct books, the fast loop and the shadow orders (Dec 17, evening). Its gateway (gateway.polymarket.us, no key; a probe
+  took 20 event calls a quarter second apart with no 429) gives every market of a game with bestBidQuote / bestAskQuote in one event call
+  (764 markets for an NBA game) and chosen markets by slug in GET /v1/markets?slug=..&slug=.. (40 a call); /v1/markets/<slug>/bbo adds
+  sharesTraded and lastTradePx. direct.Books: load_polymarket_events (the board's games, soonest first, 20 s budget, direct.POLY_DIRECT),
+  pm_stamp matches each Polymarket price to its market once with polydepth.find and stores pe["pm"] = "<market slug>:long|short" (carried by
+  config.venue_ids onto edges and arb legs), take = the ask (long) or 1 - the bid (short), all-in with its fee; no size in these reads, so
+  avail stays the feed's / polydepth's. A direct price 12+ pts from the feed's is taken as a wrong match (PM_OFF): the feed's price stays and
+  the id is dropped. First run: 6,310 sides, 986 off the feed by 1c+, 17 wrong matches. fastbooks re-reads the published Polymarket rows by
+  slug (load_polymarket_markets; a 429 cools the venue 5 min). shadow.Polymarket: bid = best bid + 1c, makers pay nothing; no public tape,
+  so a fill = sharesTraded rose since the last look and the last trade was at our price or lower for our side (fill_src inferred); Methods
+  key shadow_polymarket_us. A real tape needs the keyed websocket (wss://api.polymarket.us/v1/ws/markets, SUBSCRIPTION_TYPE_TRADE): a job
+  for the always-on box. The box (run.fastloop) now checks every ~15 min whether origin/main changed engine/ files and exits so systemd
+  restarts it on the new code (run._engine_changed). The "slow run" that had the read switched off for two hours was GitHub cancelling a
+  queued run, not the read: it adds its 20 s budget and nothing else.
+- Edges tab, one list at a time (Dec 17, evening; Vince: too cluttered, scrolling past whole lists): views/edges.js Edges tab = a row of views
+  with counts (Best | Just moved | Live | Held back; F.view), one row of dropdown filters (League, Type, Venue, Edge, Reason: .ed-filters,
+  3 across on a phone), 12 cards and "Show 24 more" (F.shown), then folds (what's working now, how it's ranked). Just moved = the steam list +
+  market-driven edges, with the reason record and the full market-moves list under folds. Held back = The record says skip | Losing so
+  far | Off by rule as chips (F.held), each group's explanation under a fold.
+- Book ids in the feed (Dec 17): event pulls ask includeSids, so bookmakers / markets / outcomes carry each book's own ids (sid) where it
+  has them. Asked for to see whether a Bovada slip link can be built; nothing reads them yet.
 - Promo emails (Dec 17, stage 1 = a read-only look through Vince's Gmail, 3 weeks): DraftKings (Predictions and Pick6), Polymarket and Bovada
   email their offers with the terms in plain text (amount, minimum, expiry); Novig sends general marketing; ProphetX, Kalshi, PrizePicks,
   Underdog, Dabble, Betr, Chalkboard and Fliff sent nothing, so their promos are in-app only. Same-day tokens (Pick6 boosts) expire that

@@ -101,6 +101,7 @@ class OddsAPI:
             units = len(regions)
         p["includeBetLimits"] = "true"
         p["includeLinks"] = "true"      # free: the Polymarket US event link gives polydepth.py its gateway slug (Dec 14)
+        p["includeSids"] = "true"       # free: each book's own event / market / outcome ids (Dec 17: for slip links the feed has no link for, Bovada first)
         # usage counts markets returned; the estimate assumes about 60% of requested markets come back
         return self._get(f"/sports/{sport}/events/{event_id}/odds", p, est_cost=max(1, int(len(markets) * 0.6)) * units)
 

@@ -858,3 +858,14 @@ table.st th[data-dir="a"]::after { content: " ▲"; font-size: 9px; } table.st t
 .pjm-r b { overflow-wrap: anywhere; }
 .pjm-r .n { grid-column: 1 / -1; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
 .pj-math > summary > span:last-child { white-space: nowrap; }
+
+/* Edges tab (Dec 17, later): views with counts, one row of dropdown filters, one list at a time */
+.ed-views { margin-top: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.ed-views::-webkit-scrollbar { display: none; }
+.ed-views .chip { white-space: nowrap; flex: 0 0 auto; }
+.ed-filters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 0 0 10px; }
+.ed-sel { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ed-sel span { font-size: 10px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.ed-sel select { width: 100%; min-width: 0; padding: 6px 4px; font-size: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--fg); }
+.ed-more { display: block; width: 100%; margin: 10px 0 4px; }
+@media (max-width: 520px) { .ed-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

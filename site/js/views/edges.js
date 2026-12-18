@@ -173,51 +173,51 @@ export function renderEdges(el, slug) {
     const ac = el.querySelector("#al-copy"); if (ac) ac.onclick = () => navigator.clipboard?.writeText(S.alerts.topic).then(() => toast("Topic copied")).catch(() => toast("Select and copy the topic"));
     return;
   }
-  el.innerHTML = tabs + `<div class="bar">${chips("league", leagues)}<span class="spacer"></span>${chips("type", ["All", "Lines", "Props", "Pick'em"])}</div>
-    ${(() => { const si = steamItems(F.league), md = marketDriven(items);
-      const at = S.steam?.at ? Math.max(0, Math.round((Date.now() - new Date(S.steam.at)) / 60000)) : null;
-      const scan = at != null ? ` Last scan ${at <= 0 ? "just now" : `${at} min ago`}.` : "";
-      // quiet board: one line, not two empty sections
-      if (!si.length && !md.length) return `<div class="td-none" style="margin:6px 0 10px">No sharp move with a venue still behind right now. These come in bursts, and your phone gets an alert when one shows up.${scan}</div>`;
-      return `${si.length ? `<div class="sec-title">⚡ Just moved (${si.length})<span class="line"></span></div>
-          <p class="note">A sharp book just moved and these venues are still at the old price. Windows are minutes: check the app's price, then take it.${scan}</p>${steamList(si)}` : ""}
-        ${md.length ? `<div class="sec-title">Driven by the market right now (${md.length})<span class="line"></span></div>
-          ${whyRecord(S.reports?.edgecard, { compact: true })}
-          <div class="grid tight">${md.slice(0, 9).map(edgeCard).join("")}</div>${md.length > 9 ? `<div class="tiny muted">${md.length - 9} more under the Market-driven filter.</div>` : ""}` : ""}`; })()}
-    ${liveE.length ? `<div class="sec-title"><span class="neg">●</span>&nbsp;Live now (${liveE.length})<span class="line"></span></div>
-      <p class="note">In-play lines and props that beat the live sharp fair${S.live?.updated ? `, pulled ${Math.max(0, Math.round((Date.now() - new Date(S.live.updated)) / 60000))} min ago` : ""}. Live prices move with every play, so check the app's price before you bet; logging one records it as a live bet and grades it on the live price 5-30 minutes later, not the pre-game close. Live edges aren't alerted.</p>
-      <div class="grid tight">${liveE.slice(0, F.liveAll ? 150 : 6).map(edgeCard).join("")}</div>
-      ${liveE.length > 6 ? `<button class="btn sm ghost" id="ed-live">${F.liveAll ? "Fewer" : `All ${liveE.length} live`}</button>` : ""}` : ""}
-    ${marketMoves()}
-    <div class="bar" style="margin-top:0">${chips("logic", ["All", "Market-driven", "On the playbook", "Model backs it"])}<span class="spacer"></span>
-      ${[0.015, 0.03, 0.05].map((m) => `<button class="chip ${F.min === m ? "on" : ""}" data-min="${m}">${(m * 100).toFixed(1)}%+</button>`).join("")}</div>
-    <div class="bar chip-scroll" style="margin-top:0">${chips("venue", venues)}</div>
-    ${(() => { const pb = playbookCard(), P = S.reports?.playbook; return pb ? fold("ed-pb", `What's working now${P?.lean?.[0] ? `: lean on ${esc(P.lean[0].k.toLowerCase())}` : ""}`, pb) : ""; })()}
-    ${fold("ed-how", "How this list is ranked", `<p class="note" style="margin:0">Prices at your venues that beat the sharp no-vig fair, ranked by edge and by how that kind of edge has actually done, half on its whole record and half on the last few days. Edges in a cell the record says to skip get their own section; kinds that keep losing to their fair go to the bottom until their record recovers.</p>`)}
-    ${(() => { const live = items.filter((e) => !e.muted && !e.avoid), skip = items.filter((e) => !e.muted && e.avoid), muted = items.filter((e) => e.muted && !e.policy),
-        ruled = items.filter((e) => e.policy);
-      const kinds = [...new Set(muted.map((e) => e.muted))];
-      const rules = [...new Set(ruled.map((e) => e.muted))];
-      return `${live.length ? `<div class="grid tight">${live.slice(0, 150).map(edgeCard).join("")}</div>` : `<div class="empty"><h3>Nothing at this threshold</h3>Lower the minimum edge or check back after the next pull.</div>`}
-      ${skip.length ? `<div class="sec-title">The record says skip (${skip.length})<span class="line"></span></div>
-        <p class="note">Real price gaps, but in a cell that has lost to the close by 2+ standard errors, counted by game (each card says which). Not alerted.</p>
-        <button class="btn sm ghost" id="ed-skip">${F.showSkip ? "Hide them" : "Show them"}</button>
-        ${F.showSkip ? `<div class="grid tight" style="margin-top:10px;opacity:.85">${skip.slice(0, 100).map(edgeCard).join("")}</div>` : ""}` : ""}
-      ${muted.length ? `<div class="sec-title">Losing so far (${muted.length})<span class="line"></span></div>
-        <p class="note">These kinds have won less than their fair said by 2+ standard errors over 100+ graded edges (${esc(kinds.join(", "))}), so they're left out of alerts and picks. They come back on their own if the record turns.</p>
-        <button class="btn sm ghost" id="ed-muted">${F.showMuted ? "Hide them" : "Show them"}</button>
-        ${F.showMuted ? `<div class="grid tight" style="margin-top:10px;opacity:.75">${muted.slice(0, 100).map(edgeCard).join("")}</div>` : ""}` : ""}
-      ${ruled.length ? `<div class="sec-title">Off by rule (${ruled.length})<span class="line"></span></div>
-        <p class="note">Kept off the list, alerts and picks by the Nov 20 rules: nothing under 3%; 3-5% only for props the model backs and pick'em lines; no alt lines priced by our model, alternate game lines or one-sided fairs; no taking at Fliff, FanDuel Predicts or ProphetX; NCAAF main game lines only. Still graded, so the record can bring a rule back. Here now: ${esc(rules.join(", "))}.</p>
-        <button class="btn sm ghost" id="ed-ruled">${F.showRuled ? "Hide them" : "Show them"}</button>
-        ${F.showRuled ? `<div class="grid tight" style="margin-top:10px;opacity:.7">${ruled.slice(0, 100).map(edgeCard).join("")}</div>` : ""}` : ""}`; })()}`;
+  // Dec 17 (later): one list on screen at a time. A row of views with counts, one row of dropdown filters, the first 12 cards
+  // and a "more" button; the explainers sit in folds under the list. Nothing to scroll past to reach another list.
+  const si = steamItems(F.league), md = marketDriven(items);
+  const kept = items.filter((e) => !e.muted && !e.avoid), skip = items.filter((e) => !e.muted && e.avoid),
+    losing = items.filter((e) => e.muted && !e.policy), ruled = items.filter((e) => e.policy);
+  const held = { skip, losing, ruled };
+  if (!["best", "moved", "live", "held"].includes(F.view)) F.view = "best";
+  if (!held[F.held]) F.held = skip.length ? "skip" : losing.length ? "losing" : "ruled";
+  const view = (k, name, n, hot) => `<button class="chip ${F.view === k ? "on" : ""}" data-view="${k}">${name}${n ? ` <span class="pill ${hot ? "pos" : ""}">${n}</span>` : ""}</button>`;
+  const sel = (key, vals, name, fmt = (v) => v) => `<label class="ed-sel"><span>${name}</span><select data-fs="${key}">${vals.map((v) => `<option value="${esc(v)}" ${String(F[key]) === String(v) ? "selected" : ""}>${esc(fmt(v))}</option>`).join("")}</select></label>`;
+  const more = (list, opacity = 1) => { const n = F.shown || 12; return `<div class="grid tight" style="opacity:${opacity}">${list.slice(0, n).map(edgeCard).join("")}</div>
+    ${list.length > n ? `<button class="btn ghost ed-more" id="ed-more">Show ${Math.min(24, list.length - n)} more <span class="tiny muted">· ${list.length - n} left</span></button>` : ""}`; };
+  const at = S.steam?.at ? Math.max(0, Math.round((Date.now() - new Date(S.steam.at)) / 60000)) : null;
+  const scan = at != null ? ` Last scan ${at <= 0 ? "just now" : `${at} min ago`}.` : "";
+  const HELD = {
+    skip: ["The record says skip", "Real price gaps, but in a cell that has lost to the close by 2+ standard errors, counted by game (each card says which). Not alerted."],
+    losing: ["Losing so far", `These kinds have won less than their fair said by 2+ standard errors over 100+ graded edges (${[...new Set(losing.map((e) => e.muted))].join(", ")}), so they're left out of alerts and picks. They come back on their own if the record turns.`],
+    ruled: ["Off by rule", `Kept off the list, alerts and picks by the Nov 20 rules: nothing under 3%; 3-5% only for props the model backs and pick'em lines; no alt lines priced by our model, alternate game lines or one-sided fairs; no taking at Fliff, FanDuel Predicts or ProphetX; NCAAF main game lines only. Still graded, so the record can bring a rule back. Here now: ${[...new Set(ruled.map((e) => e.muted))].join(", ")}.`],
+  };
+  let body;
+  if (F.view === "moved") {
+    body = `${si.length ? `<p class="note">A sharp book just moved and these venues are still at the old price. Windows are minutes: check the app's price, then take it.${scan}</p>${steamList(si)}` : `<div class="td-none" style="margin:6px 0 10px">No sharp move with a venue still behind right now. These come in bursts, and your phone gets an alert when one shows up.${scan}</div>`}
+      ${md.length ? `<div class="sec-title">Driven by the market (${md.length})<span class="line"></span></div>${more(md)}${fold("ed-why", "How each reason has done", whyRecord(S.reports?.edgecard, { compact: true }))}` : ""}
+      ${fold("ed-mm", "Every line the sharp books have moved today", marketMoves())}`;
+  } else if (F.view === "live") {
+    body = liveE.length ? `<p class="note">In-play prices that beat the live sharp fair${S.live?.updated ? `, pulled ${Math.max(0, Math.round((Date.now() - new Date(S.live.updated)) / 60000))} min ago` : ""}. Check the app's price before you bet; a logged one grades on the live price 5-30 minutes later.</p>${more(liveE)}`
+      : `<div class="empty"><h3>No live edges right now</h3>They show up while a game on the board is in play.</div>`;
+  } else if (F.view === "held") {
+    const L = held[F.held];
+    body = `<div class="bar" style="margin-top:0">${Object.entries(HELD).map(([k, [name]]) => `<button class="chip ${F.held === k ? "on" : ""}" data-held="${k}">${name} <span class="pill">${held[k].length}</span></button>`).join("")}</div>
+      ${L.length ? `${more(L, 0.85)}${fold("ed-held-" + F.held, "Why these are held back", `<p class="note" style="margin:0">${esc(HELD[F.held][1])}</p>`)}` : `<div class="empty"><h3>Nothing here</h3>No edges in this group with these filters.</div>`}`;
+  } else {
+    body = kept.length ? more(kept) : `<div class="empty"><h3>Nothing at this threshold</h3>Lower the minimum edge or check back after the next pull.</div>`;
+  }
+  const pbc = playbookCard(), P = S.reports?.playbook;
+  el.innerHTML = tabs + `<div class="bar ed-views">${view("best", "Best", kept.length)}${view("moved", "Just moved", si.length + md.length, si.length > 0)}${view("live", "Live", liveE.length)}${view("held", "Held back", skip.length + losing.length + ruled.length)}</div>
+    <div class="ed-filters">${sel("league", leagues, "League")}${sel("type", ["All", "Lines", "Props", "Pick'em"], "Type")}${sel("venue", venues, "Venue")}${sel("min", [0.015, 0.03, 0.05], "Edge", (m) => `${(m * 100).toFixed(1)}%+`)}${sel("logic", ["All", "Market-driven", "On the playbook", "Model backs it"], "Reason")}</div>
+    ${body}
+    ${pbc ? fold("ed-pb", `What's working now${P?.lean?.[0] ? `: lean on ${esc(P.lean[0].k.toLowerCase())}` : ""}`, pbc) : ""}
+    ${fold("ed-how", "How this list is ranked", `<p class="note" style="margin:0">Prices at your venues that beat the sharp no-vig fair, ranked by edge and by how that kind of edge has actually done, half on its whole record and half on the last few days. Edges in a cell the record says to skip, kinds that keep losing to their fair and the ones a rule turns off are under Held back.</p>`)}`;
   bindTabs(el);
-  $$("[data-f]", el).forEach((b) => b.onclick = () => { F[b.dataset.f] = b.dataset.v; renderEdges(el); });
-  $$("[data-min]", el).forEach((b) => b.onclick = () => { F.min = +b.dataset.min; renderEdges(el); });
-  const rb = el.querySelector("#ed-ruled"); if (rb) rb.onclick = () => { F.showRuled = !F.showRuled; renderEdges(el); };
-  const lb = el.querySelector("#ed-live"); if (lb) lb.onclick = () => { F.liveAll = !F.liveAll; renderEdges(el); };
-  const mb = el.querySelector("#ed-muted"); if (mb) mb.onclick = () => { F.showMuted = !F.showMuted; renderEdges(el); };
-  const sb = el.querySelector("#ed-skip"); if (sb) sb.onclick = () => { F.showSkip = !F.showSkip; renderEdges(el); };
+  $$("[data-view]", el).forEach((b) => b.onclick = () => { F.view = b.dataset.view; F.shown = 12; renderEdges(el); });
+  $$("[data-held]", el).forEach((b) => b.onclick = () => { F.held = b.dataset.held; F.shown = 12; renderEdges(el); });
+  $$("[data-fs]", el).forEach((x) => x.onchange = () => { F[x.dataset.fs] = x.dataset.fs === "min" ? +x.value : x.value; F.shown = 12; renderEdges(el); });
+  const mo = el.querySelector("#ed-more"); if (mo) mo.onclick = () => { F.shown = (F.shown || 12) + 24; renderEdges(el); };
   const pb = el.querySelector("#pb-more"); if (pb) pb.onclick = () => { F.pbMore = !F.pbMore; renderEdges(el); };
   bindLog(el);
 }
