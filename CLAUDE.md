@@ -636,7 +636,17 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   market-driven edges, with the reason record and the full market-moves list under folds. Held back = The record says skip | Losing so
   far | Off by rule as chips (F.held), each group's explanation under a fold.
 - Book ids in the feed (Dec 17): event pulls ask includeSids, so bookmakers / markets / outcomes carry each book's own ids (sid) where it
-  has them. Asked for to see whether a Bovada slip link can be built; nothing reads them yet.
+  has them. Asked for to see whether a Bovada slip link can be built; nothing reads them yet. First look: Bovada sends its event id
+  (bookmaker sid, e.g. 34813399) and an outcome id on game lines and most props (outcome sid, e.g. 2512048987), no market ids, and a game
+  page link only. Bovada documents no add-to-slip link, so the ids alone don't make one; the idea on the table is a small helper script in
+  Vince's laptop Chrome that reads the bet from our link and clicks that outcome on Bovada's page (he still confirms the bet).
+  First evening with Polymarket direct on: 4,952 sides, 81 event calls in its 20 s; 804 "wrong matches" that run were mostly games
+  already in play (the feed's pre-game price against the gateway's live one), and its shadow posted 57 orders.
+- Discounted pick'em lines are in the feed (Dec 17): PrizePicks' McCaffrey 46.5 rush yards (cut from 64.5) and Pick6's McConkey 46.5
+  receiving yards (cut from 65.5) both came through as dfs rows tagged "goblin" at a number off the app's usual ladder, with no fair
+  (no book prices 46.5). Not flagged yet: a discounted line pays the standard multiplier where a goblin pays less, and the feed's tag
+  doesn't say which. Next: price off-ladder dfs lines from the player's sharp mean and confirm the payout from the apps' own boards
+  (PrizePicks marks them in its projections feed), then list them on the site.
 - Promo emails (Dec 17, stage 1 = a read-only look through Vince's Gmail, 3 weeks): DraftKings (Predictions and Pick6), Polymarket and Bovada
   email their offers with the terms in plain text (amount, minimum, expiry); Novig sends general marketing; ProphetX, Kalshi, PrizePicks,
   Underdog, Dabble, Betr, Chalkboard and Fliff sent nothing, so their promos are in-app only. Same-day tokens (Pick6 boosts) expire that
