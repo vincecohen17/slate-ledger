@@ -162,6 +162,11 @@ def _rows(pattern):
     return out
 
 
+def _paper_rows(data_dir):
+    """the paper record: graded.jsonl plus its rolled parts (graded.p1.jsonl ..., engine/parts.py)"""
+    return _rows(_p(data_dir, "track", "methods", "graded*.jsonl"))
+
+
 # ---------- market methods: paper bets at the best price on Vince's venues ----------
 
 def _venues():
@@ -371,7 +376,7 @@ def summarize(data_dir, now, log=print):
         ALERTED.add((a.get("gid"), a.get("market"), a.get("side"), a.get("point"), a.get("player"), a.get("book")))
     edges = [r for r in _rows(_p(data_dir, "track", "edgecard", "*.jsonl")) if _ok_edge(r)]
     mrows = [r for r in _rows(_p(data_dir, "track", "market", "graded", "*.jsonl")) if not ((r.get("ca") or 0) > CLOSE_OK_MIN)]
-    paper = _rows(_p(data_dir, "track", "methods", "graded.jsonl"))
+    paper = _paper_rows(data_dir)
     out = {"updated": now.isoformat(), "rules": {"adoptGames": ADOPT_GAMES, "adoptT": ADOPT_T, "dropT": DROP_T, "flagMin": FLAG_MIN},
            "since": min((r.get("d") for r in edges if r.get("d")), default=None), "methods": []}
     for key, name, blurb, src, rule in METHODS:

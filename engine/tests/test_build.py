@@ -908,6 +908,50 @@ def test_promo_alerts():
         A._cfg, A._post = keep
 
 
+def test_record_files_roll_under_github_limit():
+    """a grading record past parts.MAX_MB is renamed to the next numbered part, readers still see every row under its sport"""
+    import tempfile
+    import parts, modelstats, methods
+    d = tempfile.mkdtemp()
+    gd, md = os.path.join(d, "track", "graded"), os.path.join(d, "track", "methods")
+    os.makedirs(gd), os.makedirs(md)
+    row = lambda i: json.dumps({"d": "2026-12-18", "g": "basketball_nba|prop|player_points", "p": 0.5, "f": 0.5, "y": 1.0, "gid": str(i)}) + "\n"
+    live, small, paper = os.path.join(gd, "basketball_nba.jsonl"), os.path.join(gd, "icehockey_nhl.jsonl"), os.path.join(md, "graded.jsonl")
+    open(live, "w").write(row(1) * 20), open(small, "w").write(row(2)), open(paper, "w").write(row(3) * 20)
+    cap = 500 / 2 ** 20
+    assert parts.roll(d, cap) == 2
+    assert not os.path.exists(live) and os.path.exists(small)
+    open(live, "a").write(row(4) * 20)
+    assert parts.roll(d, cap) == 1 and parts.roll(d, cap) == 0                # a part is never rolled again
+    assert sorted(os.listdir(gd)) == ["basketball_nba.p1.jsonl", "basketball_nba.p2.jsonl", "icehockey_nhl.jsonl"]
+    open(live, "a").write(row(5))
+    rows, _ = modelstats._load(d)
+    assert sum(r["sport"] == "basketball_nba" for r in rows) == 41 and {r["sport"] for r in rows} == {"basketball_nba", "icehockey_nhl"}
+    open(paper, "a").write(row(6))
+    assert len(methods._paper_rows(d)) == 21
+
+
+def test_saved_docs_fit_under_github_limit():
+    """the saved props / board: unchanged while small, labels dropped when big, then far games' alternates; input untouched"""
+    import copy, parts
+    row = lambda main: {"player": "A", "point": 5.5, "isMain": main, "headshot": "h" * 50, "fair": {"Over": 0.5},
+                        "quotes": [{"book": "novig", "name": "Novig", "kind": "exchange", "venue": True, "stale": s, "prices": {"Over": {"dec": 1.9}}} for s in (True, False)]}
+    docs = [{"id": g, "commence": t, "rows": [row(True)] + [row(False)] * 9} for g, t in (("late", "2026-12-20T18:00:00Z"), ("soon", "2026-12-19T18:00:00Z"))]
+    orig, mb = copy.deepcopy(docs), 2 ** 20
+    full = len(json.dumps(docs, separators=(",", ":")))
+    assert json.loads(parts.fit_docs(docs, "rows", 1, 1)) == docs and json.loads(parts.fit_docs([], "rows")) == []
+    s = json.loads(parts.fit_docs(docs, "rows", 0, 1))
+    q = s[0]["rows"][0]["quotes"]
+    assert [len(d["rows"]) for d in s] == [10, 10] and "headshot" not in s[0]["rows"][0] and q[0]["stale"] and "stale" not in q[1]
+    assert q[1] == {"book": "novig", "prices": {"Over": {"dec": 1.9}}}
+    slim = len(json.dumps(s, separators=(",", ":")))
+    s = json.loads(parts.fit_docs(docs, "rows", 0, (slim - 100) / mb))
+    assert [(d["id"], len(d["rows"])) for d in s] == [("late", 1), ("soon", 10)] and s[0]["trimmed"] and s[0]["rows"][0]["quotes"]
+    s = json.loads(parts.fit_docs(docs, "rows", 0, 0))
+    assert all(len(d["rows"]) == 1 and "quotes" not in d["rows"][0] and d["rows"][0]["fair"] for d in s)
+    assert docs == orig and slim < full
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):

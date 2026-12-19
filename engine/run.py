@@ -21,6 +21,7 @@ import build  # noqa: E402
 import refs  # noqa: E402
 import reports  # noqa: E402
 import matchup  # noqa: E402
+import parts  # noqa: E402
 from api import OddsAPI, BudgetExceeded, APIError  # noqa: E402
 
 NOW = datetime.now(timezone.utc)
@@ -1885,6 +1886,7 @@ def publish(game_docs, prop_docs, status, stamp):
         except Exception as e:
             log(f"finals failed: {type(e).__name__}: {str(e)[:100]}")
             fin = {}
+        _roll_records()
         n_graded = tracker.grade(DATA_DIR, NOW)
         try:        # the ledger: grade Vince's pending bets and our picks (result + closing line value)
             import ledger
@@ -2228,9 +2230,10 @@ def write_data_repo(game_docs, prop_docs, edge_list, status):
     d = os.path.join(DATA_DIR, "latest")
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, "board.json"), "w") as f:
-        json.dump({"status": status, "games": game_docs}, f, separators=(",", ":"))
+        # kept under GitHub's 100 MB a file: one file past it and the whole snapshot push is refused
+        f.write('{"status":' + json.dumps(status, separators=(",", ":")) + ',"games":' + parts.fit_docs(game_docs, "lines", log=log, label="board.json") + "}")
     with open(os.path.join(d, "props.json"), "w") as f:
-        json.dump(prop_docs, f, separators=(",", ":"))
+        f.write(parts.fit_docs(prop_docs, "rows", log=log, label="props.json"))
     with open(os.path.join(d, "edges.json"), "w") as f:
         json.dump(edge_list, f, separators=(",", ":"))
     with open(os.path.join(DATA_DIR, "credits.jsonl"), "a") as f:
@@ -2403,6 +2406,14 @@ def _fs_busy(e):
     return any(x in t for x in ("quota", "429", "resourceexhausted", "deadline", "504", "503", "unavailable"))
 
 
+def _roll_records():
+    """start a new part for any grading record near GitHub's file limit (engine/parts.py), before anything appends to it"""
+    try:
+        parts.roll(DATA_DIR, log=log)
+    except Exception as e:
+        log(f"parts failed: {type(e).__name__}: {str(e)[:100]}")
+
+
 def _off_board_snaps():
     """open bets on games that were never on the board (the watcher's betGameInfo: matchup "Away @ Home", league, start)
     get a bare pre-game snapshot (no rows: no prices, model or CLV) so finals.collect matches their ESPN final and the
@@ -2509,6 +2520,7 @@ def _settle_only():
             log("settle-only: no games waiting")
             return
         fin = finals.collect(DATA_DIR, sorted(sports), [], NOW, every_min=2, log=log)
+        _roll_records()
         tracker.grade(DATA_DIR, NOW)
         fin_by = {d["gameId"]: d for d in fin.values() if d.get("gameId")}
         n_p = ledger.grade_picks(DATA_DIR, fin_by, log=log)

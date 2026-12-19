@@ -394,6 +394,12 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   and picks (_dispatch). NHL power-play points: nhlapi.py (api-web.nhle.com play-by-play: situationCode skaters, a pulled
   goalie's extra attacker excluded, shootouts excluded; scorer + both assisters), ESPN plays as fallback; mode ppprobe
   checks both against the NHL box score (Nov 5: 12 of 12 games exact).
+- File sizes (`engine/parts.py`, Dec 19 audit): GitHub refuses a push with any file over 100 MB, and then nothing saves, grading included (it
+  happened Nov 24). Before grading, every record past 60 MB in track/graded, track/edgecard, track/methods and track/market/graded is renamed to a
+  numbered part (basketball_nba.p1.jsonl) and the writers start a new file: read these with a *.jsonl glob, sport = the name before the first dot,
+  never one exact file name. latest/board.json and latest/props.json are saved through parts.fit_docs: over 70 MB the quotes' repeated labels
+  (name, kind, venue, wx, stale false) and headshots go; over 90 MB the games that start last lose their alternate rows in the saved copy (doc.trimmed).
+  The site reads the Realtime Database and is not affected.
 - `engine/rt.py` Realtime Database (free, no daily write count; 10 GB/month download allowance): the board the engine
   publishes under `pre/` (status, edges, reports, g/<id> a game with main lines, ga/<id> alternate lines, p/<id>/<market>
   main prop rows, pa/<id>/<market> alternate rows, mu/<id> matchups, fin/board + fin/d/<key> finals) and in-play data
