@@ -22,6 +22,8 @@ import json
 import math
 import os
 
+import numpy as np
+
 SHRINK = 500          # (old row-based shrink, kept for _shrunk callers)
 GATE_T = 2.0
 VERSION = 2         # bets and picks recompute clvCal when this changes (2: per line type, gated on return bias)
@@ -44,31 +46,39 @@ def ok_row(r):
     return r.get("close") is not None and r.get("fair") is not None and abs(r["close"] - r["fair"]) <= MISMATCH
 
 
-def fit(rows, iters=25):
+def fit_xy(x, y, iters=25):
+    """Newton fit of P = sigmoid(a + b x) on arrays (x = logit of the close, y = result)"""
     a, b = 0.0, 1.0
     for _ in range(iters):
-        ga = gb = haa = hab = hbb = 0.0
-        for r in rows:
-            x = _lg(r["close"])
-            p = _sg(a + b * x)
-            w, e = p * (1 - p), r["y"] - p
-            ga += e
-            gb += e * x
-            haa += w
-            hab += w * x
-            hbb += w * x * x
+        p = 1 / (1 + np.exp(-np.clip(a + b * x, -30, 30)))
+        w, e = p * (1 - p), y - p
+        wx = w * x
+        ga, gb = float(e.sum()), float(e @ x)
+        haa, hab, hbb = float(w.sum()), float(wx.sum()), float(wx @ x)
         det = haa * hbb - hab * hab
         if det <= 0:
             break
-        a += (hbb * ga - hab * gb) / det
-        b += (-hab * ga + haa * gb) / det
+        da, db = (hbb * ga - hab * gb) / det, (-hab * ga + haa * gb) / det
+        a += da
+        b += db
+        if abs(da) < 1e-10 and abs(db) < 1e-10:
+            break
     return a, b
 
 
-def _shrunk(rows):
-    a, b = fit(rows) if len(rows) >= 50 else (0.0, 1.0)
-    k = len(rows) / (len(rows) + SHRINK)
-    return {"a": round(k * a, 4), "b": round(1 + k * (b - 1), 4), "n": len(rows)}
+def _xy(rows):
+    return np.array([_lg(r["close"]) for r in rows], float), np.array([r["y"] for r in rows], float)
+
+
+def fit(rows, iters=25):
+    return fit_xy(*_xy(rows), iters)
+
+
+def _shrunk_xy(x, y):
+    n = len(x)
+    a, b = fit_xy(x, y) if n >= 50 else (0.0, 1.0)
+    k = n / (n + SHRINK)
+    return {"a": round(k * a, 4), "b": round(1 + k * (b - 1), 4), "n": n}
 
 
 def typ(r):
@@ -102,7 +112,28 @@ def _params(rows):
     by = {}
     for r in rows:
         by.setdefault(_gkey(r), []).append(r)
-    return {k: _shrunk(v) for k, v in by.items()}
+    return {k: _shrunk_xy(*_xy(v)) for k, v in by.items()}
+
+
+def _wf_params(rows, days):
+    """{day: _params(rows before that day)}. Dec 19 audit: the walk-forward refit looped over every graded edge in plain
+    Python for every day of history, 3.5 minutes of each run that graded anything (218k edges), holding the runs behind
+    it (closes, the next rebuild). Arrays sorted by day once per group give the same numbers in seconds."""
+    by = {}
+    for r in rows:
+        by.setdefault(_gkey(r), []).append(r)
+    arr = {}
+    for k, v in by.items():
+        v = sorted(v, key=lambda r: r["d"])
+        arr[k] = (np.array([r["d"] for r in v]), *_xy(v))
+    out = {}
+    for d in days:
+        out[d] = {}
+        for k, (dd, x, y) in arr.items():
+            n = int(np.searchsorted(dd, d, side="left"))
+            if n:
+                out[d][k] = _shrunk_xy(x[:n], y[:n])
+    return out
 
 
 def compute(data_dir, log=print):
@@ -113,9 +144,12 @@ def compute(data_dir, log=print):
     days = sorted({r["d"] for r in rows})
     err = {}                       # group -> game -> [raw - pnl, cal - pnl]
     wf_rows = []
+    pks, by_day = _wf_params(rows, days[3:]), {}
+    for r in rows:
+        by_day.setdefault(r["d"], []).append(r)
     for d in days[3:]:
-        pk = _params([r for r in rows if r["d"] < d])
-        for r in (x for x in rows if x["d"] == d):
+        pk = pks[d]
+        for r in by_day[d]:
             q = pk.get(_gkey(r))
             pc = _sg(q["a"] + q["b"] * _lg(r["close"])) if q else r["close"]
             e = err.setdefault(_gkey(r), {}).setdefault(r.get("gid") or (r["d"], r.get("sport")), [0.0, 0.0, 0])

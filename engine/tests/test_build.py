@@ -976,6 +976,41 @@ def test_saved_docs_fit_under_github_limit():
     assert docs == orig and slim < full
 
 
+def test_closecal_array_fit_matches_plain():
+    """the array refit of the close calibration gives the plain per-row Newton fit's numbers, day by day (Dec 19)"""
+    import math, random
+    import closecal as cc
+    rnd = random.Random(4)
+    rows = []
+    for i in range(900):
+        p = rnd.uniform(0.1, 0.9)
+        rows.append({"d": f"2026-12-{1 + i % 9:02d}", "gid": f"g{i % 120}", "kind": rnd.choice(["prop", "line"]), "main": i % 3 == 0, "model": i % 5 == 0,
+                     "close": p, "fair": p, "y": float(rnd.random() < 0.9 * p)})
+
+    def plain(rs):
+        a, b = 0.0, 1.0
+        for _ in range(25):
+            ga = gb = haa = hab = hbb = 0.0
+            for r in rs:
+                x = math.log(r["close"] / (1 - r["close"]))
+                p = 1 / (1 + math.exp(-(a + b * x)))
+                w, e = p * (1 - p), r["y"] - p
+                ga, gb, haa, hab, hbb = ga + e, gb + e * x, haa + w, hab + w * x, hbb + w * x * x
+            det = haa * hbb - hab * hab
+            a, b = a + (hbb * ga - hab * gb) / det, b + (haa * gb - hab * ga) / det
+        return a, b
+    days = sorted({r["d"] for r in rows})
+    wf = cc._wf_params(rows, days[3:])
+    for d in days[3:]:
+        before = [r for r in rows if r["d"] < d]
+        assert wf[d] == cc._params(before)                  # only earlier days
+        for k, q in wf[d].items():
+            g = [r for r in before if cc._gkey(r) == k]
+            a, b = plain(g) if len(g) >= 50 else (0.0, 1.0)
+            w = len(g) / (len(g) + cc.SHRINK)
+            assert q["n"] == len(g) and abs(q["a"] - w * a) < 1e-4 and abs(q["b"] - (1 + w * (b - 1))) < 1e-4, (d, k)
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):

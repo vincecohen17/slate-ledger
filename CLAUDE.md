@@ -488,6 +488,8 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   +3%). Bet legs carry t (grade_leg: main = the snapshot row with the most fairWeight for that market, alt otherwise, model
   when estimated); closecal.VERSION bumps make bets and picks recompute clvCal (clvCalV). clvCal on edges, bets, picks. Headline CLV on the site is the
   calibrated one with raw beside it.
+- Close calibration speed (Dec 19): closecal.compute's walk-forward refit runs on numpy arrays (fit_xy, _wf_params); the same numbers as the
+  row-by-row version, 3 s instead of 3.5 minutes in every run that graded anything. It had been holding up the runs queued behind (closes, the next rebuild).
 - Change log (`engine/changes.py`): data repo stats/change_log.json (logic, picks, measure) + stats/model_changes.json
   (model fixes with backtests) -> stats/changes.json with each change's 14-day before/after on edges (won vs fair, CLV
   cal., ROI), picks (CLV, flat) and model skill vs the close, with t; mstats.changes + mstats.timeline (daily). Reports >
