@@ -66,6 +66,21 @@ function nbTail(mean, k, t) {   // P(X >= t), negative binomial with variance k 
   return Math.max(0, Math.min(1, 1 - cdf));
 }
 
+// NBA short nights (build.py SHORT_E / SHORT_R / SHORT_K, Dec 19 2026): pre-game ladders from a row's meanS, its usual-night mean
+const SHORT_E = 0.06, SHORT_R = [0.1, 0.3, 0.5, 0.7, 0.9];
+const SHORT_K = { basketball_nba: { player_points: 2.77, player_rebounds: 1.16, player_assists: 1.09, player_threes: 1.09,
+  player_points_rebounds_assists: 2.63, player_points_rebounds: 2.7, player_points_assists: 2.63, player_rebounds_assists: 1.37 } };
+const shortTail = (m, k, t) => t <= 0 ? 1 : (1 - SHORT_E) * nbTail(m, k, t) + SHORT_E * SHORT_R.reduce((s, r) => s + nbTail(r * m, k, t), 0) / SHORT_R.length;
+
+// P(over `line`) from a prop row or leg {mean, meanS}: the short-night shape where the engine priced the ladder with it, else pOver
+export function pOverRow(market, r, line, sport = "") {
+  const k = SHORT_K[sport]?.[market];
+  if (r?.meanS == null || !k || line == null) return pOver(market, r?.mean, line, sport);
+  const over = shortTail(r.meanS, k, Math.floor(line) + 1);
+  if (line !== Math.floor(line)) return over;
+  return over / Math.max(1e-9, 1 - (shortTail(r.meanS, k, line) - over));
+}
+
 // P(over `line`) for a prop with sharp mean `mean`; pushes removed on whole-number lines (matches the engine)
 export function pOver(market, mean, line, sport = "") {
   if (mean == null || line == null) return null;

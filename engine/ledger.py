@@ -151,8 +151,7 @@ def _close_est(snap, leg):
     r = min(rows, key=lambda x: abs(x["f"] - 0.5))
     f_over = r["f"] if r.get("side") == "Over" else 1 - r["f"]
     try:
-        mean = B.mean_from_line(mk, r["pt"], f_over, snap.get("sport") or "")
-        po = B.p_over(mk, mean, pt, snap.get("sport") or "")
+        po = B.p_from_main(mk, r["pt"], f_over, pt, snap.get("sport") or "")
     except Exception:
         return None
     if po is None:

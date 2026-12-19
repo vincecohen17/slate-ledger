@@ -453,7 +453,7 @@ def live(watch=False, full=True, pres=None):
                 pfn = os.path.join(pdir, f"{g['id']}.json")
                 try:
                     if fresh_ev:
-                        props = list(build.build_props(ed, C.label(s)).values())
+                        props = list(build.build_props(ed, C.label(s), live=True).values())
                         for p in props:
                             refs.decorate_props(p, Rf)
                         fresh_props = bool(props)

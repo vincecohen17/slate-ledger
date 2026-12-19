@@ -3,7 +3,7 @@
 import { S } from "./store.js";
 import { catalog, priceAt, parlay, corr, VENUES, venueName } from "./lab.js";
 import { marketInfo, todayPT } from "./util.js";
-import { pOver } from "./dist.js";
+import { pOverRow } from "./dist.js";
 
 export const decOf = (a) => a > 0 ? 1 + a / 100 : 1 + 100 / -a;
 export const amOf = (D) => D >= 2 ? Math.round((D - 1) * 100) : Math.round(-100 / (D - 1));
@@ -425,7 +425,7 @@ export function findTarget(key) { return key ? legs().find((l) => l.key === key)
 // probability for a prop leg at any line (discounted lines, specials) from the sharp mean
 export function pAtLine(leg, line, side) {
   if (!leg || leg.mean == null || line == null) return null;
-  const po = pOver(leg.market, leg.mean, line, leg.sport);
+  const po = pOverRow(leg.market, leg, line, leg.sport);
   if (po == null) return null;
   return side === "Under" ? 1 - po : po;
 }

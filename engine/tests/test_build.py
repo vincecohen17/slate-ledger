@@ -208,6 +208,30 @@ def test_nba_assists_market_shape():
     assert abs(build.p_over("player_assists", 5, 8.5, "basketball_nba", inplay=True) - old) < 1e-12
 
 
+def test_nba_short_nights():
+    # Dec 19: NBA ladders priced from the main line allow for a short night; p_over itself (model, in-play, WNBA, NHL) is unchanged
+    sp, mk = "basketball_nba", "player_points"
+    ms = build.short_mean(mk, 24.5, 0.5, sp)
+    assert abs(build.p_over_short(mk, ms, 24.5, sp) - 0.5) < 1e-4                     # the main line keeps its fair
+    plain = lambda pt: build.p_over(mk, build.mean_from_line(mk, 24.5, 0.5, sp), pt, sp)
+    assert build.p_from_main(mk, 24.5, 0.5, 9.5, sp) < plain(9.5) - 0.015             # low rungs: the Over comes down
+    ladder = [build.p_from_main(mk, 24.5, 0.5, x, sp) for x in (4.5, 9.5, 14.5, 15, 19.5, 24.5, 29.5, 39.5)]
+    assert all(a > b for a, b in zip(ladder, ladder[1:])) and 0 < ladder[-1] and ladder[0] < 1
+    for f0 in (0.03, 0.3, 0.9, 0.97):                                                 # lopsided mains still solve
+        assert abs(build.p_over_short(mk, build.short_mean(mk, 12.5, f0, sp), 12.5, sp) - f0) < 1e-3
+    assert build.short_mean("player_steals", 1.5, 0.5, sp) is None and build.short_mean(mk, 12.5, 0.5, "basketball_wnba") is None
+    assert build.p_from_main("player_shots_on_goal", 2.5, 0.5, 3.5, "icehockey_nhl") == build.p_over(
+        "player_shots_on_goal", build.mean_from_line("player_shots_on_goal", 2.5, 0.5, "icehockey_nhl"), 3.5, "icehockey_nhl")
+    q = lambda n, pr, pt: {"name": n, "description": "X Y", "price": pr, "point": pt}
+    ev = {"id": "g9", "sport_key": sp, "commence_time": T, "home_team": "H", "away_team": "A", "bookmakers": [
+        bm("pinnacle", {mk: [q("Over", 1.9, 24.5), q("Under", 1.9, 24.5)]}), bm("draftkings", {mk: [q("Over", 1.9, 24.5), q("Under", 1.9, 24.5)]}),
+        bm("fanduel", {mk + "_alternate": [q("Over", 1.05, 9.5)]})]}
+    rows = {r["point"]: r for r in build.build_props(ev, "NBA")[mk]["rows"]}
+    live = {r["point"]: r for r in build.build_props(ev, "NBA", live=True)[mk]["rows"]}
+    assert abs(rows[9.5]["fair"]["Over"] - build.p_from_main(mk, 24.5, 0.5, 9.5, sp)) < 1e-3 and rows[9.5]["meanS"] > rows[9.5]["mean"]
+    assert abs(live[9.5]["fair"]["Over"] - plain(9.5)) < 1e-3 and "meanS" not in live[9.5] and live[9.5]["mean"] == rows[9.5]["mean"]
+
+
 def test_nba_rebounds_market_vs_model_shape():
     # Nov 7: market pricing of NBA rebounds (from the sharp mean) is narrower (1.3); the stat model, in-play and WNBA keep 1.5
     assert build.DISPERSION["basketball_nba"]["player_rebounds"] == 1.3

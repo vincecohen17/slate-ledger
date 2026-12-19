@@ -146,7 +146,7 @@ def _prop_close(ev, leg, label):
 
 def _prop_implied(ev, leg, label, sport):
     """a prop at a number no book quotes (a pick'em app's own line): the market's consensus at the close on the player's
-    most balanced two-book row, translated to this number with build's count shape (mean_from_line / p_over). Market-
+    most balanced two-book row, translated to this number with build's count shape (p_from_main). Market-
     derived but not a market price at this number, so it's kept apart from the headline CLV."""
     mk, side, pt, player = leg.get("market") or "", leg.get("side"), leg.get("point"), leg.get("player")
     if side not in ("Over", "Under") or pt is None:
@@ -169,8 +169,7 @@ def _prop_implied(ev, leg, label, sport):
     if not best:
         return None
     try:
-        mean = B.mean_from_line(base, best[0], best[1], sport)
-        po = B.p_over(base, mean, pt, sport)
+        po = B.p_from_main(base, best[0], best[1], pt, sport)
     except Exception:
         return None
     if po is None:

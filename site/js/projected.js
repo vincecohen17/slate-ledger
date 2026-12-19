@@ -9,7 +9,7 @@ import { esc, money, prob, am, fmtTime, mktName, bookLogo, headshot, teamLogo, o
 import { betMath } from "./pjmath.js";
 import { settleProfit } from "./promo.js";
 import { sitText } from "./views/live.js";
-import { pOver } from "./dist.js";
+import { pOver, pOverRow } from "./dist.js";
 
 const N = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const phi = (x) => 0.5 * (1 + erf(x / Math.SQRT2));
@@ -51,7 +51,7 @@ function propEst(docs, leg) {
     if (d.market !== leg.market) continue;
     const r = (d.rows || []).find((x) => N(x.player) === N(leg.player) && x.mean != null);
     if (!r) continue;
-    const po = pOver(leg.market, r.mean, leg.point, S.games.get(leg.gameId)?.sport || d.sport || "");
+    const po = pOverRow(leg.market, r, leg.point, S.games.get(leg.gameId)?.sport || d.sport || "");
     return po == null ? null : leg.side === "Over" ? po : 1 - po;
   }
   return null;

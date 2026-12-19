@@ -445,6 +445,18 @@ DISPERSION_MODEL["basketball_nba"]["player_assists"] = 1.5
 DISPERSION_PREV["basketball_nba"]["player_assists"] = 1.5
 DISPERSION["americanfootball_ncaaf"] = DISPERSION["americanfootball_nfl"]
 
+# Dec 19 2026 lab: short nights. NBA ladders priced from the main line ran Over-heavy at the bottom (fair 96.5% hit 94.0%, 90-95% hit 90.3%):
+# a single NB width can't carry the small chance of an early exit, foul trouble or a blowout. So pre-game market pricing is
+# (1 - e) NB(m, k) + e x the average of NB(r m, k) over r in SHORT_R, m solved from the main line. e is shared by every market, k per market; both
+# fit on 2025-26 + Oct 2026 closing lines only (+745 log-likelihood over the best single NB). Live 2026-27 ladders, all out of sample: +1.13
+# mnats/row, t 4.5 clustered by game (362k rows, 252 games), no market worse at 2 SE; refitting k alone gained nothing (t -0.05).
+# Market side only: rows keep `mean` (the single-NB mean: the model's level, in-play and tracker features read it) and carry meanS (m) beside it.
+# Keep site/js/dist.js in sync.
+SHORT_E, SHORT_R = 0.06, (0.1, 0.3, 0.5, 0.7, 0.9)
+SHORT_K = {"basketball_nba": {"player_points": 2.77, "player_rebounds": 1.16, "player_assists": 1.09, "player_threes": 1.09,
+                              "player_points_rebounds_assists": 2.63, "player_points_rebounds": 2.7, "player_points_assists": 2.63,
+                              "player_rebounds_assists": 1.37}}
+
 
 def _is_normal(market):
     return market.endswith("_yds") or "longest" in market
@@ -538,6 +550,46 @@ def p_over(market, mean, line, sport="", inplay=False, model=False):
         push = _nb_cdf_tail(mean, k, int(line)) - over
         return over / max(1e-9, 1 - push)
     return _nb_cdf_tail(mean, k, int(math.floor(line)) + 1)
+
+
+def _short_tail(m, k, t):
+    if t <= 0:
+        return 1.0
+    return (1 - SHORT_E) * _nb_cdf_tail(m, k, t) + SHORT_E * sum(_nb_cdf_tail(r * m, k, t) for r in SHORT_R) / len(SHORT_R)
+
+
+def p_over_short(market, m, line, sport):
+    """P(over) at `line` with short nights; m = the usual-night mean (short_mean). Pushes removed as in p_over."""
+    k = SHORT_K[sport][market]
+    over = _short_tail(m, k, int(math.floor(line)) + 1)
+    if line == math.floor(line):
+        return over / max(1e-9, 1 - (_short_tail(m, k, int(line)) - over))
+    return over
+
+
+def short_mean(market, line, fair_over, sport="", mean=None):
+    """usual-night mean that reproduces the main line's fair under the short-night shape; None where the shape isn't used"""
+    if market not in SHORT_K.get(sport, {}):
+        return None
+    if mean is None:
+        mean = mean_from_line(market, line, fair_over, sport)
+    lo, hi = 0.8 * mean, 1.3 * mean + 0.05          # always a little above the single-NB mean
+    if not (p_over_short(market, lo, line, sport) <= fair_over <= p_over_short(market, hi, line, sport)):
+        lo, hi = 0.0, max(line * 5 + 12, 12)
+    for _ in range(24):
+        mid = (lo + hi) / 2
+        if p_over_short(market, mid, line, sport) < fair_over:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2
+
+
+def p_from_main(market, main_line, main_fair_over, line, sport=""):
+    """fair P(over) at another number of the same player and stat, from his main line's fair (market side, pre-game)"""
+    mean = mean_from_line(market, main_line, main_fair_over, sport)
+    ms = short_mean(market, main_line, main_fair_over, sport, mean)
+    return p_over(market, mean, line, sport) if ms is None else p_over_short(market, ms, line, sport)
 
 
 # NFL pick'em fantasy score (PrizePicks scoring, tracker.stat): no book prices it, so its mean is built from the player's
@@ -658,8 +710,8 @@ def _norm_outcome(o):
     return o
 
 
-def build_props(ev, label):
-    """Returns {market: doc}. One Firestore doc per (event, market)."""
+def build_props(ev, label, live=False):
+    """Returns {market: doc}. One Firestore doc per (event, market). live: an in-play pull, which keeps the single-NB shape."""
     _CTX.update(sport=ev.get("sport_key"), kind="prop", home=ev.get("home_team"))
     bms = ev.get("bookmakers", [])
     margins = _book_margins(bms)
@@ -731,16 +783,17 @@ def build_props(ev, label):
         for player, plines in by_player.items():
             two_sided = [l for l in plines if l.get("fair") and "Over" in l["fair"]]
             main = max(two_sided, key=lambda l: (l["fairWeight"], l["nBooks"]), default=None)
-            mean = None
+            mean = mean_s = None
             if main and main["point"] is not None:
                 mean = mean_from_line(mk, main["point"], main["fair"]["Over"], ev["sport_key"])
+                mean_s = None if live else short_mean(mk, main["point"], main["fair"]["Over"], ev["sport_key"], mean)
                 main["isMain"] = True
             std_line = {(player, d["book"]): l["point"] for l in plines for d in l["dfs"]
                         if {"Over", "Under"} <= set(d.get("dec") or {}) and l["point"] is not None}
             for l in plines:
                 # judge every pick'em line and every thin alt line from the main line's sharp fair
                 if mean is not None and l["point"] is not None:
-                    po = p_over(mk, mean, l["point"], ev["sport_key"])
+                    po = p_over(mk, mean, l["point"], ev["sport_key"]) if mean_s is None else p_over_short(mk, mean_s, l["point"], ev["sport_key"])
                     thin = l is not main and l.get("fairWeight", 0) < 0.6 * main["fairWeight"]
                     if (thin or not l.get("fair")) and l.get("quotes") and l["outcomes"] == ["Over", "Under"]:
                         _reprice(l, {"Over": po, "Under": 1 - po}, "model from main line", main["fairWeight"])
@@ -808,6 +861,8 @@ def build_props(ev, label):
             if mean is not None:
                 for l in plines:
                     l["mean"] = round(mean, 2)
+                    if mean_s is not None:
+                        l["meanS"] = round(mean_s, 3)
         if rows:
             docs[mk] = {"links": venue_links(ev), "id": ev["id"], "sport": ev["sport_key"], "league": label,
                         "home": ev["home_team"], "away": ev["away_team"],

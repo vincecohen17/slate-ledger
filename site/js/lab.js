@@ -78,7 +78,7 @@ export function catalog() {
         const label = `${p.live ? "LIVE · " : ""}${r.player} ${o} ${r.point ?? ""} ${mktName(p.market)}`.replace(/\s+/g, " ");
         const leg = mkLeg(g || p, matchup, r, o, label, { kind: "prop", market: p.market, player: r.player,
           ou: o === "Over" || o === "Yes" ? 1 : -1, pside: sideOfPlayer(r, g), main: !!r.isMain, headshot: r.headshot, model: !!r.modelFair,
-          last10: r.last10, ourModel: r.model?.[o] ?? null, mean: r.mean ?? null, sport: p.sport, live: !!p.live, now: r.now ?? r.stat ?? null });
+          last10: r.last10, ourModel: r.model?.[o] ?? null, mean: r.mean ?? null, meanS: p.live ? null : r.meanS ?? null, sport: p.sport, live: !!p.live, now: r.now ?? r.stat ?? null });
         legs.push(leg);
         for (const d of r.dfs || []) {
           if (d.side === o && d.p != null) legs.push({ ...leg, key: leg.key + "|" + d.book, pickem: d.book, pickemName: d.name, label: `${label} (${d.name})`, fair: d.p, pickemLine: d.point ?? r.point,
