@@ -12,7 +12,9 @@ on:
     - cron: "*/5 * * * *"
 # in-play pulls run in their own lane so a long pre-game pull never holds them up
 # the watcher (mode watch: open bets every minute, a long job) shares the live lane, so only one of them runs at a time
-concurrency: { group: "pull-${{ (github.event.inputs.mode == 'live' || github.event.inputs.mode == 'watch') && 'live' || (github.event.inputs.mode == 'history' || github.event.inputs.mode == 'backtest' || github.event.inputs.mode == 'devigtest' || github.event.inputs.mode == 'exchprobe' || github.event.inputs.mode == 'shadow' || github.event.inputs.mode == 'fastloop') && github.event.inputs.mode || 'main' }}", cancel-in-progress: false }
+# the cron has its own lane and only asks for an auto run (run.py mode cron): queued in the main lane it cancelled whatever
+# requested run was waiting there (Dec 19 12:47 UTC: a pick run's refresh), which _dispatch never does
+concurrency: { group: "pull-${{ github.event_name == 'schedule' && 'cron' || (github.event.inputs.mode == 'live' || github.event.inputs.mode == 'watch') && 'live' || (github.event.inputs.mode == 'history' || github.event.inputs.mode == 'backtest' || github.event.inputs.mode == 'devigtest' || github.event.inputs.mode == 'exchprobe' || github.event.inputs.mode == 'shadow' || github.event.inputs.mode == 'fastloop') && github.event.inputs.mode || 'main' }}", cancel-in-progress: false }
 permissions:
   contents: read
   actions: write        # a long history backfill asks for its next run
@@ -52,7 +54,7 @@ jobs:
           POLYMARKET_KEY_ID: ${{ secrets.POLYMARKET_KEY_ID }}
           POLYMARKET_SECRET_KEY: ${{ secrets.POLYMARKET_SECRET_KEY }}
           DATA_DIR: data
-          MODE: ${{ github.event.inputs.mode || (github.event_name == 'schedule' && 'auto') || '' }}
+          MODE: ${{ github.event.inputs.mode || (github.event_name == 'schedule' && 'cron') || '' }}
         run: python engine/run.py
       - name: Save snapshot to the private data repo
         if: always()

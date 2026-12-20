@@ -1011,6 +1011,48 @@ def test_closecal_array_fit_matches_plain():
             assert q["n"] == len(g) and abs(q["a"] - w * a) < 1e-4 and abs(q["b"] - (1 + w * (b - 1))) < 1e-4, (d, k)
 
 
+def test_watcher_skips_games_already_graded():
+    """a finished game whose picks another run has graded is not asked for a rebuild again (Dec 20 audit: the watcher's picks
+    files are as old as its checkout; four rebuilds in a row graded nothing); one still open in Firestore is"""
+    import json
+    import os
+    import tempfile
+    import run as RN
+    reads = []
+
+    class Doc:
+        def __init__(self, path): self.path = path
+        def get(self, timeout=None):
+            reads.append(self.path)
+            return self
+        def to_dict(self): return {"status": {"picks/a": "won", "picks/c": "lost"}.get(self.path, "open")}
+
+    class DB:
+        def document(self, path): return Doc(path)
+    old = RN.DATA_DIR, RN.firestore_db
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "picks"))
+            json.dump([{"id": "a", "gameId": "g1", "tier": "leg", "status": "open"}, {"id": "b", "gameId": "g2", "tier": "lean", "status": "open"},
+                       {"id": "c", "gameId": "g2", "tier": "bet", "status": "open"}, {"id": "l", "gameId": "g1", "tier": "likely", "status": "open"},
+                       {"id": "e", "kind": "entry", "gameId": "g1", "tier": "lean", "status": "open", "legs": [{"gameId": "g1", "pickId": "a"}, {"gameId": "g2", "pickId": "b"}]}],
+                      open(os.path.join(d, "picks", "2026-12-19.json"), "w"))
+            RN.DATA_DIR, RN.firestore_db = d, lambda: DB()
+            assert RN._settled_finals(set()) == set() and not reads
+            assert RN._settled_finals({"g1", "g2"}) == {"g1"}           # a graded, b still open
+            assert sorted(reads) == ["picks/a", "picks/b", "picks/c"]
+            assert RN._settled_finals({"g1", "g2"}) == {"g1"} and len(reads) == 3       # not read again inside PICK_READ_SEC
+            assert {p["id"]: p["status"] for p in RN.load_picks(3)} == {"a": "won", "b": "open", "c": "lost", "l": "open", "e": "open"}
+
+            def down(): raise RuntimeError("quota")
+            RN._PICK_DONE.clear(), RN._PICK_READ.clear()
+            RN.firestore_db = down
+            assert RN._settled_finals({"g1"}) == set()                  # a failed read: keep asking
+    finally:
+        RN.DATA_DIR, RN.firestore_db = old
+        RN._PICK_DONE.clear(), RN._PICK_READ.clear()
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):

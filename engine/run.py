@@ -650,7 +650,8 @@ def live(watch=False, full=True, pres=None):
             # ... and only until 7 hours after the start: a leg grading can't read won't settle by asking again (the
             # hourly and audit runs still retry it)
             "final": sorted(d["id"] for d in docs if d.get("final") and (d["id"] in ungraded_ids or d["id"] in pick_games)
-                            and datetime.fromisoformat(d["commence"].replace("Z", "+00:00")) > NOW - timedelta(hours=7))}
+                            and datetime.fromisoformat(d["commence"].replace("Z", "+00:00")) > NOW - timedelta(hours=7)),
+            "betWait": sorted(ungraded_ids)}       # games with an ungraded leg of one of Vince's bets (read fresh; picks are not)
 
 
 FINAL_ASKS = 4             # rebuilds the watcher asks for a finished game that hasn't graded (15 minutes apart)
@@ -795,8 +796,14 @@ def watch():
         # (ESPN's summary lags the scoreboard), so ask again every 15 minutes until it grades and leaves the feed
         # ... at most FINAL_ASKS times per game: the watcher's picks are from its own checkout, so a pick a rebuild already
         # graded can still look open here until the next watcher starts
-        ended = (seen_live - now_live) | {x for x in (r.get("final") or [])
-                                          if time.time() - graded_ask.get(x, 0) > 15 * 60 and grade_asks.get(x, 0) < FINAL_ASKS}
+        due = {x for x in (r.get("final") or []) if time.time() - graded_ask.get(x, 0) > 15 * 60 and grade_asks.get(x, 0) < FINAL_ASKS}
+        # Dec 20 audit: picks an auto run had already graded read open here (this checkout is up to 50 min old), and four
+        # rebuilds were asked for nothing, each holding the lane (and the close captures behind it) for ~8 min. Before a
+        # finished game is asked again, its open picks' status is read from Firestore.
+        settled = _settled_finals(due - set(r.get("betWait") or []))
+        if settled:
+            r["final"] = [x for x in r["final"] if x not in settled]
+        ended = (seen_live - now_live) | (due - settled)
         seen_live |= now_live
         if ended and time.time() - last_grade > 120:
             if _dispatch("rebuild", "grade finals"):
@@ -856,6 +863,46 @@ def watch():
         time.sleep(max(5, 60 - (time.time() - t1)))
     log(f"watch: {passes[True]} full passes, {passes[False]} free passes in {round((time.time() - t0) / 60)} min"
         + (f", steam scans spent {steam_cr} credits" if steam_cr else ""))
+
+
+_PICK_DONE = {}            # pick id -> graded status read from Firestore by this watcher (its picks files are as old as its checkout)
+_PICK_READ = {}            # gameId -> time.time() of the last such read
+PICK_READ_SEC = 180
+
+
+def _settled_finals(gids):
+    """of these finished games, the ones with no pick left to grade: each pick still open in this checkout is looked up in
+    Firestore (a few reads, at most every PICK_READ_SEC a game; a failed read leaves the game waiting)"""
+    import time
+    if not gids:
+        return set()
+    done = ("void", "won", "lost", "push")
+
+    def waiting():
+        picks = load_picks(3)
+        graded = {p["id"] for p in picks if p.get("status") in done}
+        out = {}
+        for p in picks:
+            if p["id"] in graded or p.get("tier") == "likely":
+                continue
+            for g, i in ([(x.get("gameId"), x.get("pickId") or p["id"]) for x in p.get("legs") or []] if p.get("kind") == "entry"
+                         else [(p.get("gameId"), p["id"])]):
+                if g in gids and i not in graded:
+                    out.setdefault(g, set()).add(i)
+        return out
+    try:
+        ask = {g: ids for g, ids in waiting().items() if time.time() - _PICK_READ.get(g, 0) > PICK_READ_SEC}
+        db = firestore_db() if ask else None
+        if db:
+            for i in sorted(set().union(*ask.values())):
+                st = (db.document(f"picks/{i}").get(timeout=20).to_dict() or {}).get("status")
+                if st in done:
+                    _PICK_DONE[i] = st
+            _PICK_READ.update({g: time.time() for g in ask})
+        return set(gids) - set(waiting())
+    except Exception as e:
+        log(f"watch: pick status not read ({type(e).__name__})")
+        return set()
 
 
 KEY_DOWN_ASK_MIN = 30      # while the Odds API refuses the key: one auto run (and steam scan) per this many minutes
@@ -1657,6 +1704,8 @@ def main():
         return live()
     if MODE == "watch":
         return watch()
+    if MODE == "cron":          # the GitHub cron, in its own lane: asks for an auto run unless a requested run is waiting
+        return _dispatch("auto", "cron")
     if MODE == "fastloop":
         return fastloop()
     if MODE == "ppprobe":
@@ -1834,6 +1883,8 @@ def load_picks(days=14):
         try:
             for p in json.load(open(fn)):
                 if p.get("id"):
+                    if p["id"] in _PICK_DONE:           # the watcher only: graded since its checkout
+                        p["status"] = _PICK_DONE[p["id"]]
                     out.append(p)
         except Exception as e:
             log(f"picks file unreadable: {os.path.basename(fn)} ({type(e).__name__})")

@@ -385,6 +385,8 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   (_watch_wanted: a pending bet or pick on a game started in the last 5 h or starting within WATCH_AHEAD_H = 6 h, no watcher
   running). Before the first game starts it waits (a check every 5 min, presence every minute); at 50 min it dispatches the
   next watcher itself (_dispatch_watch(chain=True)), because GitHub runs the */5 cron only every few hours (Nov 2026: ~6 h).
+  The cron runs in its own lane as mode cron (Dec 20): it only asks for an auto run through _dispatch, so it can't cancel a waiting requested run. Before a finished
+  game is asked for another rebuild the watcher reads its open picks' status from Firestore (_settled_finals): its picks files are as old as its checkout.
   Its data snapshot is committed from a checkout up to 50 min old, so a conflicted rebase (alerts_state etc.) is finished by
   engine/snapmerge.py (JSON deep-merged, this run wins clashes; .jsonl lines unioned) instead of dropping the snapshot (Nov 15).
   Off-board games (Dec 3): an open bet's game that isn't on the board (no odds feed for it) is built from the bet's own
