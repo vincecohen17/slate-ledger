@@ -342,6 +342,8 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   Bets and picks name the bet with gameId, market, side, point (that side's own line), player, team.
   Hockey h2h_3_way is regulation: graded from the first three periods (Draw = overtime; the pick'em apps' "Will there be
   overtime? Yes" is logged as it).
+  Soccer lines grade on 90 minutes (the final's first two halves; extra time and penalties don't count) and soccer h2h is 3-way: a draw loses
+  both teams' sides and wins Draw (graded as a push until Dec 21; 111 edge-card / methods rows re-graded that night).
   Period game lines (_q1-_q4, _h1/_h2, _p1-_p3, 1st_N_innings; hockey _q1 = P1) grade from the final's line score
   (ledger._period_score); a 4th quarter or 2nd half that went to overtime is left ungraded (books differ on OT).
 - `engine/livebets.py` every live run: each leg of Vince's open bets gets its current stat from the ESPN box score (all sports,
