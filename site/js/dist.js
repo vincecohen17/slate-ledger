@@ -70,6 +70,7 @@ function nbTail(mean, k, t) {   // P(X >= t), negative binomial with variance k 
 const SHORT_E = 0.06, SHORT_R = [0.1, 0.3, 0.5, 0.7, 0.9];
 const SHORT_K = { basketball_nba: { player_points: 2.77, player_rebounds: 1.16, player_assists: 1.09, player_threes: 1.09,
   player_points_rebounds_assists: 2.63, player_points_rebounds: 2.7, player_points_assists: 2.63, player_rebounds_assists: 1.37 } };
+SHORT_K.basketball_ncaab = SHORT_K.basketball_nba;   // Dec 21 2026: NCAAB uses the NBA's shape
 const shortTail = (m, k, t) => t <= 0 ? 1 : (1 - SHORT_E) * nbTail(m, k, t) + SHORT_E * SHORT_R.reduce((s, r) => s + nbTail(r * m, k, t), 0) / SHORT_R.length;
 
 // P(over `line`) from a prop row or leg {mean, meanS}: the short-night shape where the engine priced the ladder with it, else pOver

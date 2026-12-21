@@ -456,6 +456,10 @@ SHORT_E, SHORT_R = 0.06, (0.1, 0.3, 0.5, 0.7, 0.9)
 SHORT_K = {"basketball_nba": {"player_points": 2.77, "player_rebounds": 1.16, "player_assists": 1.09, "player_threes": 1.09,
                               "player_points_rebounds_assists": 2.63, "player_points_rebounds": 2.7, "player_points_assists": 2.63,
                               "player_rebounds_assists": 1.37}}
+# Dec 21 2026 lab: NCAAB takes the NBA's shape as it is (nothing fit on college rows; it still had the NBA's original widths). Pre-registered, games
+# from Nov 26 on: +3.18 mnats/row, t 2.69 clustered by game (23k rows, 122 games), points +7.8 (t 3.0), threes +4.4 (t 2.9), no market worse at
+# 2 SE; Nov 3-25 +4.01 (t 4.2). DISPERSION (rows' mean, in-play) keeps the old widths.
+SHORT_K["basketball_ncaab"] = SHORT_K["basketball_nba"]
 
 
 def _is_normal(market):

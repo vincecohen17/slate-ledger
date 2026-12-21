@@ -12,7 +12,8 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   NBA short nights (Dec 19): pre-game ladders / pick'em numbers of points, rebounds, assists, threes and the four combos are priced from the main line
   with a 6% chance of a short night on top of a narrower NB (build.SHORT_E / SHORT_R / SHORT_K, short_mean, p_over_short, p_from_main; site pOverRow,
   tests/node/short_test.mjs). Rows keep `mean` (single-NB mean: the model's level, in-play, tracker mm) and carry meanS for this shape; p_over and
-  DISPERSION are unchanged (model, in-play, other sports). Fit on 2025-26 closes, live ladders +1.13 mnats/row (t 4.5). Tests: `python engine/tests/test_build.py`.
+  DISPERSION are unchanged (model, in-play, other sports). Fit on 2025-26 closes, live ladders +1.13 mnats/row (t 4.5).
+  NCAAB takes the same shape since Dec 21 (SHORT_K shared, nothing fit on college rows; fresh games +3.18 mnats/row, t 2.7). Tests: `python engine/tests/test_build.py`.
   Backtests: mode backtest (env BT_SPORTS=comma list reruns only those sports; the rest keep their saved rows); the closing-odds
   history they replay is engine/oddshistory.py (mode history); engine/history.py is the player-history estimate (histFair).
 - Models: `model_nba.py`, `model_nhl.py` (MoneyPuck + goalie GSAx; skater goals = shots x shooting % shrunk to the position's league rate, K_SH 300 shots, Dec 10; shots on goal = unblocked attempts (shots + shotsMissed) x on-goal share shrunk to the position's, K_SHARE 200, and projected minutes = TOI_FIT on last 5 / 10 / season / last game, both fit on 2024-25 box scores, Dec 17), `model_nfl.py` (nflverse EPA + player shares; QB passing from

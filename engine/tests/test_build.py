@@ -232,6 +232,23 @@ def test_nba_short_nights():
     assert abs(live[9.5]["fair"]["Over"] - plain(9.5)) < 1e-3 and "meanS" not in live[9.5] and live[9.5]["mean"] == rows[9.5]["mean"]
 
 
+def test_ncaab_short_nights():
+    # Dec 21: NCAAB ladders take the NBA's short-night shape; mean, p_over and in-play keep the old one; WNBA is unchanged
+    sp, mk = "basketball_ncaab", "player_points"
+    assert build.p_from_main(mk, 14.5, 0.5, 6.5, sp) == build.p_over_short(mk, build.short_mean(mk, 14.5, 0.5, "basketball_nba",
+                                                                           build.mean_from_line(mk, 14.5, 0.5, sp)), 6.5, "basketball_nba")
+    assert build.p_from_main(mk, 14.5, 0.5, 6.5, sp) < build.p_over(mk, build.mean_from_line(mk, 14.5, 0.5, sp), 6.5, sp) - 0.03
+    assert build.DISPERSION[sp][mk] == 2.0 and build.short_mean(mk, 14.5, 0.5, "basketball_wnba") is None
+    q = lambda n, pr, pt: {"name": n, "description": "X Y", "price": pr, "point": pt}
+    ev = {"id": "g8", "sport_key": sp, "commence_time": T, "home_team": "H", "away_team": "A", "bookmakers": [
+        bm("pinnacle", {mk: [q("Over", 1.9, 14.5), q("Under", 1.9, 14.5)]}), bm("draftkings", {mk: [q("Over", 1.9, 14.5), q("Under", 1.9, 14.5)]}),
+        bm("fanduel", {mk + "_alternate": [q("Over", 1.05, 6.5)]})]}
+    rows = {r["point"]: r for r in build.build_props(ev, "NCAAB")[mk]["rows"]}
+    live = {r["point"]: r for r in build.build_props(ev, "NCAAB", live=True)[mk]["rows"]}
+    assert abs(rows[6.5]["fair"]["Over"] - build.p_from_main(mk, 14.5, 0.5, 6.5, sp)) < 1e-3 and rows[6.5]["meanS"] > rows[6.5]["mean"]
+    assert "meanS" not in live[6.5] and live[6.5]["mean"] == rows[6.5]["mean"] and live[6.5]["fair"]["Over"] > rows[6.5]["fair"]["Over"] + 0.03
+
+
 def test_nba_rebounds_market_vs_model_shape():
     # Nov 7: market pricing of NBA rebounds (from the sharp mean) is narrower (1.3); the stat model, in-play and WNBA keep 1.5
     assert build.DISPERSION["basketball_nba"]["player_rebounds"] == 1.3
