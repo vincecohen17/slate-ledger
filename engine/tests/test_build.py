@@ -330,6 +330,30 @@ def test_period_lines_grade_from_line_score():
     assert g("totals_h1", "Over", 100.5)["y"] == 1.0
 
 
+def test_soccer_moneyline_is_three_way():
+    """soccer h2h is 3-way over 90 minutes: a draw loses both teams' sides and wins Draw (graded as a push until Dec 21)"""
+    import ledger, json, tempfile
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "track", "open"))
+    snap = {"id": "sc1", "sport": "soccer_epl", "commence": "2026-11-06T20:00:00Z", "home": "Home Town", "away": "Away City", "rows": []}
+    json.dump(snap, open(os.path.join(d, "track", "open", "sc1.json"), "w"))
+
+    def g(hl, al, mk, side, pt=None):
+        ledger._res_cache.clear()
+        fin = {"sc1": {"gameId": "sc1", "status": "FT", "home": {"name": "Home Town", "score": sum(hl[:4]), "line": [str(x) for x in hl]},
+                       "away": {"name": "Away City", "score": sum(al[:4]), "line": [str(x) for x in al]}}}
+        r = ledger.grade_leg(d, {"gameId": "sc1", "market": mk, "side": side, "point": pt}, fin)
+        return r and r["y"]
+    assert [g([1, 1], [2, 0], "h2h", x) for x in ("Home Town", "Away City", "Draw")] == [0.0, 0.0, 1.0]
+    assert [g([0, 0], [1, 0], "h2h", x) for x in ("Home Town", "Away City", "Draw")] == [0.0, 1.0, 0.0]
+    assert [g([2, 0], [1, 0], "h2h", x) for x in ("Home Town", "Away City", "Draw")] == [1.0, 0.0, 0.0]
+    # extra time and penalties don't count: 1-1 after 90 minutes, 2-1 after extra time
+    assert [g([1, 0, 1, 0], [0, 1, 0, 0], "h2h", x) for x in ("Home Town", "Draw")] == [0.0, 1.0]
+    assert g([1, 0, 1, 0], [0, 1, 0, 0], "totals", "Under", 2.5) == 1.0
+    assert g([1, 0], [0, 1], "spreads", "Away City", 0.0) is None          # a handicap still pushes on its number
+    assert g([0], [0], "h2h", "Draw") is None                              # suspended at the half: not a result
+
+
 def test_finals_match_neutral_and_loose_names():
     import finals
     from datetime import datetime, timezone

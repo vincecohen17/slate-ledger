@@ -319,6 +319,21 @@ def grade_leg(data_dir, leg, fin_by_gid):
         res = _tennis_games(snap, fin_by_gid.get(snap["id"]))
         if res is None:
             return None
+    if not per and str(snap.get("sport") or "").startswith("soccer"):
+        # soccer lines are settled on 90 minutes (extra time and penalties don't count), and the moneyline is 3-way: a
+        # draw loses both teams' sides (it was graded as a push, and Draw as the away side, until the Dec 21 audit)
+        if fin_by_gid.get(snap["id"]):
+            res = _period_score(snap, ("", "reg"), fin_by_gid[snap["id"]])
+            if res is None:
+                return None         # suspended, or no line score yet
+        if base in ("h2h", "h2h_3_way", "h2h_3way"):
+            diff = res["hs"] - res["as"]
+            if side == "Draw":
+                y = float(diff == 0)
+            else:
+                y = float(diff > 0 if T._norm(side or "") == T._norm(snap["home"]) else diff < 0)
+            # the other side of a 3-way row isn't 1 - its fair: keep a close only when the row is this side
+            return {"y": y, "close": close if same else None, "score": [res["hs"], res["as"]], "age": T.close_age(snap, False), "t": t}
     canon_side = snap["home"] if base in ("h2h", "spreads") else "Over"
     row_pt = pt
     if base == "spreads" and pt is not None and T._norm(side or "") != T._norm(snap["home"]):
@@ -384,7 +399,7 @@ def _period_score(snap, per, f):
         if p in ("q4", "h2") and ot:
             idx = None
     elif reg == 2:
-        idx = {"h1": [0], "h2": [1]}.get(p)
+        idx = {"h1": [0], "h2": [1], "reg": [0, 1]}.get(p)
         if p == "h2" and ot:
             idx = None
     elif reg == 3:              # hockey periods (the site logs a first period as _q1)
