@@ -311,6 +311,48 @@ def test_suspended_tennis_is_not_final():
     assert not json.load(open(os.path.join(d, "finals", "state.json"))).get("done", {}).get(f"tennis/atp|{day}")
 
 
+def test_final_waits_for_its_score():
+    """Dec 21 audit: ESPN said "Final/OT" with the overtime goal not yet in the score (3-3), and the tie was kept"""
+    import finals, json, tempfile
+    from datetime import datetime, timezone
+    now = datetime(2026, 12, 21, 3, 0, tzinfo=timezone.utc)
+    def comp(h, a, state="post", detail="Final/OT"):
+        return {"status": {"type": {"state": state, "shortDetail": detail, "name": "STATUS_FINAL"}},
+                "competitors": [{"homeAway": "home", "score": str(h), "team": {"displayName": "Home Club", "abbreviation": "HOM"}},
+                                {"homeAway": "away", "score": str(a), "team": {"displayName": "Away Club", "abbreviation": "AWY"}}]}
+    board, summ, calls = [comp(3, 3)], [comp(3, 3)], []
+    def get(url):
+        if "scoreboard" in url:
+            return {"events": [{"id": "9", "date": "2026-12-21T00:00Z", "competitions": [board[0]]}]} if "20261220" in url else {"events": []}
+        calls.append(url)
+        return {"header": {"competitions": [summ[min(len(calls), len(summ)) - 1]]}}
+    old, slp = finals.LV._get, finals.time.sleep
+    finals.LV._get, finals.time.sleep = get, lambda s: None
+    quiet = lambda *a: None
+    try:
+        d = tempfile.mkdtemp()
+        st = lambda: json.load(open(os.path.join(d, "finals", "state.json")))
+        assert finals.collect(d, ["icehockey_nhl"], [], now, log=quiet) == {} and "at" not in st()       # level: left for the next run
+        calls.clear(); summ[:] = [comp(3, 3), comp(4, 3)]; board[0] = comp(4, 3)
+        out = finals.collect(d, ["icehockey_nhl"], [], now, log=quiet)                                    # settles on the re-read
+        assert out["icehockey_nhl|9"]["home"]["score"] == 4 and "at" in st()
+        # one kept level by the old code is dropped and read again
+        fn = os.path.join(d, "finals", "2026-12-20.json")
+        x = json.load(open(fn)); x["icehockey_nhl|9"]["home"]["score"] = 3; json.dump(x, open(fn, "w"))
+        assert finals.collect(d, ["icehockey_nhl"], [], now, log=quiet)["icehockey_nhl|9"]["home"]["score"] == 4
+        doc = lambda sport, h, a, status, when="2026-12-21T00:00:00Z": {"sport": sport, "commence": when, "status": status, "home": {"score": h}, "away": {"score": a}}
+        assert not finals._level(doc("soccer_epl", 2.0, 2.0, "FT"), now)
+        assert finals._level(doc("americanfootball_nfl", 13.0, 13.0, "Final/OT"), now)                    # 3 h in: maybe a lagging score
+        assert not finals._level(doc("americanfootball_nfl", 13.0, 13.0, "Final/OT", "2026-12-20T18:00:00Z"), now)
+        d1 = doc("basketball_nba", 95.0, 103.0, "End of 4th")
+        ev = {"competitions": [comp(95, 103)]}
+        assert finals._lagging(ev, {"header": {"competitions": [comp(95, 103, "in", "End of 4th")]}}, d1, now)
+        assert finals._lagging(ev, {"header": {"competitions": [comp(95, 101)]}}, dict(d1, away={"score": 101.0}), now)
+        assert not finals._lagging(ev, {"header": {"competitions": [comp(95, 103)]}}, d1, now)
+    finally:
+        finals.LV._get, finals.time.sleep = old, slp
+
+
 def test_tennis_replaced_match_is_void():
     import ledger, json, tempfile
     d = tempfile.mkdtemp()

@@ -315,7 +315,9 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   results in auto.legs / legResults {market, side, point, player, gameId, y, close, stat, est}.
 - `engine/finals.py` finished games (ESPN summary fetched once per game: final score, line score, team stats, scoring
   plays, box scores) plus our pre-game numbers from `track/open` and how they did; data repo `finals/<date>.json`,
-  Realtime Database `pre/fin` (three days). Bets grade as soon as their game is in finals. Collected in auto/rebuild runs before grading.
+  Realtime Database `pre/fin` (three days). Bets grade as soon as their game is in finals. A final is kept only once its score has settled
+  (finals._lagging, Dec 21: not while ESPN's summary still shows the game in play or trails the scoreboard, and never level in hockey, basketball,
+  baseball or college football; an NFL tie 4.25 h after the kickoff; suspended soccer waits for its end): re-read up to 4 times, else left for the next run. Collected in auto/rebuild runs before grading.
 - `site/js/promo.js` promo engine: 13 promo kinds (KINDS), plain-words parser, dollar value per promo (bonus-bet
   conversion measured on the board), optimizer (main lines only, venue price at most 10% over fair), pick'em entries,
   discounted lines via `site/js/dist.js` (port of build.p_over; keep in sync), settlement for the ledger. Special picks with their

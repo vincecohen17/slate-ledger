@@ -7,6 +7,7 @@ Firestore: finals/{key} one doc per game, board/finals the list for the board an
 import glob
 import json
 import os
+import time
 from datetime import datetime, timedelta, timezone
 
 import config as C
@@ -255,6 +256,46 @@ def _doc(sport, e, s, snaps, games):
             **({"swapped": True} if sw else {})}
 
 
+LEVEL_OK_H = 4.25           # an NFL game level after overtime is a tie once this long after the kickoff, not a lagging score
+LAG_WAIT = 15              # seconds between re-reads of a game whose final hasn't settled
+LAG_READS = 4              # re-reads in all per run
+
+
+def _level(doc, now):
+    """a stored score that can't be final: level in a sport that always has a winner (Dec 21 audit: ESPN called a game
+    "Final/OT" before the overtime goal was in its score, so 3-3 was kept, its moneylines graded as pushes and its totals
+    a goal short). An NFL overtime tie is real, but only believed LEVEL_OK_H after the kickoff."""
+    hs, as_ = (doc.get("home") or {}).get("score"), (doc.get("away") or {}).get("score")
+    sport = doc.get("sport") or ""
+    if hs is None or as_ is None or hs != as_ or not sport.startswith(("icehockey", "basketball", "americanfootball", "baseball")):
+        return False
+    if sport.startswith("americanfootball_nfl"):
+        start = datetime.fromisoformat(doc["commence"].replace("Z", "+00:00"))
+        return "OT" not in str(doc.get("status")) or (now - start).total_seconds() < LEVEL_OK_H * 3600
+    return True
+
+
+def _lagging(ev, s, doc, now):
+    """the scoreboard says over but the summary the final is built from hasn't caught up: it still shows the game in play
+    ("End of 4th", "90'+5'"), its score is short of the scoreboard's, or it is level where that can't be"""
+    if not doc:
+        return False
+    if _level(doc, now):
+        return True
+    if not s or not _fresh(doc, now):
+        return False                # long over: what the summary shows is all there will be
+    hdr = ((s.get("header") or {}).get("competitions") or [{}])[0]
+    if ((hdr.get("status") or {}).get("type") or {}).get("state") == "in":
+        return True
+    board = [_num(c.get("score")) for c in (ev.get("competitions") or [{}])[0].get("competitors", [])]
+    mine = [doc["home"]["score"], doc["away"]["score"]]
+    return None not in board + mine and sum(board) > sum(mine)        # points not in the summary yet
+
+
+def _fresh(doc, now):
+    return (now - datetime.fromisoformat(doc["commence"].replace("Z", "+00:00"))).total_seconds() < 6 * 3600
+
+
 def _tennis_decided(doc):
     """a stored tennis final with a winner (a finished, retired or walkover match), not one ESPN left suspended"""
     return bool((doc.get("home") or {}).get("winner") or (doc.get("away") or {}).get("winner"))
@@ -309,6 +350,12 @@ def collect(data_dir, sports, games, now, every_min=10, log=print):
             store[str(day)].pop(k)
             state.get("done", {}).pop(f"{_path(k.split('|')[0])}|{day}", None)
             state.pop("at", None)
+    # the same for a final kept while its score still lagged (level in a sport with no draws)
+    for day in days:
+        for k in [k for k, v in store[str(day)].items() if _level(v, now)]:
+            store[str(day)].pop(k)
+            state.get("done", {}).pop(f"{_path(k.split('|')[0])}|{day}", None)
+            state.pop("at", None)
     if state.get("v", 1) < 2:       # v2: college basketball reads the whole D-I scoreboard; refetch its finished days
         state["done"] = {k: v for k, v in state.get("done", {}).items() if "college-basketball" not in k}
         state["v"] = 2
@@ -317,7 +364,7 @@ def collect(data_dir, sports, games, now, every_min=10, log=print):
     due = not last or (now - datetime.fromisoformat(last.replace("Z", "+00:00"))).total_seconds() >= every_min * 60
     if due:
         snaps = _snapshots(data_dir)
-        paths_done, new = set(), 0
+        paths_done, new, reads, lag = set(), 0, 0, 0
         for sport in sports:
             path = _path(sport)
             if not path:
@@ -358,18 +405,30 @@ def collect(data_dir, sports, games, now, every_min=10, log=print):
                         continue
                     if (stt.get("name") or "").endswith(("POSTPONED", "CANCELED")):
                         continue
+                    if (stt.get("name") or "").endswith(("SUSPENDED", "ABANDONED")):
+                        all_post = False        # stopped, not finished: the resumed game is collected when it ends
+                        continue
                     k = f"{sport}|{ev['id']}"
                     if any(k in v for v in store.values()):
                         continue
-                    try:
-                        s = LV._get(f"{ESPN}/{path}/summary?event={ev['id']}")
-                    except Exception:
-                        s = None
-                    try:
-                        doc = _doc(sport, ev, s, snaps, games)
-                    except Exception as ex:
-                        log(f"finals: {C.label(sport)} game skipped ({type(ex).__name__})")
-                        doc = None
+                    while True:
+                        try:
+                            s = LV._get(f"{ESPN}/{path}/summary?event={ev['id']}")
+                        except Exception:
+                            s = None
+                        try:
+                            doc = _doc(sport, ev, s, snaps, games)
+                        except Exception as ex:
+                            log(f"finals: {C.label(sport)} game skipped ({type(ex).__name__})")
+                            doc = None
+                        if not _lagging(ev, s, doc, now) or not _fresh(doc, now) or reads >= LAG_READS:
+                            break
+                        reads += 1
+                        time.sleep(LAG_WAIT)
+                    if _lagging(ev, s, doc, now):       # not settled yet: left for the next run, never kept half-read
+                        all_post = False
+                        lag += _fresh(doc, now)
+                        continue
                     if doc and doc["date"] in store:
                         store[doc["date"]][k] = doc
                         new += 1
@@ -384,6 +443,9 @@ def collect(data_dir, sports, games, now, every_min=10, log=print):
         for day in days:
             json.dump(store[str(day)], open(os.path.join(d, f"{day}.json"), "w"), separators=(",", ":"))
         state["at"] = now.isoformat().replace("+00:00", "Z")
+        if lag:                     # a run after this one reads again at once, whatever the throttle
+            state.pop("at")
+            log(f"finals: {lag} games over but their score hasn't settled; read again next run")
         state["done"] = {k: v for k, v in state.get("done", {}).items() if k.split("|")[1] >= str(days[-1])}
         json.dump(state, open(sp, "w"))
         log(f"finals: {new} new, {sum(len(v) for v in store.values())} kept")
