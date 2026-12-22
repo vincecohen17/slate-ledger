@@ -725,8 +725,15 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   Novig read at all (direct, shadow), Dec 21 and Dec 22 alike, with nothing in the log: novig.STATE stops every read after a 429 or
   three errors, and a venue that is not ok printed no line. Now logged: "direct novig: no read this run (<status> on <route>, n
   calls)" and "acct sync: novig not read (<status>)" (novig.why(): status code and route name only, never the body). Cause not
-  known yet: read the status from those lines before changing the retry / stop rule. Not built: a feed-dropout flag (a venue missing
-  from a whole line pull) and Novig main lines straight from its catalog when the feed has none.
+  known yet: read the status from those lines before changing the retry / stop rule. What is known: in every missed run that also read
+  balances, the Novig balance read failed too (7 of 7; 80 of 81 good runs read all four), so Novig refuses or times out for the
+  whole run, not one route: a retry inside the run is unlikely to help; the always-on box's fast loop still re-prices published
+  Novig edges and arb legs. Feed watch (`engine/feedwatch.py`, Dec 22): each auto run counts, per league, the pre-game games each
+  venue quotes on a main line (leagues pulled in the last 45 min); a venue on a league's board in the last 6 h and on none now for
+  30 min (two leagues, or one with 5+ games) goes in status.feedDown (site header pill) and alerts.feed sends one phone alert,
+  one more when it is back (exchanges and weighted books only; held through quiet hours; cfg feed: false turns it off; state
+  latest/feedwatch_state.json, alerts_state feedSeen). Replay of Dec 20-22 pulls: Novig Dec 21 9:33 AM-3:40 PM PT, plus Fliff NHL
+  for 100 minutes one night (no alert: weight 0). Not built: Novig main lines straight from its catalog when the feed has none.
 - Fast books (`engine/fastbooks.py`, Dec 17): exchange prices kept current between full runs. Each pre-game run publishes RTDB
   pre/fastsrc (+ pre/fastsrcAt): the published edges (first 400) and arb legs at Kalshi / Novig / ProphetX with their ids and fair
   (publish_source; latest/fastsrc_state.json). A pass (Loop.step) re-reads just those books through direct.Books (Kalshi by ticker,
