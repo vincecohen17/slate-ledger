@@ -347,6 +347,42 @@ def share_dispatch(db, data_dir):
     return True
 
 
+def _pt(iso_s):
+    from zoneinfo import ZoneInfo
+    t = datetime.fromisoformat(str(iso_s).replace("Z", "+00:00")).astimezone(ZoneInfo("America/Los_Angeles"))
+    return t.strftime("%I:%M %p").lstrip("0")
+
+
+def feed(down, events, data_dir, now, log=print):
+    """a venue missing from the odds feed (feedwatch): one alert when it goes, one when it is back; held through quiet hours
+    and sent after them if it is still out. Only venues that matter to prices: the exchanges and the books with weight."""
+    cfg = _cfg(data_dir)
+    if not cfg or not cfg.get("topic") or cfg.get("feed") is False:
+        return 0
+    counts = lambda v: (C.BOOKS.get(v) or {}).get("kind") == "exchange" or ((C.BOOKS.get(v) or {}).get("weight") or 0) > 0
+    st = _state(data_dir)
+    seen = st.setdefault("feedSeen", {})
+    click, n = cfg.get("click", "https://slate-ledger.web.app"), 0
+    try:
+        for kind, e in events:
+            if kind == "back" and seen.pop(e["venue"], None) and not _quiet(cfg, now):
+                _post(cfg, f"{e['name']} is back on the odds feed", f"It was missing from {_pt(e['since'])} to {_pt(e.get('back') or now.isoformat())} PT.",
+                      tags="white_check_mark", priority=2, click=click)
+                n += 1
+        for e in down:
+            if not counts(e["venue"]) or seen.get(e["venue"]) == e["since"] or _quiet(cfg, now):
+                continue
+            _post(cfg, f"{e['name']} dropped out of the odds feed",
+                  f"No {e['name']} prices on {', '.join(e['leagues'])} since {_pt(e['since'])} PT. Its lines are missing from edges and arbs until the feed has it again.",
+                  tags="warning", priority=3, click=click)
+            seen[e["venue"]] = e["since"]
+            n += 1
+    except Exception as ex:
+        log(f"feed alert failed: {type(ex).__name__}")
+    _save(data_dir, st, now)
+    return n
+
+
 def steam(data_dir, now, items, log=print):
     """phone alert for each new steam item (a sharp move with a venue still at the old price): sent at once, any hour,
     because the window is minutes; cfg steamMinEdge (default 2%) sets the bar"""

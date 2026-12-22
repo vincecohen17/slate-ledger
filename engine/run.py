@@ -1621,6 +1621,13 @@ def auto():
                   creditsRemaining=api.remaining if api.remaining is not None else prev.get("creditsRemaining"),
                   creditsThisRun=api.used_run, creditsToday=st["usedToday"], linesAt=st["lines"], errors=errors,
                   games={lg: sum(1 for g in game_docs if g["league"] == lg) for lg in sorted({g["league"] for g in game_docs})})
+    try:        # a venue that vanished from the feed's line pulls (Dec 21: Novig for seven hours): flag on the site, one phone alert
+        import feedwatch
+        import alerts as _alerts
+        status["feedDown"], f_ev = feedwatch.run(game_docs, st["lines"], DATA_DIR, NOW, log=log)
+        _alerts.feed(status["feedDown"], f_ev, DATA_DIR, NOW, log=log)
+    except Exception as e:
+        log(f"feed watch failed: {type(e).__name__}")
     st["stats"] = iso(NOW)
     save_state(st)
     publish(game_docs, prop_docs, status, stamp=NOW.strftime("%Y-%m-%dT%H%M%S"))

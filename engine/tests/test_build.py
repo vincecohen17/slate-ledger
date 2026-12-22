@@ -1169,6 +1169,83 @@ def test_novig_read_failure_is_logged():
         NV.STATE.clear(); NV.STATE.update(old[2])
 
 
+def test_feed_dropout():
+    """a venue that vanishes from every league's line pull (Dec 21: no Novig in the feed for seven hours, unnoticed) is flagged
+    after 30 minutes, once, and cleared when it is back; thin coverage and a slate running off are not outages"""
+    import feedwatch as FW
+    from datetime import datetime, timedelta, timezone
+    t0 = datetime(2026, 12, 21, 16, 40, tzinfo=timezone.utc)
+    def game(lg, i, books, start_h=6.0, t=t0):
+        return {"id": f"{lg}{i}", "league": lg, "commence": (t + timedelta(hours=start_h)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "lines": [{"market": "h2h", "quotes": [{"book": b} for b in books]}]}
+    def board(books_nba, books_nhl, t, n_nba=10, n_nhl=5, kalshi_ncaab=2):
+        docs = [game("NBA", i, books_nba, t=t) for i in range(n_nba)] + [game("NHL", i, books_nhl, t=t) for i in range(n_nhl)]
+        docs += [game("NCAAB", i, ["pinnacle"] + (["kalshi"] if i < kalshi_ncaab else []), t=t) for i in range(60)]
+        at = {"basketball_nba": t.isoformat(), "icehockey_nhl": t.isoformat(), "basketball_ncaab": t.isoformat()}
+        return docs, at
+    full = ["pinnacle", "novig", "prophetx"]
+    st = {}
+    st, down, ev = FW.step(st, FW.collect(*board(full, full, t0), t0), t0)
+    assert down == [] and ev == []
+    t1 = t0 + timedelta(minutes=10)
+    st, down, ev = FW.step(st, FW.collect(*board(["pinnacle", "prophetx"], ["pinnacle", "prophetx"], t1), t1), t1)
+    assert down == [] and ev == [], (down, ev)                       # ten minutes: one odd pull is not an outage
+    t2 = t0 + timedelta(minutes=40)
+    st, down, ev = FW.step(st, FW.collect(*board(["pinnacle", "prophetx"], ["pinnacle", "prophetx"], t2, kalshi_ncaab=0), t2), t2)
+    assert [d["venue"] for d in down] == ["novig"] and down[0]["leagues"] == ["NBA", "NHL"] and down[0]["since"] == t0.isoformat(), down
+    assert [(k, v["venue"]) for k, v in ev] == [("down", "novig")], ev   # Kalshi on 2 of 60 college games was never tracked
+    t3 = t0 + timedelta(minutes=50)
+    st, down, ev = FW.step(st, FW.collect(*board(["pinnacle", "prophetx"], ["pinnacle", "prophetx"], t3), t3), t3)
+    assert [d["venue"] for d in down] == ["novig"] and ev == []      # still down: said once
+    t4 = t0 + timedelta(hours=7)
+    st, down, ev = FW.step(st, FW.collect(*board(full, full, t4), t4), t4)
+    assert down == [] and [(k, v["venue"]) for k, v in ev] == [("back", "novig")], (down, ev)
+    # one league with a slate running off (4 games left) is not enough to call it
+    st = {}
+    st, _, _ = FW.step(st, FW.collect(*board(full, ["pinnacle"], t0), t0), t0)
+    t5 = t0 + timedelta(minutes=45)
+    docs, at = board(["pinnacle"], ["pinnacle"], t5, n_nba=4)
+    st, down, ev = FW.step(st, FW.collect(docs, at, t5), t5)
+    assert down == [], down
+    # a league whose lines were not pulled lately says nothing either way
+    st = {}
+    st, _, _ = FW.step(st, FW.collect(*board(full, full, t0), t0), t0)
+    docs, at = board(["pinnacle"], ["pinnacle"], t5)
+    at = {k: t0.isoformat() if k != "basketball_ncaab" else v for k, v in at.items()}
+    t6 = t0 + timedelta(hours=2)
+    st, down, ev = FW.step(st, FW.collect(docs, at, t6), t6)
+    assert down == [], down
+
+
+def test_feed_alert():
+    """a venue missing from the odds feed alerts once (held through quiet hours, sent in the morning if it is still out),
+    says when it is back, and stays quiet for the books that carry no weight"""
+    import alerts as A
+    import tempfile
+    from datetime import datetime, timezone
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "latest"))
+    sent = []
+    keep = (A._cfg, A._post)
+    A._cfg = lambda _d: {"topic": "t", "quietStart": 23, "quietEnd": 7}
+    A._post = lambda cfg, title, body, **kw: sent.append((title, body))
+    try:
+        nv = {"venue": "novig", "name": "Novig", "leagues": ["NBA", "NHL"], "since": "2026-12-21T16:47:00+00:00"}
+        fl = {"venue": "fliff", "name": "Fliff", "leagues": ["NHL"], "since": "2026-12-21T16:47:00+00:00"}
+        day = datetime(2026, 12, 21, 17, 33, tzinfo=timezone.utc)
+        assert A.feed([nv, fl], [("down", nv), ("down", fl)], d, day) == 1 and len(sent) == 1, sent
+        assert sent[0][0] == "Novig dropped out of the odds feed" and "NBA, NHL" in sent[0][1] and "8:47 AM" in sent[0][1], sent[0]
+        assert A.feed([nv, fl], [], d, day) == 0 and len(sent) == 1                                   # once
+        back = dict(nv, back="2026-12-21T23:48:00+00:00")
+        assert A.feed([], [("back", back)], d, datetime(2026, 12, 21, 23, 48, tzinfo=timezone.utc)) == 1 and sent[1][0] == "Novig is back on the odds feed", sent
+        px = {"venue": "prophetx", "name": "ProphetX", "leagues": ["NBA"], "since": "2026-12-22T08:10:00+00:00"}
+        night = datetime(2026, 12, 22, 8, 45, tzinfo=timezone.utc)                                    # 12:45 AM Pacific: held
+        assert A.feed([px], [("down", px)], d, night) == 0 and len(sent) == 2
+        assert A.feed([px], [], d, datetime(2026, 12, 22, 15, 30, tzinfo=timezone.utc)) == 1 and len(sent) == 3   # still out at 7:30 AM
+    finally:
+        A._cfg, A._post = keep
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):
