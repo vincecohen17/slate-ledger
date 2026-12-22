@@ -734,6 +734,11 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   one more when it is back (exchanges and weighted books only; held through quiet hours; cfg feed: false turns it off; state
   latest/feedwatch_state.json, alerts_state feedSeen). Replay of Dec 20-22 pulls: Novig Dec 21 9:33 AM-3:40 PM PT, plus Fliff NHL
   for 100 minutes one night (no alert: weight 0). Not built: Novig main lines straight from its catalog when the feed has none.
+  Cause found (Dec 22, afternoon): the missed runs answer 451 on every Novig route (3 of 22 runs 10:20 AM - 1:20 PM PT; balance read
+  and catalog read alike). 451 = refused for where the request comes from: some GitHub runners sit at addresses Novig does not serve,
+  so nothing inside the run can fix it. novig.STOP_NOW (429, 451) ends Novig reads for the run after the first refusal (it had made
+  3 calls, then looped 90 stopped ones: the "91 calls"). A missed run keeps the feed's Novig prices; the always-on box, at one fixed
+  address, is the place for a Novig read that never misses (not built: the box publishing its full Novig book for the runs to use).
 - Fast books (`engine/fastbooks.py`, Dec 17): exchange prices kept current between full runs. Each pre-game run publishes RTDB
   pre/fastsrc (+ pre/fastsrcAt): the published edges (first 400) and arb legs at Kalshi / Novig / ProphetX with their ids and fair
   (publish_source; latest/fastsrc_state.json). A pass (Loop.step) re-reads just those books through direct.Books (Kalshi by ticker,
