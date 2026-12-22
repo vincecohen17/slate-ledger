@@ -90,9 +90,9 @@ class Books:
             after = d.get("next")
             if not after or not d.get("items"):
                 break
-        if len(self.n_seen) < 100:          # the window read gave nothing useful: game by game instead
+        if len(self.n_seen) < 100 and not novig.STATE["stop"]:          # the window read gave nothing useful: game by game instead
             for eid in list(dict.fromkeys(event_ids))[:90]:
-                if time.time() - t0 > budget:
+                if time.time() - t0 > budget or novig.STATE["stop"]:
                     break
                 d = novig.get("/v3/catalog/markets", {"event": eid, "limit": 2000})
                 self.calls["novig"] += 1

@@ -47,7 +47,8 @@ def have_key():
     return bool(os.environ.get("NOVIG_KEY_ID") and os.environ.get("NOVIG_PRIVATE_KEY"))
 
 
-STATE = {"stop": False, "errors": 0}      # a 429 or three errors in a run stop every further read in that run
+STATE = {"stop": False, "errors": 0}      # a 429, a 451 or three errors in a run stop every further read in that run
+STOP_NOW = (429, 451)                     # 451 = Novig refuses where this machine is (some GitHub runners, Dec 22): no later read can work
 
 
 def get(path, params=None, timeout=6):
@@ -58,7 +59,7 @@ def get(path, params=None, timeout=6):
     if isinstance(d, dict) and d.get("_error"):
         STATE["errors"] += 1
         STATE["last"] = {"code": d["_error"], "path": path.split("/")[-1], "body": str(d.get("_body"))[:160]}
-        if d["_error"] == 429 or STATE["errors"] >= 3:
+        if d["_error"] in STOP_NOW or STATE["errors"] >= 3:
             STATE["stop"] = True
     return d
 

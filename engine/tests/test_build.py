@@ -1169,6 +1169,30 @@ def test_novig_read_failure_is_logged():
         NV.STATE.clear(); NV.STATE.update(old[2])
 
 
+def test_novig_451_stops_the_run():
+    """Dec 22: the missed Novig runs all answered 451 (Novig refuses the runner's location). Nothing later in that run can
+    read, so one refusal ends Novig reads for the run: no game-by-game loop behind it, and the log counts real calls"""
+    import direct as D
+    import novig as NV
+    from datetime import datetime, timezone
+    old = (NV.have_key, NV._get, dict(NV.STATE), D.POLY_DIRECT)
+    lines, net = [], []
+    try:
+        NV.have_key = lambda: True
+        NV._get = lambda path, params, timeout: (net.append(path), {"_error": 451, "_body": "region: key-id-abc"})[1]
+        NV.STATE.clear(); NV.STATE.update(stop=False, errors=0)
+        D.POLY_DIRECT = False
+        docs = [{"id": f"g{i}", "links": {"novig": f"https://novig.com/events/0123456789abcdef01234567{i:02d}"}, "lines": []} for i in range(6)]
+        bk = D.load(docs, [], datetime(2026, 12, 22, 19, 34, tzinfo=timezone.utc), log=lines.append)
+        assert not bk.ok["novig"] and NV.STATE["stop"]
+        assert len(net) == 1 and bk.calls["novig"] == 1, (len(net), bk.calls["novig"])
+        hit = [l for l in lines if l.startswith("direct novig: no read")]
+        assert hit and "451 on markets, 1 calls" in hit[0] and "key-id-abc" not in " ".join(lines), lines
+    finally:
+        NV.have_key, NV._get, D.POLY_DIRECT = old[0], old[1], old[3]
+        NV.STATE.clear(); NV.STATE.update(old[2])
+
+
 def test_feed_dropout():
     """a venue that vanishes from every league's line pull (Dec 21: no Novig in the feed for seven hours, unnoticed) is flagged
     after 30 minutes, once, and cleared when it is back; thin coverage and a slate running off are not outages"""
