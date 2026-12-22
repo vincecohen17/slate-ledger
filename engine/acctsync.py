@@ -86,6 +86,8 @@ def novig_cash():
     if not novig.have_key():
         return None
     d = novig._get("/v3/account/balance", None, 8)
+    if isinstance(d, dict) and d.get("_error"):
+        NOTE["novig"] = str(d["_error"])          # the status code only, for the log
     return _num(d.get("balance")) if isinstance(d, dict) and not d.get("_error") else None
 
 
@@ -100,6 +102,7 @@ def prophetx_cash():
     return _num((d.get("data") or {}).get("balance")) if isinstance(d, dict) and not d.get("_error") else None
 
 
+NOTE = {}       # venue -> why its balance was not read this run
 READS = {"kalshi": kalshi_cash, "polymarket_us": polymarket_cash, "novig": novig_cash, "prophetx": prophetx_cash}
 
 
@@ -113,6 +116,8 @@ def read_balances(log=print):
             c = None
         if c is not None:
             out[v] = round(c, 2)
+        elif NOTE.get(v):
+            log(f"acct sync: {v} not read ({NOTE.pop(v)})")
     return out
 
 

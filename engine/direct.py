@@ -301,6 +301,8 @@ def load(game_docs, prop_docs, now, log=print):
             fn()
         except Exception as e:
             log(f"direct {name} failed: {type(e).__name__}: {str(e)[:120]}")
+    if novig.have_key() and not bk.ok["novig"]:      # said out loud: one run in seven lost Novig for the whole run in silence (Dec 22)
+        log(f"direct novig: no read this run ({novig.why()}, {bk.calls['novig']} calls)")
     return bk
 
 

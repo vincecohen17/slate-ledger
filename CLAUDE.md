@@ -718,6 +718,15 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   alerts.promos (run.publish extras): a new offer from the email scan and a new discounted pick'em line (DISC_MIN 5+ pts) each alert
   once, outside quiet hours (one found at night goes out in the morning), first run seeds; cfg promos: false turns it off, discMin sets
   the bar; state alerts_state promoSeen / discSeen. The email scan ran four times Dec 18 with both inboxes read.
+- Novig outage and silent misses (Dec 22). Two separate things. (1) The Odds API sent no Novig bookmaker at all on line pulls from
+  16:47Z to 23:48Z Dec 21 (NBA, NHL, NFL: every saved pull in that window), and its Novig prop quotes froze at 16:47Z; it came back by
+  itself. The direct read can only re-price quotes the feed lists, so main lines had no Novig for seven hours; frozen prop quotes were
+  marked stale (left out of best prices, edges and arbs) unless the direct read refreshed them. (2) About one run in seven gets no
+  Novig read at all (direct, shadow), Dec 21 and Dec 22 alike, with nothing in the log: novig.STATE stops every read after a 429 or
+  three errors, and a venue that is not ok printed no line. Now logged: "direct novig: no read this run (<status> on <route>, n
+  calls)" and "acct sync: novig not read (<status>)" (novig.why(): status code and route name only, never the body). Cause not
+  known yet: read the status from those lines before changing the retry / stop rule. Not built: a feed-dropout flag (a venue missing
+  from a whole line pull) and Novig main lines straight from its catalog when the feed has none.
 - Fast books (`engine/fastbooks.py`, Dec 17): exchange prices kept current between full runs. Each pre-game run publishes RTDB
   pre/fastsrc (+ pre/fastsrcAt): the published edges (first 400) and arb legs at Kalshi / Novig / ProphetX with their ids and fair
   (publish_source; latest/fastsrc_state.json). A pass (Loop.step) re-reads just those books through direct.Books (Kalshi by ticker,

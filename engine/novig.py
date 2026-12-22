@@ -63,6 +63,12 @@ def get(path, params=None, timeout=6):
     return d
 
 
+def why():
+    """the last failed read as "<status or error name> on <route's last part>": for logs, never the response body"""
+    l = STATE.get("last") or {}
+    return f"{l.get('code')} on {l.get('path')}" if l else "no error recorded"
+
+
 def _get(path, params, timeout):
     q = urllib.parse.urlencode({k: v for k, v in (params or {}).items() if v is not None})
     ts = int(time.time() * 1000)

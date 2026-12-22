@@ -1136,6 +1136,39 @@ def test_watcher_skips_games_already_graded():
         RN._PICK_DONE.clear(), RN._PICK_READ.clear()
 
 
+def test_novig_read_failure_is_logged():
+    """a run whose Novig reads all fail used to say nothing (no "direct novig" line, a short balance count): the log now names
+    the venue and the status code, never the response body"""
+    import direct as D
+    import novig as NV
+    import acctsync as AS
+    from datetime import datetime, timezone
+    old = (NV.have_key, NV._get, dict(NV.STATE), D.POLY_DIRECT)
+    lines = []
+    try:
+        NV.have_key = lambda: True
+        NV._get = lambda path, params, timeout: {"_error": 403, "_body": "blocked: key-id-abc"}
+        NV.STATE.clear(); NV.STATE.update(stop=False, errors=0)
+        D.POLY_DIRECT = False
+        doc = {"id": "g1", "links": {"novig": "https://novig.com/events/0123456789abcdef0123456789"}, "lines": []}
+        bk = D.load([doc], [], datetime(2026, 12, 22, 18, tzinfo=timezone.utc), log=lines.append)
+        assert not bk.ok["novig"]
+        hit = [l for l in lines if l.startswith("direct novig: no read")]
+        assert hit and "403" in hit[0] and "key-id-abc" not in " ".join(lines), lines
+        assert NV.why() == "403 on markets", NV.why()
+        lines.clear()
+        old_reads = dict(AS.READS)
+        AS.READS.clear(); AS.READS.update({"novig": AS.novig_cash})
+        try:
+            assert AS.read_balances(log=lines.append) == {}
+        finally:
+            AS.READS.clear(); AS.READS.update(old_reads)
+        assert any(l.startswith("acct sync: novig not read") and "403" in l for l in lines) and "key-id-abc" not in " ".join(lines), lines
+    finally:
+        NV.have_key, NV._get, D.POLY_DIRECT = old[0], old[1], old[3]
+        NV.STATE.clear(); NV.STATE.update(old[2])
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):
