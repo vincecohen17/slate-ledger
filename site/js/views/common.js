@@ -272,11 +272,11 @@ export function logSheet(pre = {}) {
 // Kalshi with the market and side picked) it opens with this exact bet in the slip; the others open the game's page.
 // You still confirm the bet in the app: nothing is placed from here. x: an edge or an arb leg; stake in dollars (optional).
 const PHONE = typeof navigator !== "undefined" && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || "");
-export const openBtn = (x, stake) => {
+export const openBtn = (x, stake, short) => {
   const slip = slipLink(x, stake, PHONE), name = x.bookName || x.name || x.book;
   const href = slip || (x.vl && /^https:\/\//.test(x.vl) ? x.vl : null);
   if (!href) return "";
-  return `<a class="btn sm ${slip ? "" : "ghost"} open-slip" href="${esc(href)}" target="_blank" rel="noopener" title="${slip ? `Opens ${esc(name)} with this bet in the slip${x.book === "novig" && stake > 0 ? `, $${(+stake).toFixed(2)} filled in` : ""}: you confirm it there` : `Opens this game in ${esc(name)}: find the line there`}">${slip ? "Bet slip" : "Open"} ↗</a>`;
+  return `<a class="btn sm ${slip ? "" : "ghost"} open-slip" href="${esc(href)}" target="_blank" rel="noopener" title="${slip ? `Opens ${esc(name)} with this bet in the slip${x.book === "novig" && stake > 0 ? `, $${(+stake).toFixed(2)} filled in` : ""}: you confirm it there` : `Opens this game in ${esc(name)}: find the line there`}">${short ? "" : slip ? "Bet slip " : "Open "}↗</a>`;
 };
 
 // a "+ Lab" button: sends the bet (game, market, side, that side's own line, player; pick'em app if any) to the Bet Lab

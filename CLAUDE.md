@@ -797,7 +797,8 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   game open on the site, games with open bets, or every live game when there are LIVE_DIRECT_MAX 5 or fewer (direct.load /
   overlay with live=True: started games included, Novig read game by game; log "live direct: N sides on k games..."); live game
   docs carry links. Site: fast.js liveRef(line, outcome, links) -> the best venue's ids; the game page's live rows show Bet slip /
-  Open beside Log. Not on the Live screen's quick-log chips or live prop rows yet.
+  Open beside Log, and each live prop row a small arrow button beside its O / U log buttons (openBtn(ref, 0, true): the best
+  venue's slip, else its game page). Not on the Live screen's quick-log chips (their "Whole game" link leads to the rows).
 - No-risk middle alerts are priority 4 like arbs, no urgent tag (Dec 22, Vince: "not critical").
 - Fast books (`engine/fastbooks.py`, Dec 17): exchange prices kept current between full runs. Each pre-game run publishes RTDB
   pre/fastsrc (+ pre/fastsrcAt): the published edges (first 400) and arb legs at Kalshi / Novig / ProphetX with their ids and fair

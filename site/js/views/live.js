@@ -184,9 +184,9 @@ export function renderGameLive(el, g) {
           <span class="tiny muted"><b class="num">${r.live.cur}</b> now → <b class="num">${r.live.proj}</b> projected</span></span>
         <div class="lv-prog"><i style="width:${Math.min(100, r.live.cur / Math.max(r.point, 0.5) * 100)}%"></i><i class="ln" style="left:${Math.min(100, r.point / Math.max(r.point, r.live.proj, 0.5) * 100)}%"></i></div>
         <span class="num tiny ${r.live.Over - (r.fair?.Over ?? 0.5) >= 0.05 ? "pos" : r.live.Over - (r.fair?.Over ?? 0.5) <= -0.05 ? "neg" : ""}">O ${prob(r.live.Over)}<br><span class="muted">mkt ${prob(r.fair?.Over)}</span></span>
-        <span class="col" style="gap:3px">${["Over", "Under"].map((o) => `<button class="btn sm ghost lv-log" data-log='${esc(JSON.stringify({ label: `${r.player} ${o} ${r.point} ${r.market.replace(/^(player|batter|pitcher)_/, "").replace(/_/g, " ")}`,
+        <span class="col" style="gap:3px">${["Over", "Under"].map((o) => `<span class="row" style="gap:3px;flex-wrap:nowrap"><button class="btn sm ghost lv-log" data-log='${esc(JSON.stringify({ label: `${r.player} ${o} ${r.point} ${r.market.replace(/^(player|batter|pitcher)_/, "").replace(/_/g, " ")}`,
           gameId: g.id, league: g.league, matchup: `${g.away} @ ${g.home}`, commence: g.commence, market: r.market, side: o, point: r.point, player: r.player,
-          am: r.bestVenue?.[o]?.am ?? null, venue: r.bestVenue?.[o]?.book, venueName: r.bestVenue?.[o]?.name, fair: r.fair?.[o] ?? null, source: "live", live: true }))}'>${o[0]}</button>`).join("")}</span></div>`).join("")}</div>` : ""}
+          am: r.bestVenue?.[o]?.am ?? null, venue: r.bestVenue?.[o]?.book, venueName: r.bestVenue?.[o]?.name, fair: r.fair?.[o] ?? null, source: "live", live: true }))}'>${o[0]}</button>${(() => { const ref = liveRef(r, o, d.links || g.links); return ref ? openBtn(ref, 0, true) : ""; })()}</span>`).join("")}</span></div>`).join("")}</div>` : ""}
     ${d.edges?.length ? `<div class="sec-title">Live edges in this game<span class="line"></span></div><div class="grid tight">${d.edges.map(edgeCard).join("")}</div>` : ""}</div>`);
   bindLog(el);
 }
