@@ -819,6 +819,11 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   arbfastAt (log "watch: minute scan read here, the other writer does not keep it"); from a GitHub runner Novig can be refused
   (451), so some watcher jobs scan without Novig. Overnight evidence: one scan pass all night (10:33Z, the box's daily
   restart), arbscan_state checked 0.
+  (4) A real one was held: Jarrett Allen rebounds, Bovada + ProphetX, passed its live re-check at 3.1% with $430 to take on
+  three runs (1:01-1:14 AM PT) and never alerted, because "market on the move" kept it unconfirmed. alerts.send now sends a
+  pair whose only doubt is "market on the move" once its live re-check passed (the alert adds "Market moved in the last 45
+  min: the side that has not followed can go fast"); the site does the same (fast.js liftMoving -> confirmed, moving: true;
+  the reason stays on the card). Any other doubt (proxy venue, poor check-in record, thin, suspect) still holds it.
   (3) The scan's own list was filling with the same Polymarket phantoms: arbscan.watch ranks pairs with a Polymarket leg after
   all others (Dec 23 board: 300 of 300 slots now Novig / ProphetX / Kalshi against Bovada), candidates lists unsized-Polymarket
   pairs last (the 30 kept per pass were the biggest "profits", i.e. the phantoms), fresh(limit=) marks only the pairs it hands

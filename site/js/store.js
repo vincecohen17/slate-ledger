@@ -1,6 +1,6 @@
 // Live data from Firestore. Engine docs carry their body as a JSON string in `payload`.
 import { db, rtdb, doc, collection, onSnapshot, query, where, setDoc, deleteDoc, rref, onValue, rupdate } from "./fb.js";
-import { fastOk, applyEdges, applyOpps, scanMerge } from "./fast.js";
+import { fastOk, applyEdges, applyOpps, scanMerge, liftMoving } from "./fast.js";
 
 export const S = {
   games: new Map(), status: null, edges: [], reports: null,
@@ -182,7 +182,7 @@ export function start() {
   watchCol("promoreq", S.promoreq, (d) => d.data());       // promos described in words for Claude's promo desk
   watchCol("wallet", S.wallet, (d) => d.data());
   subs.push(onSnapshot(doc(db, "settings", "owner"), (d) => { S.settings = { ...SETTINGS0, ...(d.exists() ? d.data() : {}) }; changed(); }, onErr));
-  listen("pre/opps", async (v) => { RAW.opps = v ? (await dec("pre/opps", v)).items || [] : []; applyFast(); });
+  listen("pre/opps", async (v) => { RAW.opps = liftMoving(v ? (await dec("pre/opps", v)).items || [] : []); applyFast(); });
   // exchange prices re-read from the venues between engine runs (engine fastbooks.py): laid over the edges and arbs
   listen("pre/fast", async (v) => { RAW.fast = v ? await dec("pre/fast", v) : null; applyFast(); });
   // the minute scan (engine arbscan.py): arbs opening on the rows closest to one, from the exchanges' own books every pass

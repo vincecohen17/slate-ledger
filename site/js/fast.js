@@ -67,6 +67,11 @@ export function scanOpps(af, opps, now = Date.now(), maxAgeMs = 120000) {
   return out.sort((x, y) => y.profit - x.profit);
 }
 
+// An arb whose only doubt is "market on the move" and that passed its live re-check is confirmed (engine alerts.py sends it,
+// Dec 23): a moving market is when an arb opens, and both prices were just read. The reason stays on the card.
+export const liftMoving = (opps) => (opps || []).map((o) => (!o.confirmed && o.verified?.ok && (o.why || []).length
+  && o.why.every((w) => w.startsWith("market on the move")) ? { ...o, confirmed: true, moving: true } : o));
+
 // The arb list with the scan's finds in it. Arbs the watcher re-checked and alerted (pre/arbsent, sent.items) come first with their
 // re-check, in place of the board's own copy of the pair, while the scan still sees them crossing (or for 90 s after the check);
 // then the scan's other finds the board does not list; then the board's.

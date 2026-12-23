@@ -1423,6 +1423,35 @@ def test_no_risk_middle_alert_is_not_urgent():
         A._cfg, A._post = keep
 
 
+def test_moving_market_arb_alerts_when_rechecked():
+    """Dec 23 (Vince: "I need them right away"). Overnight a Bovada + ProphetX arb passed its live re-check at 3.1% with $430 to
+    take on three runs in a row and never alerted: "market on the move" kept it unconfirmed. A moving market is when an arb
+    opens (one venue has not followed yet), and the re-check has just read both prices: it goes out, with the warning. Any
+    other doubt (a proxy venue, a poor check-in record) still holds it."""
+    import alerts as A
+    import tempfile
+    from datetime import datetime, timezone
+    d = tempfile.mkdtemp(); os.makedirs(os.path.join(d, "latest"))
+    sent = []
+    keep = (A._cfg, A._post)
+    A._cfg = lambda _d: {"topic": "t", "minArb": 0.03}
+    A._post = lambda cfg, title, body, **kw: sent.append((title, body))
+    try:
+        leg = lambda b, lab: {"book": b, "name": b.title(), "label": lab, "am": 110}
+        def arb(player, why, ok=True):
+            return {"kind": "arb", "confirmed": not why, "why": why, "verified": {"ok": ok, "at": "2026-12-23T09:01:00+00:00"}, "profit": 0.0306, "league": "NBA",
+                    "matchup": "A @ B", "stakes": [0.5, 0.5], "maxStake": 428.1, "maxProfit": 13.1,
+                    "legs": [leg("bovada", f"{player} Over 8.5 rebounds"), leg("prophetx", f"{player} Under 8.5 rebounds")]}
+        moving = arb("Jarrett Allen", ["market on the move (main number moved (8.5 / 9.5) in the last 45 min): prices likely changed"])
+        proxy = arb("Proxy Guy", ["market on the move (x)", "FanDuel Predicts price is borrowed from its sportsbook: check the app lists it"])
+        unchecked = arb("No Check", ["market on the move (x)"], ok=False)
+        assert A.send(d, datetime(2026, 12, 23, 9, 2, tzinfo=timezone.utc), opps=[moving, proxy, unchecked], log=lambda *_: None) == 1
+        assert len(sent) == 1 and "Jarrett Allen" in sent[0][1] and "Proxy Guy" not in sent[0][1] and "No Check" not in sent[0][1]
+        assert "market moved in the last 45 min" in sent[0][1].lower(), sent[0][1]
+    finally:
+        A._cfg, A._post = keep
+
+
 def test_direct_live_prices():
     """Dec 22 (Vince: live odds straight from the exchanges). The pre-game overlay must never touch a started game (its live price
     against a pre-game fair read as a huge edge, Dec 17), but the live run asks for exactly that: live=True reads a started game's

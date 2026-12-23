@@ -155,10 +155,13 @@ def send(data_dir, now, edges=(), opps=(), graded=(), log=print):
         # arbs and middles: go out any time
         fresh = []
         for o in opps:
-            if o.get("suspect") or o.get("thin") or not o.get("confirmed", True):
-                continue           # thin: the exchanges only fill a few dollars; unconfirmed: one pull, a proxy venue or an old price
             if not (o.get("verified") or {}).get("ok"):
                 continue           # Nov 29: only opps re-pulled live from both venues this run (oppverify.py) go out
+            # Dec 23: a pair that just passed its live re-check goes out even while the market is moving (that is when an arb
+            # opens: one venue has not followed yet); the alert says so. Any other doubt still holds it
+            moving = bool(o.get("why")) and all(w.startswith("market on the move") for w in o["why"])
+            if o.get("suspect") or o.get("thin") or not (o.get("confirmed", True) or moving):
+                continue           # thin: the exchanges only fill a few dollars; unconfirmed: a proxy venue, a poor check-in record
             if any(l.get("book") == "polymarket_us" and l.get("avail") is None for l in o.get("legs") or []):
                 continue           # Dec 14: a Polymarket price with no size read from its book can hold only cents
             k = "o|" + o["kind"] + "|" + "|".join(l["book"] + l["label"] for l in o["legs"])
@@ -185,6 +188,8 @@ def send(data_dir, now, edges=(), opps=(), graded=(), log=print):
                     ver = f"\n✓ both prices re-checked live at {vt.strftime('%-I:%M:%S %p')} PT"
                 except Exception:
                     pass
+                if o.get("why") and not o.get("confirmed", True):
+                    ver += "\nMarket moved in the last 45 min: the side that has not followed can go fast. Place the sportsbook leg first."
                 lines.append(f"{head} · {o['league']} {o['matchup']}\n{legs}{size}{ver}")
             nf = sum(1 for _, o in fresh[:5] if o.get("free"))
             _post(cfg, f"{nf} no-risk middle{'s' if nf > 1 else ''} open" if nf else f"{len(fresh)} arb/middle{'s' if len(fresh) > 1 else ''} open",

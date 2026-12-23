@@ -111,4 +111,14 @@ console.log("fast tests passed");
   const gone = { at: "2026-12-23T01:04:40Z", arbs: [] };
   assert.deepEqual(scanMerge(gone, board, Date.parse("2026-12-23T01:05:00Z"), sent).map((o) => o.kind + (o.scan ? "*" : "")), ["arb", "middle"]);
 }
+// an arb that passed its live re-check counts as confirmed on the site even while the market is moving (it is alerted too);
+// any other doubt keeps it under Unverified
+{
+  const { liftMoving } = await import("../../site/js/fast.js");
+  const mv = "market on the move (main number moved (8.5 / 9.5) in the last 45 min): prices likely changed";
+  const got = liftMoving([{ id: 1, confirmed: false, verified: { ok: true }, why: [mv] }, { id: 2, confirmed: false, verified: { ok: true }, why: [mv, "FanDuel Predicts price is borrowed"] },
+    { id: 3, confirmed: false, verified: { ok: false }, why: [mv] }, { id: 4, confirmed: true, why: [] }, { id: 5, confirmed: false, why: [mv] }]);
+  assert.deepEqual(got.map((o) => !!o.confirmed), [true, false, false, true, false]);
+  assert.equal(got[0].why.length, 1); assert.equal(got[0].moving, true);
+}
 console.log("fast scan ok");
