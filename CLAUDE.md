@@ -759,7 +759,29 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   midnight-6 AM); Dec 22: 62. Nearly every pair has a Polymarket leg: read its size before counting on one.
   (3) Kalshi props direct: direct.load asked for Kalshi tickers in alphabetical order inside a 20 s budget (44 calls of ~80), so NBA
   filled it and no NHL prop (1,092 quotes) and few NFL ones got Kalshi's own price; tickers now go soonest game first, started
-  games are left out (never overlaid), KALSHI_BUDGET_S 40. (2) The minute scan on the always-on box is not built yet.
+  games are left out (never overlaid), KALSHI_BUDGET_S 40. (2) The minute scan: see "Minute arb scan" below.
+- Minute arb scan (`engine/arbscan.py`, Dec 22, Vince: "build the minute scan and ideally it should just be on automatically"). On by
+  itself, three parts. (1) Each full run: arbscan.watch lists pre-game two-way rows (game lines and props, next 24 h) where an
+  exchange side plus the best OTHER venue on the opposite side (not stale, not DFS, not the DK / FanDuel proxies, both legs 10-90c)
+  costs under $1.03, closest first, sportsbook pairs half a cent ahead, MAX_ROWS 300 (Dec 22 board: 2,313 such rows, 50 within a
+  cent); they ride in the fast-books source (fastbooks.source(watch=), row["w"] = the other leg as the run saw it; row["w"]["ok"] =
+  the other leg's own watch row when it is an exchange too). (2) Every fast pass (the box every 20 s, else the watcher every minute):
+  arbscan.candidates prices each watched side from its own book against the other leg (fresh too when both are exchanges: both
+  true, listed once) -> RTDB pre/arbfast {at, by, n, arbs (30)}; watch rows' prices stay out of pre/fast (fastbooks.public), which
+  the site downloads. (3) The watcher every minute (run._arb_minute -> arbscan.run_watch): candidates under 3 minutes old at cfg
+  minArb (3%), $50+ on offer where the venue says, game not started, not handled in the last 6 h: the other leg is re-read from the
+  feed (one market, one book: 1 credit; CHECKS_A_PASS 3, DAY_MAX 500 credits a Pacific day; skipped when both legs are exchanges)
+  and a phone alert "ARB +x% (minute scan)" goes out if the pair still pays (priority 4, any hour, sportsbook button first; cfg
+  minuteScan: false turns it off). A failed re-check is tried again after RETRY_MIN 20. State latest/arbscan_state.json {day, used,
+  checked, sent, seen}. Log: "fast books: N exchange prices to keep current (n near an arb)", the fast loop's "minute scan n
+  watched, k crossing", "minute scan: n arb alert(s) sent". Not built: listing them on the site's Arbs tab (the next full run lists
+  them), a record of what the scan found by hour (pre/arbfast is overwritten each pass), Bovada read directly.
+- Live prices from the exchanges and live slip links (Dec 22): run.live overlays the exchanges' own books on in-play lines for the
+  game open on the site, games with open bets, or every live game when there are LIVE_DIRECT_MAX 5 or fewer (direct.load /
+  overlay with live=True: started games included, Novig read game by game; log "live direct: N sides on k games..."); live game
+  docs carry links. Site: fast.js liveRef(line, outcome, links) -> the best venue's ids; the game page's live rows show Bet slip /
+  Open beside Log. Not on the Live screen's quick-log chips or live prop rows yet.
+- No-risk middle alerts are priority 4 like arbs, no urgent tag (Dec 22, Vince: "not critical").
 - Fast books (`engine/fastbooks.py`, Dec 17): exchange prices kept current between full runs. Each pre-game run publishes RTDB
   pre/fastsrc (+ pre/fastsrcAt): the published edges (first 400) and arb legs at Kalshi / Novig / ProphetX with their ids and fair
   (publish_source; latest/fastsrc_state.json). A pass (Loop.step) re-reads just those books through direct.Books (Kalshi by ticker,

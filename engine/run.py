@@ -849,6 +849,10 @@ def watch():
             _fast_pass()
         except Exception as e:
             log(f"watch: fast books failed ({type(e).__name__}: {str(e)[:80]})")
+        try:
+            _arb_minute()
+        except Exception as e:
+            log(f"watch: minute scan failed ({type(e).__name__}: {str(e)[:80]})")
         # steam: a sharp move with Vince's venues still at the old price, caught within STEAM_EVERY_MIN
         if time.time() - last_steam >= (KEY_DOWN_ASK_MIN if _key_down() else C.STEAM_EVERY_MIN) * 60 - 5:
             last_steam = time.time()
@@ -955,6 +959,27 @@ def _fast_pass():
     if r and _FAST[1] % 10 == 1:
         log(f"watch: fast books {r[0]} priced, {r[1]} gone, {r[2]} s ({r[3]})")
     return r
+
+
+_ARB_API = [None]
+
+
+def _arb_minute():
+    """the minute scan's alert step (arbscan.run_watch, Dec 22): arbs the last fast pass found (ours, or the always-on box's in
+    pre/arbfast) get their other leg re-read from the feed (1 credit each, arbscan.DAY_MAX a day) and a phone alert if they hold"""
+    import arbscan
+    import fastbooks
+    key = os.environ.get("ODDS_API_KEY")
+    if not key or _key_down():
+        return 0
+    firestore_db()
+    import rt
+    got = fastbooks.unz(rt.ref("pre/arbfast", DATA_DIR).get()) or {}
+    if not got.get("arbs"):
+        return 0
+    if _ARB_API[0] is None:
+        _ARB_API[0] = OddsAPI(key, max_credits=arbscan.DAY_MAX)
+    return arbscan.run_watch(DATA_DIR, datetime.now(timezone.utc), got["arbs"], _ARB_API[0], log=log)
 
 
 def _engine_changed():
@@ -2307,7 +2332,9 @@ def publish(game_docs, prop_docs, status, stamp):
             log(f"realtime database: {npcs} pieces, {kb} KB")
             try:       # what the fast passes re-read between runs (fastbooks.py): the exchange edges and arb legs just published
                 import fastbooks
-                log(f"fast books: {fastbooks.publish_source([e for e in edge_list if (e.get("commence") or "9") > iso(NOW)][:400], opp_list, DATA_DIR, iso(NOW), log)} exchange prices to keep current")
+                import arbscan
+                near = arbscan.watch(game_docs, prop_docs, iso(NOW))      # sides within a few cents of an arb: the minute scan's list
+                log(f"fast books: {fastbooks.publish_source([e for e in edge_list if (e.get("commence") or "9") > iso(NOW)][:400], opp_list, DATA_DIR, iso(NOW), log, watch=near)} exchange prices to keep current ({len(near)} near an arb)")
             except Exception as e:
                 log(f"fast books source failed ({type(e).__name__}: {str(e)[:80]})")
             try:       # two small extras: discounted pick'em lines (Today) and the email review list (Promos)

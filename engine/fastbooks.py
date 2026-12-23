@@ -41,8 +41,9 @@ def _eid(link):
     return int(t) if t.isdigit() else None
 
 
-def source(edges, opps, now_iso=None):
-    """the rows to re-read; with now_iso, edges on games that have started are left out (their books are live)"""
+def source(edges, opps, now_iso=None, watch=None):
+    """the rows to re-read; with now_iso, edges on games that have started are left out (their books are live). watch = arbscan.watch
+    rows: exchange sides that are close to an arb with another venue, re-read so the minute scan can see one open (row["w"])"""
     rows = []
 
     def add(k, x):
@@ -70,6 +71,11 @@ def source(edges, opps, now_iso=None):
         for i, l in enumerate(o.get("legs") or []):
             if o.get("key"):
                 add(f"{o['key']}#{i}", l)
+    for x in watch or []:
+        n = len(rows)
+        add(x["k"], x)
+        if len(rows) > n:
+            rows[-1]["w"] = x["w"]
     return {"rows": rows, "eids": sorted({r["eid"] for r in rows if r.get("eid")})}
 
 
@@ -123,6 +129,11 @@ def price(src, bk):
     return out
 
 
+def public(q):
+    """the prices the site lays over its edges and arbs: the minute scan's watch rows ("w|...") stay out of that download"""
+    return {k: v for k, v in q.items() if not k.startswith("w|")}
+
+
 def unz(s):
     if not s:
         return None
@@ -135,6 +146,7 @@ class Loop:
     def __init__(self, data_dir, log=print, who="watch"):
         self.data_dir, self.log, self.who = data_dir, log, who
         self.src, self.src_at, self.cool = None, None, {}
+        self.arbs = []
 
     def _ref(self, path):
         import rt
@@ -174,19 +186,26 @@ class Loop:
             self.cool["polymarket_us"] = time.time() + COOL_S
         q = price(self.src, bk)
         iso = now.isoformat().replace("+00:00", "Z")
+        import arbscan
+        self.arbs = arbscan.candidates(self.src, q, now.strftime("%Y-%m-%dT%H:%M:%SZ"))[:30]      # watched rows that cross now (minute scan)
         # written every pass: the time moves, and the site shows how fresh the read is
-        self._ref("pre").update({"fast": rt.z({"at": iso, "src": at, "by": self.who, "ok": [v for v in VENUES if bk.ok.get(v)], "q": q}),
+        self._ref("pre").update({"fast": rt.z({"at": iso, "src": at, "by": self.who, "ok": [v for v in VENUES if bk.ok.get(v)], "q": public(q)}),
+                                 # its own small piece: the watcher reads it every minute to re-check and alert (arbscan.run_watch)
+                                 "arbfast": rt.z({"at": iso, "by": self.who, "n": len([1 for r in self.src["rows"] if r.get("w")]), "arbs": self.arbs}),
                                  "fastAt": f"{self.who}|{iso}"})
         rows = self.src["rows"]
         by = {v: [len([1 for r in rows if r["v"] == v and r["k"] in q]), len([1 for r in rows if r["v"] == v])] for v in VENUES}
         detail = ", ".join(f"{v} {a}/{b}" for v, (a, b) in by.items() if b)
+        nw = len([1 for r in rows if r.get("w")])
+        if nw:
+            detail += f"; minute scan {nw} watched, {len(self.arbs)} crossing"
         return len([1 for x in q.values() if x]), len([1 for x in q.values() if not x]), round(time.time() - t0, 1), detail
 
 
-def publish_source(edges, opps, data_dir, now_iso, log=print):
+def publish_source(edges, opps, data_dir, now_iso, log=print, watch=None):
     """the full run's part: what the fast passes should re-read (written only when it changed)"""
     import rt
-    src = source(edges, opps, now_iso)
+    src = source(edges, opps, now_iso, watch=watch)
     fn = os.path.join(data_dir, "latest", "fastsrc_state.json")
     h = rt._h(json.dumps(src, sort_keys=True))
     try:
