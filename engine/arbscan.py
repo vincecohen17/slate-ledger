@@ -268,7 +268,24 @@ def _am(cost):
     return "?" if not cost or not 0 < cost < 1 else (f"-{round(100 * cost / (1 - cost))}" if cost >= 0.5 else f"+{round(100 * (1 - cost) / cost)}")
 
 
-def run_watch(data_dir, now, arbs, api, log=print):
+def _poly_sizes(c, gw):
+    """a Polymarket leg's fast read has a price but no size: read its book (polydepth), and put the book's best price and the
+    dollars at it on the leg. False when a leg can't be read or holds under MIN_FILL (alerts never lean on an unsized Polymarket price)"""
+    import polydepth
+    for l in c["legs"]:
+        if l["book"] != "polymarket_us":
+            continue
+        if not l.get("pm"):
+            return False
+        slug, _, side = l["pm"].rpartition(":")
+        d = polydepth.depth(gw.book(slug), side == "long")
+        if not d or d["avail"] < MIN_FILL:
+            return False
+        l.update(cost=d["cost"], dec=round(1 / d["cost"], 4), am=d["am"], avail=d["avail"])
+    return True
+
+
+def run_watch(data_dir, now, arbs, api, log=print, gw=None):
     """the watcher's part, once a minute: arbs = the fast pass's candidates (pre/fast "arbs"). Keeps the scan's record
     (track/arbscan/<day>.jsonl) and sends the alerts. Returns alerts sent."""
     import alerts
@@ -293,6 +310,20 @@ def run_watch(data_dir, now, arbs, api, log=print):
         if st.get("used", 0) >= DAY_MAX:
             break
         try:
+            later = (now - timedelta(hours=6) + timedelta(minutes=RETRY_MIN)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            if any(l["book"] == "polymarket_us" for l in c["legs"]):
+                import polydepth
+                c = {**c, "legs": [dict(l) for l in c["legs"]]}
+                gw = gw or polydepth.Gateway(max_calls=6, log=log)
+                if not _poly_sizes(c, gw):
+                    st["seen"][c["k"]] = later
+                    continue
+                avs = [l["avail"] for l in c["legs"] if l.get("avail") is not None]
+                c.update(profit=round(1 / sum(l["cost"] for l in c["legs"]) - 1, 6), av=min(avs) if avs else None,
+                         both=c.get("both") or all(l.get("exch") for l in c["legs"]) and c["legs"][1]["book"] == "polymarket_us")
+                if c["profit"] < bar:
+                    st["seen"][c["k"]] = later
+                    continue
             a, b = c["legs"]
             if c.get("both"):                       # two exchanges, both just read from their own books: nothing for the feed to add
                 v = {"ok": True, "profit": c["profit"], "oc": b["cost"]}
@@ -303,7 +334,7 @@ def run_watch(data_dir, now, arbs, api, log=print):
                 st["checked"] = st.get("checked", 0) + 1
                 v = recheck(c, pay, bar)
             if not v["ok"]:             # look again in RETRY_MIN: by then a full run or the arb sweep has the venue's new price
-                st["seen"][c["k"]] = (now - timedelta(hours=6) + timedelta(minutes=RETRY_MIN)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                st["seen"][c["k"]] = later
                 continue
             tot = a["cost"] + v["oc"]
             size = f"\n${c['av']:,.0f} on offer" + ("" if c.get("both") else f" at {a['name']}") if c.get("av") is not None else ""

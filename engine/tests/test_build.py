@@ -1482,6 +1482,22 @@ def test_minute_arb_scan():
         stale = [{**c[0], "k": "other", "at": "2026-12-23T00:50:00Z"}]                           # found 11 minutes ago: too old to act on
         thin = [{**c[0], "k": "thin", "av": 12}]
         assert AS.run_watch(dd, t1, stale + thin, Api()) == 0 and len(Api.calls) == 1
+        # a Polymarket leg has no size in the fast read: its book is read first, and a leg that holds a few dollars never alerts
+        pmc = {**c2[0], "k": "pm", "at": "2026-12-23T01:01:00Z", "av": None,
+               "legs": [{**c2[0]["legs"][0], "avail": 300}, {**c2[0]["legs"][1], "book": "polymarket_us", "name": "Polymarket US", "pm": "nba-x-spread:short", "cost": 0.49}]}
+        pmc["legs"][1].pop("avail", None), pmc["legs"][1].pop("kt", None)
+        class Gw:
+            def __init__(self, qty): self.qty, self.asked = qty, []
+            def book(self, mslug):
+                self.asked.append(mslug)
+                return {"bids": [{"px": {"value": "0.56"}, "qty": str(self.qty)}], "offers": []}      # buying the short side costs 1 - 0.56, plus the fee
+        n_sent, thin_gw = len(sent), Gw(40)
+        assert AS.run_watch(dd, t1, [pmc], Api(), gw=thin_gw) == 0 and thin_gw.asked == ["nba-x-spread"] and len(sent) == n_sent and len(Api.calls) == 1
+        deep_gw = Gw(900)
+        assert AS.run_watch(dd, t1, [{**pmc, "k": "pm2"}], Api(), gw=deep_gw) == 1 and len(Api.calls) == 1 and "on offer" in sent[-1][1]
+        hp = AS.hits(json.load(open(os.path.join(dd, "latest", "arbscan_state.json"))), t1)[-1]
+        assert hp["legs"][1]["avail"] in (395, 396) and 0.46 < hp["legs"][1]["cost"] < 0.47 and hp["av"] == 300, (hp["av"], hp["legs"][1]["avail"], hp["legs"][0].get("avail"))
+        sent.pop()
         # a re-check that fails (Bovada moved) is tried again after 20 minutes, not every minute and not never
         class Moved(Api):
             def event_odds(self, *a, **k):
@@ -1497,7 +1513,7 @@ def test_minute_arb_scan():
         c2[0]["at"] = "2026-12-23T01:25:30Z"
         assert AS.run_watch(dd, t1, c2, Api()) == 1 and len(Api.calls) == 1 and "both read from their own books" in sent[-1][1]      # no feed call
         st = json.load(open(os.path.join(dd, "latest", "arbscan_state.json")))
-        assert st["used"] == 3 and st["checked"] == 3 and st["sent"] == 2 and st["day"] == "2026-12-22"
+        assert st["used"] == 3 and st["checked"] == 3 and st["sent"] == 3 and st["day"] == "2026-12-22"
     finally:
         AL._post = keep
     # one pass of the loop: the source is read, the watched Novig side is priced from its book, and the crossing pair is written

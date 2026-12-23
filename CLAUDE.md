@@ -786,6 +786,9 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   arb cards with a "minute scan" pill, Bet slip / Open buttons and Log both legs; a find with a sportsbook leg that was not
   re-read says "check <book>'s price first". Alerted ones: run_watch keeps them HIT_MIN 15 minutes (state hits, arbscan.hits)
   and run._arb_minute writes pre/arbsent when the list changes. The Arbs tab has a line "Minute scan on: n sides ... Ns ago".
+  Polymarket legs: the fast read has their price but no size, so run_watch reads the leg's book first (arbscan._poly_sizes ->
+  polydepth.depth on the leg's pm slug; the book's price and dollars replace the read's) and holds the alert when the book can't be
+  read, holds under $50 or the pair no longer clears the bar; with both legs then read from exchanges the feed re-check is skipped.
   Record: arbscan.track follows each find from first pass to last (gone after GONE_MIN 3 without a read, or at the start) and
   run_watch appends it to track/arbscan/<PT day first seen>.jsonl {k, first, last, life, best, n, v, lg, mk, prop, lead, av, lab,
   sent}; arbscan.day_summary adds "Minute scan: n at 3%+ (m seen at 1%+), median life, k alerted" and the venue pairs to the
