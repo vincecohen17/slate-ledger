@@ -402,7 +402,7 @@ def arb_digest(data_dir, now, log=print):
         import arbscan
         ms = arbscan.day_summary(oppreport._jsonl(os.path.join(data_dir, "track", "arbscan", yday.strftime("%Y-%m-%d") + ".jsonl")), bar)
         if dg["seen"] or ms["seen"]:
-            _post(cfg, f"Arbs yesterday: {dg['n']} at {bar * 100:.0f}%+ ({yday.strftime('%a %b')} {yday.day})", "\n".join(dg["lines"] + ms["lines"]),
+            _post(cfg, f"Arbs yesterday: {dg['n']} held up at {bar * 100:.0f}%+ ({yday.strftime('%a %b')} {yday.day})", "\n".join(dg["lines"] + ms["lines"]),
                   tags="bar_chart", priority=2, click=cfg.get("click", "https://slate-ledger.web.app") + "/#/bet/arbs")
             n = 1
         st["digestDay"] = pt.strftime("%Y-%m-%d")

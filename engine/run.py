@@ -2254,6 +2254,11 @@ def publish(game_docs, prop_docs, status, stamp):
             sport_of = {g["id"]: g.get("sport") for g in game_docs}
             sport_of.update({p["id"]: p.get("sport") for p in prop_docs if p.get("sport")})
             oppverify.run(opp_list, sport_of, DATA_DIR, NOW, log=log)
+            try:        # the record counts what passed this check, not what only looked confirmed on the board
+                import oppreport
+                oppreport.arb_checked(DATA_DIR, opp_list, NOW)
+            except Exception as e:
+                log(f"arb record stamp failed: {type(e).__name__}: {str(e)[:80]}")
             opp_list.sort(key=lambda o: (not o.get("confirmed"), -(o.get("score") or 0)))
         except Exception as e:
             log(f"opp verify failed: {type(e).__name__}: {str(e)[:80]}")

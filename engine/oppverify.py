@@ -21,13 +21,16 @@ from datetime import datetime, timezone
 import config as C
 import oddsmath as M
 
-VERIFY_MAX = 8            # candidates re-checked per run (best first)
+VERIFY_MAX = 12           # candidates re-checked per run (sportsbook pairs first, then best first; 8 until Dec 23)
+PM_MAX = 25               # Polymarket books read per run before any credit is spent (one gateway call every 2 s)
+PM_FAIL_MIN = 30          # a pair that failed on Polymarket's own book keeps that verdict this long
+NEED = 50                 # dollars a Polymarket leg must fill; it is priced where that much is on offer
 VERIFY_DAY_MAX = 3000     # credits a Pacific day (latest/oppverify_state.json); a check is 1-2 credits
 RECHECK_MIN = 8           # a key verified this recently keeps its stamp
 MIN_ARB, MIN_MIDDLE = 0.01, 0.02      # only what could alert (alerts.py minArb / minMiddle defaults) is worth a credit
 VERIFY_MIN_ARB = 0.003    # an arb still has to lock at least this much at the re-pulled prices
 # reasons a fresh re-pull answers; the others (proxy venue, suspect, thin, bad check-in record, moving market) stay
-FRESH_WHY = ("seen on one pull so far", "our prices are ", "hasn't updated this price")
+FRESH_WHY = ("seen on one pull so far", "our prices are ", "hasn't updated this price", "Polymarket US size not read")
 
 
 def _state(data_dir, day):
@@ -57,7 +60,9 @@ def candidates(opps):
         if any(not w.startswith("market on the move") for w in other):
             continue        # a venue with a poor check-in record: a re-pull can't fix that
         out.append(o)
-    out.sort(key=lambda o: -(o.get("score") or 0))
+    # pairs with no Polymarket leg first: they are the ones a feed re-pull can prove, and a Polymarket price is its top of book
+    # until its book is read (free, before any credit: _poly_first)
+    out.sort(key=lambda o: (any(l.get("book") == "polymarket_us" for l in o.get("legs") or []), -(o.get("score") or 0)))
     return out
 
 
@@ -126,12 +131,49 @@ def _poly_books(payload, o, quotes, gw, log=print):
     for l, q in zip(o["legs"], quotes):
         if l.get("book") != "polymarket_us" or q is None:
             continue
-        slug = slug or polydepth.slug_from_payload(payload)
-        d = polydepth.leg_depth(gw, slug, l, o.get("player")) if slug else None
+        if l.get("pm"):
+            d = polydepth.pm_depth(gw, l["pm"], NEED)
+        else:
+            slug = slug or polydepth.slug_from_payload(payload)
+            d = polydepth.leg_depth(gw, slug, l, o.get("player"), NEED) if slug else None
         if d:
-            q.update(cost=d["cost"], am=d["am"], avail=d["avail"], avail1c=d["avail1c"], availSrc="book")
+            q.update(cost=d["cost"], am=d["am"], avail=d["avail"], avail1c=d["avail1c"], availSrc="book",
+                     **({"walked": True, "top": d["top"]} if d.get("walked") else {}))
         elif q.get("avail") is None:
             q["sizeUnknown"] = True
+
+
+def _walk_note(name, q):
+    return f"{name} fills ${NEED} only at {q['am']:+d} (its top price holds ${q['top']['avail']:,.0f})"
+
+
+def _poly_first(o, gw, now):
+    """an arb with a Polymarket leg, before any feed credit: read that leg's book and price it where NEED dollars fill, the
+    other leg at the board's price. A failed verdict (the pair no longer locks there, or the whole book is too thin) is
+    returned and the feed is never asked; None = it still locks (or the book can't be read): go on to the full re-check."""
+    import polydepth
+    S, legs, note, thin = 0.0, [], [], None
+    for l in o["legs"]:
+        if l.get("book") == "polymarket_us" and l.get("pm"):
+            d = polydepth.pm_depth(gw, l["pm"], NEED)
+            if not d:
+                return None
+            S += d["cost"]
+            legs.append({"book": l["book"], "cost": d["cost"], "am": d["am"], "avail": d["avail"], "availSrc": "book",
+                         **({"walked": True, "top": d["top"]} if d.get("walked") else {})})
+            name = l.get("name") or "Polymarket US"
+            if d["avail"] < NEED:
+                thin = f"{name} only has ${d['avail']:,.0f} within reach of this price"
+            elif d.get("walked"):
+                note.append(_walk_note(name, legs[-1]))
+        else:
+            S += 1 / l["dec"]
+            legs.append({"book": l["book"], "cost": round(1 / l["dec"], 4), "am": l.get("am")})
+    p = 1 / S - 1
+    if not thin and p >= VERIFY_MIN_ARB:
+        return None
+    why = thin or ((", ".join(note) or "prices moved") + f": {p * 100:+.1f}% there")
+    return {"profit": round(p, 4), "at": now.isoformat(), "ok": False, "why": why, "legs": legs, "src": "book"}
 
 
 def _size_ok(o, quotes):
@@ -160,7 +202,8 @@ def judge(o, quotes):
     if o["kind"] == "arb":
         p = 1 / S - 1
         if p < VERIFY_MIN_ARB:
-            moved = [f"{n} now {q['am']:+d}" for n, q, l in zip(names, quotes, o["legs"]) if abs(q["cost"] - 1 / l["dec"]) > 0.002]
+            moved = [_walk_note(n, q) if q.get("walked") else f"{n} now {q['am']:+d}"
+                     for n, q, l in zip(names, quotes, o["legs"]) if abs(q["cost"] - 1 / l["dec"]) > 0.002]
             return False, {"profit": round(p, 4)}, "prices moved: " + (", ".join(moved) or "the pair no longer locks")
         return True, {"profit": round(p, 4)}, ""
     ev = (1 - S) + (o.get("pMiddle") or 0)
@@ -171,7 +214,7 @@ def judge(o, quotes):
     return True, {"ev": round(ev, 4), "worst": round(1 - S, 4)}, ""
 
 
-def run(opps, sport_of, data_dir, now, key=None, log=print, api=None):
+def run(opps, sport_of, data_dir, now, key=None, log=print, api=None, gw=None):
     """Re-check the best candidates; stamps o['verified'] and fixes o['why'] / o['confirmed'] in place. Returns n checked."""
     key = key or os.environ.get("ODDS_API_KEY")
     if not opps or not (key or api):
@@ -184,15 +227,28 @@ def run(opps, sport_of, data_dir, now, key=None, log=print, api=None):
     if api is None:
         from api import OddsAPI
         api = OddsAPI(key, max_credits=max(0, VERIFY_DAY_MAX - st["credits"]))
-    n = 0
+    n = npm = nbook = 0
     import polydepth
-    gw = polydepth.Gateway(max_calls=VERIFY_MAX * 3 + 4, log=log)
+    gw = gw or polydepth.Gateway(max_calls=PM_MAX + VERIFY_MAX * 2 + 4, log=log)
     for o in candidates(opps):
         k = o.get("key") or ""
         prev = seen.get(k)
-        if prev and (now - datetime.fromisoformat(prev["at"])).total_seconds() < RECHECK_MIN * 60:
+        keep = PM_FAIL_MIN if prev and prev.get("src") == "book" and not prev.get("ok") else RECHECK_MIN
+        if prev and (now - datetime.fromisoformat(prev["at"])).total_seconds() < keep * 60:
             _apply(o, prev)
             continue
+        if o["kind"] == "arb" and any(l.get("book") == "polymarket_us" and l.get("pm") for l in o["legs"]):
+            if npm >= PM_MAX:
+                o.setdefault("why", []).append("not re-checked yet (more on the board than one run checks)")
+                o["confirmed"] = False
+                continue
+            npm += 1
+            ver = _poly_first(o, gw, now)
+            if ver:                 # settled on Polymarket's own book: no credit, no re-check slot
+                nbook += 1
+                seen[k] = ver
+                _apply(o, ver)
+                continue
         if n >= VERIFY_MAX:
             o.setdefault("why", []).append("not re-checked yet (more on the board than one run checks)")
             o["confirmed"] = False
@@ -225,9 +281,9 @@ def run(opps, sport_of, data_dir, now, key=None, log=print, api=None):
         json.dump(st, open(fn, "w"), separators=(",", ":"))
     except Exception:
         pass
-    if n:
+    if n or nbook:
         log(f"opp verify: {n} re-checked live, {sum(1 for o in opps if (o.get('verified') or {}).get('ok'))} still there; "
-            f"{st['credits']} credits today")
+            f"{nbook} of {npm} Polymarket pairs dropped on its own book (no money where they locked); {st['credits']} credits today")
     return n
 
 

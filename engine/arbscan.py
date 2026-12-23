@@ -20,7 +20,7 @@ NEAR = 0.03             # watch a row when exchange side + best opposite side is
 MAX_ROWS = 300
 AHEAD_H = 24
 PROXY = {"draftkings", "fanduel"}       # DK Predictions / FanDuel Predicts prices are borrowed from their sportsbooks (opps.PROXY)
-CHECKS_A_PASS = 3
+CHECKS_A_PASS = 4
 DAY_MAX = 500           # feed credits a Pacific day for re-checks (1 each)
 MIN_FILL = 50           # dollars on offer at the exchange leg, when the venue reports it
 RETRY_MIN = 20
@@ -100,6 +100,9 @@ def watch(game_docs, prop_docs, now_iso, near=NEAR, max_rows=MAX_ROWS):
                             # closest first; a sportsbook on the other side ranks half a cent ahead (its price is the one
                             # no free read can refresh, and Bovada pairs are the ones Vince bets)
                             "_gap": 1 - pe["cost"] - p2["cost"] + (0 if q2["book"] in direct.VENUES else 0.005),
+                            # a Polymarket leg's price is its top of book, size unread (Dec 23: 40 of 40 such "arbs" failed
+                            # their re-check): those pairs take the slots the other pairs leave
+                            "_pm": "polymarket_us" in (v, q2["book"]),
                             "w": {"o": o, "o2": o2, "c0": pe["cost"], "ob": q2["book"], "on": q2.get("name") or q2["book"], "oc": p2["cost"],
                                   "oam": p2.get("allInAm", p2.get("am")), "sp": d.get("sport"), "g": d["id"], "lg": d.get("league"),
                                   "mu": f"{d.get('away')} @ {d.get('home')}", "t": d.get("commence"), "mk": mk, "pt": pt, "pl": player, "tm": team,
@@ -107,9 +110,9 @@ def watch(game_docs, prop_docs, now_iso, near=NEAR, max_rows=MAX_ROWS):
                                   "vl": links.get(v), "ovl": links.get(q2["book"]), "p": own(o), "p2": own(o2), **({"oid": oid} if oid else {}),
                                   # the other leg's own watch row, when it is an exchange too: its fresh price beats the stored one
                                   **({"ok": f"{stem}|{o2}|{q2['book']}"} if q2["book"] in direct.VENUES else {})}})
-    out.sort(key=lambda x: -x["_gap"])
+    out.sort(key=lambda x: (x["_pm"], -x["_gap"]))
     for x in out:
-        x.pop("_gap")
+        x.pop("_gap"), x.pop("_pm")
     return out[:max_rows]
 
 
@@ -153,7 +156,8 @@ def candidates(src, q, now_iso, bar=0.01):
                     "gameId": w["g"], "league": w["lg"], "sport": w["sp"],
                     "matchup": w["mu"], "commence": w["t"], "market": w["mk"], "point": w["pt"], "player": w["pl"], "team": w.get("tm"),
                     "stakes": [round(v["c"] / tot, 4), round(oc / tot, 4)], "legs": [leg, leg2]})
-    out.sort(key=lambda x: -x["profit"])
+    # sized pairs first: a Polymarket leg with no size read is a top-of-book price until its book is read (run_watch does that)
+    out.sort(key=lambda x: (any(l["book"] == "polymarket_us" and l.get("avail") is None for l in x["legs"]), -x["profit"]))
     return out
 
 
@@ -188,11 +192,12 @@ def recheck(cand, payload, bar):
             "why": "" if profit >= bar else f"{name} moved to {oc * 100:.1f}c: {profit * 100:+.1f}% now"}
 
 
-def fresh(st, cands, now_iso, min_profit):
-    """the candidates at the bar that were not handled in the last 6 hours (marks them handled)"""
+def fresh(st, cands, now_iso, min_profit, limit=None):
+    """the candidates at the bar that were not handled in the last 6 hours, at most `limit` of them, in the order given
+    (marks the ones returned as handled; the rest wait for the next pass)"""
     cut = (datetime.fromisoformat(now_iso.replace("Z", "+00:00")) - timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M:%SZ")
     seen = st["seen"] = {k: t for k, t in (st.get("seen") or {}).items() if t > cut}
-    out = [c for c in cands if c["profit"] >= min_profit and c["k"] not in seen]
+    out = [c for c in cands if c["profit"] >= min_profit and c["k"] not in seen][:limit]
     for c in out:
         seen[c["k"]] = now_iso
     return out
@@ -279,7 +284,7 @@ def _poly_sizes(c, gw):
         if not l.get("pm"):
             return False
         slug, _, side = l["pm"].rpartition(":")
-        d = polydepth.depth(gw.book(slug), side == "long")
+        d = polydepth.depth(gw.book(slug), side == "long", MIN_FILL)      # priced where MIN_FILL dollars fill, not at a top holding cents
         if not d or d["avail"] < MIN_FILL:
             return False
         l.update(cost=d["cost"], dec=round(1 / d["cost"], 4), am=d["am"], avail=d["avail"])
@@ -307,7 +312,7 @@ def run_watch(data_dir, now, arbs, api, log=print, gw=None):
     ended = track(st, arbs, now)
     live = [c for c in arbs if c.get("av") is None or c["av"] >= MIN_FILL] if cfg.get("topic") and cfg.get("minuteScan") is not False else []
     st.setdefault("seen", {})
-    for c in fresh(st, live, now_iso, bar)[:CHECKS_A_PASS]:
+    for c in fresh(st, live, now_iso, bar, limit=CHECKS_A_PASS):
         if st.get("used", 0) >= DAY_MAX:
             break
         try:

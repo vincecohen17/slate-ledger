@@ -167,8 +167,11 @@ def find(markets, leg, player=None):
     return None, None
 
 
-def depth(book, long):
-    """{px, cost, avail, avail1c} for buying the given side of a book, or None if that side is empty"""
+def depth(book, long, need=None):
+    """{px, cost, avail, avail1c} for buying the given side of a book, or None if that side is empty. With need (dollars) and
+    less than that at the best price, the leg is priced where `need` actually fills: px / cost / am are the worst level
+    reached, avail the dollars up to it, walked True and top {px, avail, am} what the top of book was (Dec 23: the top price
+    of a Polymarket prop often holds a share or two, and every "arb" built on it failed its re-check)"""
     if not book:
         return None
     lv = []
@@ -191,20 +194,37 @@ def depth(book, long):
     at = sum(q * p for p, q in lv if p <= px + 1e-9)
     near = sum(q * p for p, q in lv if p <= px + TOL + 1e-9)
     cost = M.all_in_prob(px, "polymarket")
-    return {"px": round(px, 4), "cost": round(cost, 4), "am": M.american_from_prob(cost), "avail": int(at), "avail1c": int(near)}
+    out = {"px": round(px, 4), "cost": round(cost, 4), "am": M.american_from_prob(cost), "avail": int(at), "avail1c": int(near)}
+    if need and at < need and len(lv) > 1:
+        cum, last = 0.0, px
+        for p, q in lv:
+            cum, last = cum + q * p, p
+            if cum >= need:
+                break
+        if last > px + 1e-9:
+            c2 = M.all_in_prob(last, "polymarket")
+            out.update(px=round(last, 4), cost=round(c2, 4), am=M.american_from_prob(c2), avail=int(cum), walked=True,
+                       top={"px": round(px, 4), "avail": int(at), "am": M.american_from_prob(cost)})
+    return out
 
 
-def leg_depth(gw, slug, leg, player=None):
+def leg_depth(gw, slug, leg, player=None, need=None):
     """the book behind one Polymarket leg: {px, cost, am, avail, avail1c, mslug} or None (no slug / no match / no book)"""
     if not slug:
         return None
     m, long = find(gw.event(slug), leg, player)
     if not m:
         return None
-    d = depth(gw.book(m["slug"]), long)
+    d = depth(gw.book(m["slug"]), long, need)
     if d:
         d["mslug"] = m["slug"]
     return d
+
+
+def pm_depth(gw, pm, need=None):
+    """the same from a leg's own id ("<market slug>:long|short", stamped by the direct read): no event lookup, one book call"""
+    slug, _, side = (pm or "").rpartition(":")
+    return depth(gw.book(slug), side == "long", need) if slug else None
 
 
 def annotate_edges(edges, data_dir, now, gw=None, top=12, log=print):

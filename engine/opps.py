@@ -376,6 +376,12 @@ def _moves(data_dir, now):
     return out
 
 
+def unsized(legs):
+    """names of the Polymarket legs whose size was never read. The feed sends Polymarket bet limits on main lines only, and the
+    direct read has a price but no size: such a price is its top of book, which on props often holds a share or two"""
+    return [l.get("name") or "Polymarket US" for l in legs or [] if l.get("book") == "polymarket_us" and l.get("avail") is None]
+
+
 def annotate(opps, data_dir, now, db=None, log=print):
     import json
     import os
@@ -419,6 +425,8 @@ def annotate(opps, data_dir, now, db=None, log=print):
             why.append("too good to be true (8%+, or a leg 12+ pts off fair)")
         if o.get("thin"):
             why.append("thin: under $50 fills in all")
+        if unsized(o["legs"]):      # not an arb until the re-check has read its book (oppverify prices it where $50 fills)
+            why.append("Polymarket US size not read yet: its top price can hold cents")
         trust = 1.0
         for l in o["legs"]:
             r = rep.get((l["book"], _kind_of(o)))

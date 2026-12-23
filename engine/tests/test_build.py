@@ -702,6 +702,77 @@ def test_polymarket_depth_from_book():
     assert not ok and "couldn't read" in why
     assert V._size_ok(o, [{"cost": 0.14, "avail": 200}, {"cost": 0.86, "avail": 300}])[0]
 
+def test_polymarket_fill_price():
+    """Dec 23 (Vince: 100+ arbs on the morning digest, 2 alerts). Overnight every re-checked arb with a Polymarket leg (40 of 40)
+    failed the same way: the price on the board was Polymarket's top of book, and that top held under a dollar. A Polymarket leg
+    is now priced where $50 actually fills; pairs that stop locking there are dropped before any feed credit is spent, so the
+    re-check's slots go to the pairs that can pay, sportsbook pairs first."""
+    import polydepth as P
+    import oppverify as V
+    import opps as OP
+    from datetime import datetime, timezone
+    L = lambda px, qty: {"px": {"value": str(px)}, "qty": str(qty)}
+    book = {"offers": [L(0.40, 1), L(0.43, 300), L(0.50, 1000)], "bids": [L(0.30, 2), L(0.20, 900)]}
+    d = P.depth(book, True)
+    assert d["px"] == 0.40 and d["avail"] == 0 and "walked" not in d                    # the top of book, as before
+    d = P.depth(book, True, need=50)
+    assert d["px"] == 0.43 and d["avail"] == 129 and d["walked"] and d["top"]["px"] == 0.40 and d["top"]["avail"] == 0, d
+    assert abs(d["cost"] - M.all_in_prob(0.43, "polymarket")) < 1e-4
+    d = P.depth(book, False, need=50)                                                   # short side: 1 - bid; 2 shares at 70c, then 80c
+    assert d["px"] == 0.80 and d["avail"] == 721 and d["walked"] and d["top"]["px"] == 0.70, d
+    d = P.depth({"offers": [L(0.40, 500)], "bids": []}, True, need=50)
+    assert d["px"] == 0.40 and d["avail"] == 200 and "walked" not in d                  # enough at the top: nothing to walk
+    d = P.depth({"offers": [L(0.40, 1), L(0.41, 3)], "bids": []}, True, need=50)
+    assert d["avail"] == 1 and d["px"] == 0.41 and d["walked"]                          # the whole book holds $1.63: still too thin
+    now = datetime(2026, 12, 23, 10, 0, tzinfo=timezone.utc)
+    def arb(key, score, a, b, pm=None):
+        legs = [{"book": a[0], "name": a[0].title(), "market": "player_points", "side": "Over", "point": 20.5, "dec": round(1 / a[1], 4), "am": 100, **({"pm": pm} if pm else {})},
+                {"book": b[0], "name": b[0].title(), "market": "player_points", "side": "Under", "point": 20.5, "dec": round(1 / b[1], 4), "am": 100}]
+        return {"kind": "arb", "key": key, "gameId": "g1", "player": "A Player", "market": "player_points", "score": score,
+                "profit": round(1 / (a[1] + b[1]) - 1, 4), "why": ["seen on one pull so far"], "legs": legs, "stakes": [0.5, 0.5]}
+    top = M.all_in_prob(0.40, "polymarket")
+    dust = arb("dust", 0.09, ("polymarket_us", top), ("novig", 0.55), pm="m-dust:long")          # locks at the top price only
+    real = arb("real", 0.08, ("polymarket_us", top), ("prophetx", 0.50), pm="m-real:long")       # still locks where $50 fills
+    book2 = arb("bov", 0.03, ("prophetx", 0.47), ("bovada", 0.50))
+    out = lambda name, dec, **k: {"name": name, "description": "A Player", "point": 20.5, "price": dec, **k}
+    payload = {"bookmakers": [
+        {"key": "polymarket_us", "markets": [{"key": "player_points", "last_update": "2026-12-23T09:59:30Z", "outcomes": [out("Over", 2.3)]}]},
+        {"key": "prophetx", "markets": [{"key": "player_points", "last_update": "2026-12-23T09:59:30Z", "outcomes": [out("Over", 2.2, bet_limit=400), out("Under", 2.06, bet_limit=400)]}]},
+        {"key": "novig", "markets": [{"key": "player_points", "last_update": "2026-12-23T09:59:30Z", "outcomes": [out("Under", 1.9, bet_limit=400)]}]},
+        {"key": "bovada", "markets": [{"key": "player_points", "last_update": "2026-12-23T09:59:30Z", "outcomes": [out("Under", 2.0)]}]}]}
+    class Api:
+        used_run, calls = 0, []
+        def event_odds(self, sport, gid, markets, regions=None, bookmakers=None):
+            self.calls.append(tuple(bookmakers)); self.used_run += 1
+            return payload
+    class Gw:
+        asked = []
+        def book(self, mslug):
+            self.asked.append(mslug)
+            return {"m-dust": book, "m-real": {"offers": [L(0.40, 1), L(0.41, 600)], "bids": []}}.get(mslug)
+        def event(self, slug): return []
+    import tempfile
+    dd = tempfile.mkdtemp(); os.makedirs(os.path.join(dd, "latest"))
+    opps = [dust, real, book2]
+    assert [o["key"] for o in V.candidates(opps)] == ["bov", "dust", "real"]               # the sportsbook pair first, whatever its score
+    n = V.run(opps, {"g1": "basketball_nba"}, dd, now, api=Api(), gw=Gw())
+    assert Api.calls == [("bovada", "prophetx"), ("polymarket_us", "prophetx")] and n == 2, Api.calls       # no credit spent on the dust pair
+    assert not dust["verified"]["ok"] and "fills $50 only at" in dust["verified"]["why"] and "holds $0" in dust["verified"]["why"], dust["verified"]
+    assert not dust["confirmed"] and dust["verified"]["src"] == "book"
+    fill = M.all_in_prob(0.41, "polymarket")
+    assert real["verified"]["ok"] and real["confirmed"] and abs(1 / real["legs"][0]["dec"] - fill) < 1e-3 and real["legs"][0]["avail"] == 246, real["legs"][0]
+    assert abs(real["profit"] - (1 / (fill + 1 / 2.06 * (1 + 0)) - 1)) < 0.02 and real["profit"] > 0.03
+    assert book2["verified"]["ok"] and book2["confirmed"]
+    # a dust verdict is kept for half an hour, so the same phantom is not re-read every run while others wait
+    again = arb("dust", 0.09, ("polymarket_us", top), ("novig", 0.55), pm="m-dust:long")
+    Gw.asked.clear()
+    V.run([again], {"g1": "basketball_nba"}, dd, now.replace(minute=20), api=Api(), gw=Gw())
+    assert Gw.asked == [] and not again["verified"]["ok"] and len(Api.calls) == 2
+    # the board itself: a Polymarket leg whose size was never read is not a confirmed arb until the re-check has read its book
+    assert V.FRESH_WHY[-1].startswith("Polymarket US size") and OP.unsized([dust["legs"][0]]) == [dust["legs"][0]["name"]] and OP.unsized([{**dust["legs"][0], "avail": 120}]) == []
+    assert OP.unsized(book2["legs"]) == []
+
+
 def test_venue_ids():
     """edges and arb legs carry the venue's own ids, so a price can be re-read and a bet slip opened without matching"""
     pr = {"Over": {"nid": "aaa", "cost": 0.5}, "Under": {"nid": "bbb", "cost": 0.52}}
@@ -1248,15 +1319,44 @@ def test_arb_digest():
             row("2026-12-21T21:00:00+00:00", ["bovada", "kalshi"], None, 30, 100, 3, conf=False, who="F"),   # never confirmed
             row("2026-12-21T21:00:00+00:00", ["fanduel", "prophetx"], 0.05, 30, 100, 3, k="middle")]    # a middle, not an arb
     dg = OR.day_digest(rows, 0.03)
-    assert dg["n"] == 5 and dg["seen"] == 7 and dg["conf"] == 6            # one opportunity counts once, however often it came back
-    assert dg["pairs"][0] == {"k": "Bovada + Novig", "n": 2, "life": 35.0, "stake": 500.0} and dg["pairs"][1]["k"] == "Novig + Polymarket US" and dg["pairs"][1]["n"] == 2
-    assert dg["pairs"][2] == {"k": "Bovada + Polymarket US", "n": 1, "life": 50, "stake": None}      # $0 on the record = size never read
-    assert dg["parts"] == {"12-6 AM": 2, "6 AM-noon": 0, "noon-6 PM": 3, "6 PM-12": 0}                 # by when it was first seen
-    assert dg["leads"] == {"Under 1 h": 1, "1-6 h": 2, "6-24 h": 2}
+    # Dec 23: rows from before the live check was recorded count only without a Polymarket leg (every one of those re-checked
+    # that night failed: no money at the price), so A, B and D are in "did not survive", not in the count
+    assert dg["n"] == 2 and dg["seen"] == 7 and dg["conf"] == 6            # one opportunity counts once, however often it came back
+    assert dg["pairs"] == [{"k": "Bovada + Novig", "n": 2, "life": 35.0, "stake": 500.0}]
+    assert dg["parts"] == {"12-6 AM": 0, "6 AM-noon": 0, "noon-6 PM": 2, "6 PM-12": 0}                 # by when it was first seen
+    assert dg["leads"] == {"Under 1 h": 1, "1-6 h": 1}
     assert dg["best"]["bestConf"] == 0.062
     text = "\n".join(dg["lines"])
-    assert "Bovada + Novig 2" in text and "6.2%" in text and "Top Arb" in text and "$700" in text and "12-6 AM 2" in text
-    assert "size unknown" in text and "$0" not in text
+    assert "Bovada + Novig 2" in text and "6.2%" in text and "Top Arb" in text and "$700" in text and "noon-6 PM 2" in text
+    assert "4 more showed 3%+ on the board and did not pass a live check (3 with a Polymarket price" in text and dg["failed"] == 4 and dg["pmFailed"] == 3, text
+    # rows written once the check is recorded: only a pair that passed its live re-check at the bar counts, at the re-checked numbers
+    new = [dict(row("2026-12-23T09:00:00+00:00", ["bovada", "prophetx"], 0.07, 30, 900, 15, who="Passed"), ok=True, bestOk=0.052, msOk=310, fail=None),
+           dict(row("2026-12-23T09:10:00+00:00", ["novig", "polymarket_us"], None, 60, None, 15, conf=False, who="Dust"), ok=False, bestOk=None, fail="pm", best=0.09),
+           dict(row("2026-12-23T09:20:00+00:00", ["polymarket_us", "prophetx"], 0.05, 45, 200, 15, who="PolyReal"), ok=True, bestOk=0.034, msOk=120, fail=None),
+           dict(row("2026-12-23T09:30:00+00:00", ["bovada", "novig"], 0.04, 12, 500, 15, who="Moved"), ok=False, bestOk=None, fail="moved"),
+           dict(row("2026-12-23T09:40:00+00:00", ["bovada", "novig"], None, 5, None, 15, conf=False, who="Unchecked"), ok=False, bestOk=None, fail=None, best=0.04)]
+    dn = OR.day_digest(new, 0.03)
+    assert dn["n"] == 2 and dn["failed"] == 3 and dn["pmFailed"] == 1 and dn["best"]["key"].split("|")[1] == "Passed"
+    tn = "\n".join(dn["lines"])
+    assert "5.2%" in tn and "7.0%" not in tn and "$310" in tn and "Bovada + ProphetX 1" in tn and "Polymarket US + ProphetX 1" in tn
+    assert "3 more showed 3%+ on the board and did not pass a live check (1 with a Polymarket price" in tn
+    # the stamp itself: after the re-check, the open entry carries what passed (or why it failed) into the day's record
+    dd2 = tempfile.mkdtemp(); os.makedirs(os.path.join(dd2, "latest"))
+    json.dump({"k1": {"first": "t", "pulls": 2, "last": "t", "k": "arb", "conf": False, "bestConf": None, "best": 0.08},
+               "k2": {"first": "t", "pulls": 1, "last": "t", "k": "arb", "conf": False, "best": 0.09},
+               "k3": {"first": "t", "pulls": 1, "last": "t", "k": "arb", "conf": True, "best": 0.05, "ok": True, "bestOk": 0.04, "msOk": 90}},
+              open(os.path.join(dd2, "latest", "opps_seen.json"), "w"))
+    n_st = OR.arb_checked(dd2, [
+        {"key": "k1", "kind": "arb", "profit": 0.051, "maxStake": 240, "maxProfit": 12.2, "confirmed": True, "verified": {"ok": True, "profit": 0.051}},
+        {"key": "k2", "kind": "arb", "profit": 0.09, "confirmed": False, "verified": {"ok": False, "why": "Polymarket US fills $50 only at -520 (its top price holds $0): -2.1% there", "src": "book"}},
+        {"key": "k3", "kind": "arb", "profit": 0.03, "confirmed": False, "verified": {"ok": False, "why": "prices moved: Bovada now -125"}},
+        {"key": "k9", "kind": "arb", "profit": 0.03, "verified": {"ok": True, "profit": 0.03}}])
+    st2 = json.load(open(os.path.join(dd2, "latest", "opps_seen.json")))
+    assert n_st == 3 and st2["k1"]["ok"] and st2["k1"]["bestOk"] == 0.051 and st2["k1"]["msOk"] == 240 and st2["k1"]["conf"] and st2["k1"]["bestConf"] == 0.051
+    assert st2["k2"]["ok"] is False and st2["k2"]["fail"] == "pm" and st2["k3"]["ok"] and st2["k3"]["bestOk"] == 0.04 and st2["k3"]["fail"] == "moved"
+    prev = st2["k1"]            # and the stamps ride from one run's entry to the next
+    ent = OR.arb_ent({"kind": "arb", "profit": 0.02, "legs": [{"book": "novig"}, {"book": "bovada"}], "confirmed": False}, prev, {"first": "t", "pulls": 3, "last": "t2"}, datetime(2026, 12, 23, 10, 0, tzinfo=timezone.utc))
+    assert ent["ok"] and ent["bestOk"] == 0.051 and ent["msOk"] == 240
     assert OR.day_digest([], 0.03)["n"] == 0
     d = tempfile.mkdtemp()
     os.makedirs(os.path.join(d, "latest")); os.makedirs(os.path.join(d, "track", "arbs"))
@@ -1269,7 +1369,7 @@ def test_arb_digest():
     try:
         assert A.arb_digest(d, datetime(2026, 12, 22, 14, 30, tzinfo=timezone.utc)) == 0 and not sent        # 6:30 AM Pacific: quiet hours
         assert A.arb_digest(d, datetime(2026, 12, 22, 15, 40, tzinfo=timezone.utc)) == 1                     # 7:40 AM: yesterday's digest
-        assert "5 at 3%+" in sent[0][0] and "Bovada + Novig 2" in sent[0][1], sent
+        assert "2 held up at 3%+" in sent[0][0] and "Bovada + Novig 2" in sent[0][1], sent
         assert A.arb_digest(d, datetime(2026, 12, 22, 18, 0, tzinfo=timezone.utc)) == 0 and len(sent) == 1   # once a day
         A._cfg = lambda _d: {"topic": "t", "digest": False}
         assert A.arb_digest(d, datetime(2026, 12, 23, 16, 0, tzinfo=timezone.utc)) == 0 and len(sent) == 1   # switched off
@@ -1472,6 +1572,21 @@ def test_minute_arb_scan():
     c2 = AS.candidates(s2, q2, now)
     assert len(c2) == 1 and c2[0]["both"] and abs(c2[0]["profit"] - (1 / 0.97 - 1)) < 1e-6 and c2[0]["av"] == 90, c2
     assert {l["book"] for l in c2[0]["legs"]} == {"novig", "kalshi"} and all(l["exch"] for l in c2[0]["legs"])
+    # Dec 23: a Polymarket side has a price but no size in the fast read (its top of book often holds cents), so pairs with one
+    # rank behind sized pairs however big they look, and only the pairs actually taken for a re-check are marked handled
+    pmq = quote("polymarket_us", "exchange", 0.40, 0.45, pm="m-x")
+    pmq["prices"]["Over"]["pm"], pmq["prices"]["Under"]["pm"] = "m-x:long", "m-x:short"
+    rowp = {"player": "Poly Guy", "point": 3.5, "outcomes": ["Over", "Under"], "fair": {"Over": 0.5, "Under": 0.5},
+            "quotes": [quote("novig", "exchange", 0.53, 0.53, nid="p-over", onid="p-under"), pmq]}
+    wp = AS.watch([], [doc("g1", "2026-12-23T03:40:00Z", [rowp, row])], now)
+    assert wp[0]["k"] == "w|g1|player_points|10.5|Dan Gafford|Over|novig" and len(wp) == 5, [x["k"] for x in wp]      # 1c from an arb beats a "7c through" pair with a Polymarket leg
+    sp_ = FB.source([], [], now, watch=wp)
+    cp = AS.candidates(sp_, {x["k"]: {"c": x["w"]["c0"] - 0.045, **({"av": 200} if x["book"] != "polymarket_us" else {})} for x in wp}, now)
+    assert [("polymarket_us" in (c_["legs"][0]["book"], c_["legs"][1]["book"])) for c_ in cp] == [False, True, True], [(c_["k"], c_["profit"]) for c_ in cp]
+    assert cp[1]["profit"] > cp[0]["profit"]
+    stf = {}
+    assert [c_["k"] for c_ in AS.fresh(stf, cp, now, 0.02, limit=1)] == [cp[0]["k"]] and list(stf["seen"]) == [cp[0]["k"]]
+    assert [c_["k"] for c_ in AS.fresh(stf, cp, now, 0.02, limit=1)] == [cp[1]["k"]]
     # each arb alerts once, and only while the day's re-check budget lasts
     st = {}
     assert AS.fresh(st, c, "2026-12-23T01:01:00Z", min_profit=0.02) == c and AS.fresh(st, c, "2026-12-23T01:02:00Z", min_profit=0.02) == []

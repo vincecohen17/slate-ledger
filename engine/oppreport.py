@@ -97,12 +97,29 @@ def day_digest(rows, bar=0.03):
             continue
         o["conf"] = bool(o.get("conf") or r.get("conf"))
         o["bestConf"] = max(o.get("bestConf") or 0, r.get("bestConf") or 0) or None
+        if "ok" in r or "ok" in o:
+            o["ok"] = bool(o.get("ok") or r.get("ok"))
+            o["bestOk"] = max(o.get("bestOk") or 0, r.get("bestOk") or 0) or None
+            o["msOk"] = max(o.get("msOk") or 0, r.get("msOk") or 0) or None
+            o["fail"] = o.get("fail") or r.get("fail")
         o["life"] = (o.get("life") or 0) + (r.get("life") or 0)
         o["ms"] = max(o.get("ms") or 0, r.get("ms") or 0) or None
         if r.get("first", "") < o.get("first", ""):
             o["first"], o["lead"] = r["first"], r.get("lead")
     arbs = list(by.values())
-    hit = [r for r in arbs if r.get("conf") and (r.get("bestConf") or 0) >= bar]
+    # a hit = it passed a live re-check at the bar (rows since Dec 23 carry ok / bestOk / msOk; the numbers shown are the
+    # re-checked ones). Older rows have no check on record: they count as before unless a leg is Polymarket's, whose board
+    # price was a top of book that held cents every time it was checked
+    for r in arbs:
+        if "ok" in r:
+            r["_hit"] = bool(r.get("ok")) and (r.get("bestOk") or 0) >= bar
+            if r["_hit"]:
+                r["bestConf"], r["ms"] = r["bestOk"], r.get("msOk")
+        else:
+            r["_hit"] = bool(r.get("conf")) and (r.get("bestConf") or 0) >= bar and "polymarket_us" not in (r.get("v") or [])
+    hit = [r for r in arbs if r["_hit"]]
+    failed = [r for r in arbs if not r["_hit"] and max(r.get("best") or 0, r.get("bestConf") or 0) >= bar]
+    pm_failed = [r for r in failed if r.get("fail") == "pm" or ("ok" not in r and "polymarket_us" in (r.get("v") or []))]
     pairs = {}
     for r in hit:
         pairs.setdefault(" + ".join(sorted(name(v) for v in r.get("v") or [])), []).append(r)
@@ -127,9 +144,12 @@ def day_digest(rows, bar=0.03):
         what = " ".join(x for x in [(who[0] if who else ""), str(best.get("mk") or "").replace("player_", "").replace("_", " ")] if x)
         lines.append(f"Best: {best['bestConf'] * 100:.1f}% {' + '.join(sorted(name(v) for v in best.get('v') or []))}, {what} ({best.get('lg')}), "
                      f"lasted {_dur(best.get('life'))}, up to {money(best.get('ms'))}")
-    lines.append(f"{len(arbs)} arbs seen in all, {sum(1 for r in arbs if r.get('conf'))} confirmed at any size.")
+    if failed:
+        lines.append(f"{len(failed)} more showed {bar * 100:.0f}%+ on the board and did not pass a live check"
+                     + (f" ({len(pm_failed)} with a Polymarket price that had no money behind it)" if pm_failed else "") + ".")
+    lines.append(f"{len(arbs)} arbs seen in all.")
     return {"n": len(hit), "seen": len(arbs), "conf": sum(1 for r in arbs if r.get("conf")), "pairs": pl, "parts": parts, "leads": leads,
-            "best": best, "lines": lines}
+            "best": best, "lines": lines, "failed": len(failed), "pmFailed": len(pm_failed)}
 
 
 # ---------------------------------------------------------------------------------------------------- arbs and middles
@@ -151,8 +171,41 @@ def arb_ent(o, prev, ent, now):
         "susp": bool(o.get("suspect")) and p.get("susp", True),
         "moving": bool(o.get("moving")) or p.get("moving", False),
         "off": max(p.get("off") or 0, max((l.get("off") or 0) for l in o.get("legs") or [{}])),
+        # what the live re-check found (arb_checked, after oppverify): ok = passed at least once, bestOk / msOk the best margin
+        # and stake at a passing check, fail = why the last failing one failed (pm | moved | gone | other)
+        "ok": bool(p.get("ok")), "bestOk": p.get("bestOk"), "msOk": p.get("msOk"), "fail": p.get("fail"),
     })
     return ent
+
+
+def arb_checked(data_dir, opps, now=None):
+    """after the live re-check (oppverify.run): stamp each open arb's record entry with what the check found, so the day's
+    record and the morning digest count pairs that passed a live check, not pairs that only looked confirmed on the board
+    (Dec 23: 73 "confirmed" 3%+ arbs overnight, 2 alerts; nearly all had a Polymarket top-of-book price holding under $1).
+    Returns entries stamped."""
+    fn = os.path.join(data_dir, "latest", "opps_seen.json")
+    try:
+        seen = json.load(open(fn))
+    except Exception:
+        return 0
+    n = 0
+    for o in opps or []:
+        v, ent = o.get("verified"), seen.get(o.get("key") or "")
+        if not v or ent is None:
+            continue
+        n += 1
+        if v.get("ok"):
+            val = o.get("profit") if o["kind"] == "arb" else o.get("ev")
+            ent.update(ok=True, bestOk=max(val or 0, ent.get("bestOk") or 0), msOk=max(o.get("maxStake") or 0, ent.get("msOk") or 0) or None,
+                       conf=True, bestConf=max(val or 0, ent.get("bestConf") or 0))
+        else:
+            why = v.get("why") or ""
+            ent["ok"] = bool(ent.get("ok"))
+            ent["fail"] = ("pm" if "Polymarket" in why else "moved" if "moved" in why or "no longer no-risk" in why or "edge is gone" in why
+                           else "gone" if "no longer lists" in why else "other")
+    if n:
+        json.dump(seen, open(fn, "w"), separators=(",", ":"))
+    return n
 
 
 def arb_close(data_dir, closed, now):

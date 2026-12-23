@@ -793,6 +793,36 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   run_watch appends it to track/arbscan/<PT day first seen>.jsonl {k, first, last, life, best, n, v, lg, mk, prop, lead, av, lab,
   sent}; arbscan.day_summary adds "Minute scan: n at 3%+ (m seen at 1%+), median life, k alerted" and the venue pairs to the
   morning digest. The record only runs while a watcher is up (it reads pre/arbfast once a minute, so lives are to the minute).
+- Why 100+ arbs on the digest and 2 alerts (Dec 23, Vince: "only a small fraction are getting to notif level. I need them right
+  away"). Three findings from the night of Dec 22-23, each fixed. (1) The count was wrong, not the alerts: 175 distinct 3%+ arbs
+  sat on the saved boards midnight-6 AM, ~150 with a Polymarket or DK / FanDuel proxy leg. All 40 Polymarket pairs that were
+  re-checked failed the same way ("only has $0 at this price"): the board's Polymarket price is its top of book (the direct
+  read has no size, the feed sends limits on main lines only) and that top held under a dollar. The record stamped them
+  "confirmed" before the re-check ran, and the digest counted that. Replayed the honest way: Dec 21 10, Dec 22 8 a day, almost
+  all Bovada + Novig / ProphetX / Kalshi. Now: opps.unsized -> an arb with a Polymarket leg of unread size is not confirmed
+  ("Polymarket US size not read yet", a FRESH_WHY the re-check clears); polydepth.depth(book, long, need) prices a leg where
+  $50 fills (walked, top {px, avail, am}; pm_depth reads by the leg's own pm id); oppverify._poly_first reads that book before
+  any credit and drops pairs that stop locking there ("fills $50 only at -520 (its top price holds $0): -2.1% there", verdict
+  src "book" kept PM_FAIL_MIN 30, PM_MAX 25 books a run, no re-check slot used); candidates go sportsbook pairs first;
+  VERIFY_MAX 8 -> 12 (66 arbs a night were "not re-checked yet"). oppreport.arb_checked (after oppverify.run) stamps the open
+  record entries ok / bestOk / msOk / fail (pm | moved | gone | other), carried by arb_ent; day_digest counts ok rows at the
+  re-checked numbers (older rows: confirmed and no Polymarket leg) and adds "N more showed 3%+ on the board and did not pass a
+  live check (K with a Polymarket price that had no money behind it)"; title "Arbs yesterday: N held up at 3%+".
+  (2) The minute scan was not running. The always-on box never left the code it was cloned with: run._engine_changed fetched
+  with --depth 1, which cuts the history between the box's commit and the new tip, so the start script's `git pull --ff-only`
+  failed ("Not possible to fast-forward", hidden by `|| true`) on every restart since Dec 18, and the loop restarted every 15
+  minutes on the same old code (reproduced in a scratch repo; test_box_self_update). run._self_update now fetches and resets
+  inside the loop (a box that reaches this code heals itself from then on, with the old start script too) and tools/gcp/setup.sh's
+  start script does the same. THE BOX STILL NEEDS ONE RE-RUN OF setup.sh BY VINCE (Cloud Shell, the line at the top of that
+  file): nothing pushed can reach code that never updates. Until then the watcher covers it: Loop.scan_stale (pre/arbfastAt
+  older than 90 s) -> Loop.step(scan_only=True) once a minute reads only the watched rows and writes only pre/arbfast /
+  arbfastAt (log "watch: minute scan read here, the other writer does not keep it"); from a GitHub runner Novig can be refused
+  (451), so some watcher jobs scan without Novig. Overnight evidence: one scan pass all night (10:33Z, the box's daily
+  restart), arbscan_state checked 0.
+  (3) The scan's own list was filling with the same Polymarket phantoms: arbscan.watch ranks pairs with a Polymarket leg after
+  all others (Dec 23 board: 300 of 300 slots now Novig / ProphetX / Kalshi against Bovada), candidates lists unsized-Polymarket
+  pairs last (the 30 kept per pass were the biggest "profits", i.e. the phantoms), fresh(limit=) marks only the pairs it hands
+  out (it had marked every candidate handled for 6 h while checking 3), CHECKS_A_PASS 3 -> 4, _poly_sizes prices at the $50 fill.
 - Live prices from the exchanges and live slip links (Dec 22): run.live overlays the exchanges' own books on in-play lines for the
   game open on the site, games with open bets, or every live game when there are LIVE_DIRECT_MAX 5 or fewer (direct.load /
   overlay with live=True: started games included, Novig read game by game; log "live direct: N sides on k games..."); live game
