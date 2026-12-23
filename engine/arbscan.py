@@ -21,7 +21,7 @@ MAX_ROWS = 300
 AHEAD_H = 24
 PROXY = {"draftkings", "fanduel"}       # DK Predictions / FanDuel Predicts prices are borrowed from their sportsbooks (opps.PROXY)
 CHECKS_A_PASS = 4
-DAY_MAX = 500           # feed credits a Pacific day for re-checks (1 each)
+DAY_MAX = 1500          # feed credits a Pacific day for re-checks (2 each for a prop: its market and the alternate one)
 MIN_FILL = 50           # dollars on offer at the exchange leg, when the venue reports it
 RETRY_MIN = 20
 LEG = (0.10, 0.90)      # both legs' cost inside this: a 3c side of a far alternate has no size and no record
@@ -161,25 +161,29 @@ def candidates(src, q, now_iso, bar=0.01):
     return out
 
 
+def markets(cand):
+    """the feed markets to ask for when re-reading a candidate's other leg: a prop at a ladder number sits in the book's
+    "<market>_alternate" market, so both keys (as oppverify does)"""
+    import oppverify
+    return oppverify._markets({"market": cand.get("market"), "legs": cand.get("legs") or []})
+
+
 def book_cost(payload, cand):
-    """the other leg's all-in cost in a one-market feed payload (None when that book no longer lists the side)"""
-    import build
-    leg = cand["legs"][1]
-    for bm in (payload or {}).get("bookmakers") or []:
-        if bm.get("key") != leg["book"]:
-            continue
-        for m in bm.get("markets") or []:
-            if m.get("key") != cand["market"]:
-                continue
-            for o in m.get("outcomes") or []:
-                if o.get("name") != leg["side"] or (cand.get("player") and o.get("description") != cand["player"]):
-                    continue
-                if cand.get("point") is not None and (o.get("point") is None or abs(abs(o["point"]) - abs(cand["point"])) > 1e-9):
-                    continue
-                if not o.get("price") or o["price"] <= 1:
-                    continue
-                return build._price_entry(o["price"], C.book(leg["book"]).get("fee"), None)["cost"]
-    return None
+    """the other leg's all-in cost in a fresh feed payload (None when that book no longer lists the side). Matched the way the
+    full run's re-check matches a leg (oppverify.match_leg: base and alternate market keys, the side's own number, Yes / No
+    props), not by the exact market key: Dec 23, the scan's first morning, 46 re-checks passed none because ladder numbers
+    live under the alternate key"""
+    import oppverify
+    leg = dict(cand["legs"][1])
+    leg.setdefault("market", cand.get("market"))
+    q = oppverify.match_leg(payload, leg, cand.get("player"))
+    return q["cost"] if q else None
+
+
+def reason(v):
+    """one word for what a re-check found: held | moved | gone | size | other"""
+    why = (v or {}).get("why") or ""
+    return "held" if (v or {}).get("ok") else "gone" if "no longer lists" in why else "moved" if "moved" in why else "size" if "only has" in why else "other"
 
 
 def recheck(cand, payload, bar):
@@ -312,6 +316,12 @@ def run_watch(data_dir, now, arbs, api, log=print, gw=None):
     ended = track(st, arbs, now)
     live = [c for c in arbs if c.get("av") is None or c["av"] >= MIN_FILL] if cfg.get("topic") and cfg.get("minuteScan") is not False else []
     st.setdefault("seen", {})
+    if st.get("resDay") != day:
+        st.update(resDay=day, res={})
+    res, looked = st.setdefault("res", {}), {}
+    def note(word):
+        res[word] = res.get(word, 0) + 1
+        looked[word] = looked.get(word, 0) + 1
     for c in fresh(st, live, now_iso, bar, limit=CHECKS_A_PASS):
         if st.get("used", 0) >= DAY_MAX:
             break
@@ -323,22 +333,25 @@ def run_watch(data_dir, now, arbs, api, log=print, gw=None):
                 gw = gw or polydepth.Gateway(max_calls=6, log=log)
                 if not _poly_sizes(c, gw):
                     st["seen"][c["k"]] = later
+                    note("size")
                     continue
                 avs = [l["avail"] for l in c["legs"] if l.get("avail") is not None]
                 c.update(profit=round(1 / sum(l["cost"] for l in c["legs"]) - 1, 6), av=min(avs) if avs else None,
                          both=c.get("both") or all(l.get("exch") for l in c["legs"]) and c["legs"][1]["book"] == "polymarket_us")
                 if c["profit"] < bar:
                     st["seen"][c["k"]] = later
+                    note("moved")
                     continue
             a, b = c["legs"]
             if c.get("both"):                       # two exchanges, both just read from their own books: nothing for the feed to add
                 v = {"ok": True, "profit": c["profit"], "oc": b["cost"]}
             else:
                 used0 = api.used_run
-                pay = api.event_odds(c["sport"], c["gameId"], [c["market"]], bookmakers=[b["book"]])
+                pay = api.event_odds(c["sport"], c["gameId"], markets(c), bookmakers=[b["book"]])
                 st["used"] = st.get("used", 0) + (api.used_run - used0)
                 st["checked"] = st.get("checked", 0) + 1
                 v = recheck(c, pay, bar)
+            note(reason(v))
             if not v["ok"]:             # look again in RETRY_MIN: by then a full run or the arb sweep has the venue's new price
                 st["seen"][c["k"]] = later
                 continue
@@ -371,6 +384,7 @@ def run_watch(data_dir, now, arbs, api, log=print, gw=None):
         with open(os.path.join(data_dir, "track", "arbscan", r["day"] + ".jsonl"), "a") as f:
             f.write(json.dumps(r, separators=(",", ":")) + "\n")
     json.dump(st, open(fn, "w"), separators=(",", ":"))
-    if n:
-        log(f"minute scan: {n} arb alert(s) sent ({st.get('checked', 0)} re-checked, {st.get('used', 0)} credits today)")
+    if looked:
+        log(f"minute scan: {sum(looked.values())} looked at ({', '.join(f'{v} {k}' for k, v in sorted(looked.items()))}), {n} alert(s) sent; "
+            f"today {st.get('checked', 0)} re-checked, {st.get('used', 0)} credits, {st.get('sent', 0)} sent")
     return n

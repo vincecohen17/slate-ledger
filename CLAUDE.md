@@ -828,6 +828,15 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   all others (Dec 23 board: 300 of 300 slots now Novig / ProphetX / Kalshi against Bovada), candidates lists unsized-Polymarket
   pairs last (the 30 kept per pass were the biggest "profits", i.e. the phantoms), fresh(limit=) marks only the pairs it hands
   out (it had marked every candidate handled for 6 h while checking 3), CHECKS_A_PASS 3 -> 4, _poly_sizes prices at the $50 fill.
+  First morning of the scan running (Dec 23, 9:50-10:45 AM PT, the watcher's fallback): 88 finds, 30 of them 3%+ at their
+  best (Bovada + Novig 56, + ProphetX 16, + Kalshi 12; half with under $50 on offer), 46 re-checks, 0 alerts. Most were a news
+  move on Wizards-Pelicans props where the feed's Bovada price was 11-26 min old and Bovada had already moved (the full run's
+  re-checks said the same: "prices moved: Bovada now -161"). One mechanical miss found and fixed: the scan asked the feed for
+  the base market only and matched its exact key, so a leg at a ladder number (in the book's "<market>_alternate" market)
+  always read "no longer lists it": on the saved payloads the old matcher found 234 of 287 Bovada legs, oppverify.match_leg
+  finds 287. arbscan.markets asks for both keys (2 credits a prop check, DAY_MAX 500 -> 1500), book_cost uses match_leg,
+  arbscan.reason / state res {held, moved, gone, size, other} count what each check found, log "minute scan: n looked at
+  (k held, m moved), a alert(s) sent; today ...".
 - Live prices from the exchanges and live slip links (Dec 22): run.live overlays the exchanges' own books on in-play lines for the
   game open on the site, games with open bets, or every live game when there are LIVE_DIRECT_MAX 5 or fewer (direct.load /
   overlay with live=True: started games included, Novig read game by game; log "live direct: N sides on k games..."); live game

@@ -1568,6 +1568,15 @@ def test_minute_arb_scan():
     v = AS.recheck(c[0], pay(1.87), bar=0.02)
     assert not v["ok"] and "moved" in v["why"]
     assert not AS.recheck(c[0], {"bookmakers": []}, bar=0.02)["ok"]
+    # Dec 23: the first morning of the scan made 46 re-checks and passed none. A prop at a ladder number sits in the book's
+    # "<market>_alternate" market in the feed; the re-check asked for the base market only and matched its exact key, so
+    # such a leg always read as "no longer lists it". Both keys are asked for and matched, as the full run's re-check does.
+    alt_pay = {"bookmakers": [{"key": "bovada", "markets": [
+        {"key": "player_points", "outcomes": [{"name": "Under", "description": "Dan Gafford", "point": 12.5, "price": 1.9}]},
+        {"key": "player_points_alternate", "outcomes": [{"name": "Under", "description": "Dan Gafford", "point": 10.5, "price": 2.105}]}]}]}
+    assert AS.markets(c[0]) == ["player_points", "player_points_alternate"] and AS.recheck(c[0], alt_pay, bar=0.02)["ok"]
+    assert AS.markets({"market": "alternate_spreads", "legs": [{}, {}]}) == ["alternate_spreads"] and AS.reason({"ok": False, "why": "Bovada moved to 53.5c: -2.0% now"}) == "moved"
+    assert AS.reason({"ok": False, "why": "Bovada no longer lists it"}) == "gone" and AS.reason({"ok": True}) == "held"
     # legs are named the way the ledger grades them, so a pair found by the scan can be logged and settles itself
     L0, L1 = c[0]["legs"]
     assert (L0["market"], L0["side"], L0["point"], L0["player"], L0["gameId"]) == ("player_points", "Over", 10.5, "Dan Gafford", "g1")
@@ -1638,7 +1647,7 @@ def test_minute_arb_scan():
     try:
         t1 = datetime(2026, 12, 23, 1, 1, 30, tzinfo=timezone.utc)
         assert c[0]["legs"][0]["vl"].startswith("https://novig.com/") and c[0]["legs"][0]["exch"]
-        assert AS.run_watch(dd, t1, c, Api()) == 1 and Api.calls == [("basketball_nba", "g1", ("player_points",), ("bovada",))]
+        assert AS.run_watch(dd, t1, c, Api()) == 1 and Api.calls == [("basketball_nba", "g1", ("player_points", "player_points_alternate"), ("bovada",))]
         title, body, kw = sent[0]
         assert title.startswith("ARB +3.") and "Dan Gafford Under 10.5 points" in body and "Bovada" in body and "$180 on offer at Novig" in body, (title, body)
         # each leg's own value at our fair (52% Over): Bovada's Under at 2.105 is the side below fair, Novig's Over the one above
@@ -1687,6 +1696,7 @@ def test_minute_arb_scan():
         assert AS.run_watch(dd, t1, c2, Api()) == 1 and len(Api.calls) == 1 and "both read from their own books" in sent[-1][1]      # no feed call
         st = json.load(open(os.path.join(dd, "latest", "arbscan_state.json")))
         assert st["used"] == 3 and st["checked"] == 3 and st["sent"] == 3 and st["day"] == "2026-12-22"
+        assert st["res"] == {"held": 3, "moved": 2, "size": 1}, st["res"]              # what each check found, for the log and the digest
     finally:
         AL._post = keep
     # one pass of the loop: the source is read, the watched Novig side is priced from its book, and the crossing pair is written
