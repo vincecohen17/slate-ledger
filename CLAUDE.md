@@ -635,6 +635,8 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   break-even (risk ÷ (risk + win), so promos count), the fair when logged, the fair now with where it comes from (each leg of a parlay and
   their product), the expected-value sum and value now (expected ÷ money at risk). `site/js/pjmath.js` betMath / srcWords (no imports;
   node tests/node/pjmath_test.mjs) builds the rows, projected.js mathFold renders them (open state kept in OPEN_MATH across re-renders).
+  Order (Dec 22, Vince): the card lists bets by their earliest leg's start (pjmath.js firstStart / byFirstStart: the soonest leg, a leg with
+  no start taking its game's; bets with no known start last), and each row shows that time; it had sorted on the bet's own start.
 - Polymarket US on the direct books, the fast loop and the shadow orders (Dec 17, evening). Its gateway (gateway.polymarket.us, no key; a probe
   took 20 event calls a quarter second apart with no 429) gives every market of a game with bestBidQuote / bestAskQuote in one event call
   (764 markets for an NBA game) and chosen markets by slug in GET /v1/markets?slug=..&slug=.. (40 a call); /v1/markets/<slug>/bbo adds

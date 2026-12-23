@@ -6,7 +6,7 @@
 // outcomes, so the range, the chance to finish up and the hedge math are exact.
 import { S } from "./store.js";
 import { esc, money, prob, am, fmtTime, mktName, bookLogo, headshot, teamLogo, odds, oddsTxt, oddsTxtP } from "./util.js";
-import { betMath } from "./pjmath.js";
+import { betMath, byFirstStart, firstStart } from "./pjmath.js";
 import { settleProfit } from "./promo.js";
 import { sitText } from "./views/live.js";
 import { pOver, pOverRow } from "./dist.js";
@@ -539,7 +539,9 @@ export function projectedCard({ items, title, fmt = money, units = false, settle
   const s = summary(rows, units ? 0 : settledToday);
   const dayEv = sDay ? sDay.ev : s.ev, upDay = sDay ? sDay.upDay : s.upDay, later = rows.length - todayRows.length;
   const day = settledToday + dayEv, locked = s.best - s.worst < 0.01;
-  rows.sort((a, b) => (a.b.commence || "").localeCompare(b.b.commence || ""));
+  const startOf = (id) => (id && ((S.games.get(id) || {}).commence || (S.liveGames.get(id) || {}).commence)) || null;
+  const order = byFirstStart(startOf);
+  rows.sort((a, b) => order(a.b, b.b));          // by each bet's earliest leg, soonest first (Dec 22)
   // range bar: worst to best with the projection marked
   const span = (s.best - s.worst) || 1, at = (x) => Math.max(0, Math.min(100, (x - s.worst) / span * 100));
   return `<div class="card col pj" style="gap:12px">
@@ -570,7 +572,7 @@ export function projectedCard({ items, title, fmt = money, units = false, settle
         <div class="pj-hd">
           <span class="pj-ven">${bookLogo(b.venue || "any", b.venueName || b.venue || "", 30)}</span>
           <div class="col" style="gap:2px;min-width:0"><b class="ellip">${multi ? `${legs.length}-leg parlay` : esc(b.label || b.selection)}</b>
-            <span class="tiny muted ellip">${r.link ? `<span class="pill s" title="counted together with the other bets on ${esc(r.link.name)}">linked</span> ` : ""}${b.am != null ? `<b class="num">${odds(b.am)}</b> · ` : ""}${pay}${b.venueName ? ` · ${esc(b.venueName)}` : ""}${live ? ` · <span class="pill live">● live</span>` : st ? "" : b.commence ? ` · ${fmtTime(b.commence)}` : ""}</span></div>
+            <span class="tiny muted ellip">${r.link ? `<span class="pill s" title="counted together with the other bets on ${esc(r.link.name)}">linked</span> ` : ""}${b.am != null ? `<b class="num">${odds(b.am)}</b> · ` : ""}${pay}${b.venueName ? ` · ${esc(b.venueName)}` : ""}${live ? ` · <span class="pill live">● live</span>` : st ? "" : firstStart(b, startOf) ? ` · ${fmtTime(firstStart(b, startOf))}` : ""}</span></div>
           <div class="pj-rc" title="chance now${was != null ? ` (was ${prob(was)})` : ""}">${r.push ? `<span class="pill">push</span>` : ring(r.p, was, cls)}
             ${d != null && Math.abs(d) >= 0.03 ? `<span class="tiny ${d > 0 ? "pos" : "neg"}">${d > 0 ? "▲" : "▼"} ${Math.round(Math.abs(d) * 100)}</span>` : ""}</div>
           <div class="pj-ev"><span class="tiny muted">exp.</span><b class="num ${r.ev >= 0 ? "pos" : "neg"}">${fmt(r.ev)}</b></div>

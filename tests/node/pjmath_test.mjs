@@ -1,6 +1,6 @@
 // node tests/node/pjmath_test.mjs : the arithmetic shown under each open bet on the projected-profit card
 import assert from "node:assert/strict";
-import { betMath, srcWords } from "../../site/js/pjmath.js";
+import { betMath, srcWords, firstStart, byFirstStart } from "../../site/js/pjmath.js";
 
 const usd = (x) => `${x < 0 ? "-" : ""}$${Math.abs(x).toFixed(2)}`;
 // a single: $87.43 at +145 (2.45x) wins $126.77; fair 46.3% when logged, 50% now
@@ -27,4 +27,17 @@ m = betMath({ p: 0.4, win: 20, lose: 0, legs: [{ p: 0.4, src: "when logged" }] }
 assert.equal(m.be, 0); assert.equal(m.value, null);
 assert.match(srcWords({ src: "his last games", est: true }), /estimate/);
 assert.match(srcWords({ src: "live", held: true }), /last live reading/);
+// order on the projected-profit card: by each bet's earliest leg (Dec 22). A parlay logged with its last game's start, or with
+// no start of its own, still sorts by the leg that starts first; a leg with no start falls back to its game's
+const games = { g9: "2026-12-23T03:40:00Z" }, startOf = (id) => games[id];
+const late = { id: "late", commence: "2026-12-23T03:40:00Z", legs: [{ commence: "2026-12-23T03:40:00Z" }] };
+const parlay = { id: "parlay", commence: "2026-12-23T03:40:00Z", legs: [{ commence: "2026-12-23T03:40:00Z" }, { commence: "2026-12-23T00:10:00Z" }] };
+const mid = { id: "mid", legs: [{ gameId: "g9" }, { commence: "2026-12-23T01:08:00Z" }] };
+const single = { id: "single", commence: "2026-12-23T00:07:00Z" };
+const none = { id: "none" };
+assert.equal(firstStart(parlay, startOf), "2026-12-23T00:10:00Z");
+assert.equal(firstStart(mid, startOf), "2026-12-23T01:08:00Z");
+assert.equal(firstStart({ legs: [{ gameId: "g9" }] }, startOf), "2026-12-23T03:40:00Z");
+assert.equal(firstStart(none, startOf), "");
+assert.deepEqual([late, none, parlay, mid, single].sort(byFirstStart(startOf)).map((b) => b.id), ["single", "parlay", "mid", "late", "none"]);
 console.log("pjmath ok");

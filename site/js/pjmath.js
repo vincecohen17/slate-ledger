@@ -35,3 +35,19 @@ export function betMath({ p, was = null, win, lose, legs = [] }, fmt = (x) => x.
   if (value != null) rows.push({ k: "Value now", v: `${value >= 0 ? "+" : ""}${(value * 100).toFixed(1)}%`, n: `expected ${fmt(ev)} ÷ ${fmt(-lose)} at risk` });
   return { be, ev, value, rows };
 }
+
+// when a bet starts: its earliest leg's start (a leg with no start of its own takes its game's via startOf(gameId)),
+// else the bet's own start; "" when nothing is known. ISO strings, so they compare as text.
+export function firstStart(b, startOf = () => null) {
+  const ts = (b.legs || []).map((l) => l.commence || startOf(l.gameId)).filter(Boolean);
+  if (!ts.length) return b.commence || startOf(b.gameId) || "";
+  return ts.reduce((a, t) => (t < a ? t : a));
+}
+
+// sort order for the projected-profit card: earliest first start first, bets with no known start last
+export function byFirstStart(startOf = () => null) {
+  return (a, b) => {
+    const x = firstStart(a, startOf), y = firstStart(b, startOf);
+    return x && y ? x.localeCompare(y) : x ? -1 : y ? 1 : 0;
+  };
+}
