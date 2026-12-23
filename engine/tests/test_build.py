@@ -1360,6 +1360,14 @@ def test_direct_live_prices():
         D.kalshi.get, NV.have_key, D.prophetx.mode, D.POLY_DIRECT = old
 
 
+def test_sportsbook_page_links():
+    """Dec 22: the feed's game page for Bovada (and Fliff) is kept, so an arb's sportsbook leg, the one placed first, has a button"""
+    ev = {"bookmakers": [{"key": "bovada", "link": "https://www.bovada.lv/sports/basketball/nba/x"}, {"key": "novig", "link": "https://novig.com/event-markets/y"},
+                         {"key": "pinnacle", "link": "https://www.pinnacle.com/z"}, {"key": "fliff", "link": "https://sports.getfliff.com/markets/1"}, {"key": "kalshi"}]}
+    assert build.venue_links(ev) == {"bovada": "https://www.bovada.lv/sports/basketball/nba/x", "novig": "https://novig.com/event-markets/y",
+                                     "fliff": "https://sports.getfliff.com/markets/1"}
+
+
 def test_minute_arb_scan():
     """Dec 22 (Vince: catch the arbs that live 15 minutes). The full run lists the two-way rows that are within a few points of an
     arb between an exchange side and the best other venue on the opposite side; the fast loop re-reads those exchange prices every
@@ -1378,7 +1386,8 @@ def test_minute_arb_scan():
     far = {"player": "Far Away", "point": 5.5, "outcomes": ["Over", "Under"], "fair": {"Over": 0.5, "Under": 0.5},
            "quotes": [quote("novig", "exchange", 0.56, 0.56, nid="f-over", onid="f-under"), quote("bovada", "book", 0.55, 0.55)]}
     doc = lambda gid, start, rows: {"id": gid, "league": "NBA", "sport": "basketball_nba", "home": "Warriors", "away": "Mavericks", "commence": start,
-                                    "market": "player_points", "rows": rows, "links": {"novig": "https://novig.com/events/0123456789abcdef0123456789"}}
+                                    "market": "player_points", "rows": rows, "links": {"novig": "https://novig.com/events/0123456789abcdef0123456789",
+                                                                                 "bovada": "https://www.bovada.lv/sports/basketball/nba/x"}}
     now = "2026-12-23T01:00:00Z"
     w = AS.watch([], [doc("g1", "2026-12-23T03:40:00Z", [row, far]), doc("g0", "2026-12-23T00:10:00Z", [row])], now)
     assert [x["k"] for x in w] == ["w|g1|player_points|10.5|Dan Gafford|Over|novig"], [x["k"] for x in w]        # started game and the far row left out
@@ -1403,6 +1412,11 @@ def test_minute_arb_scan():
     v = AS.recheck(c[0], pay(1.87), bar=0.02)
     assert not v["ok"] and "moved" in v["why"]
     assert not AS.recheck(c[0], {"bookmakers": []}, bar=0.02)["ok"]
+    # legs are named the way the ledger grades them, so a pair found by the scan can be logged and settles itself
+    L0, L1 = c[0]["legs"]
+    assert (L0["market"], L0["side"], L0["point"], L0["player"], L0["gameId"]) == ("player_points", "Over", 10.5, "Dan Gafford", "g1")
+    assert (L1["market"], L1["side"], L1["point"], L1["player"]) == ("player_points", "Under", 10.5, "Dan Gafford") and abs(L1["dec"] - 1 / 0.475) < 1e-3
+    assert abs(L0["dec"] - 1 / 0.495) < 1e-3 and c[0]["kind"] == "arb"
     # two exchanges on one row: both sides are re-read, so the pair is priced from two fresh books, listed once, and needs no feed call;
     # a spread's away side carries its own number; a leg under 10c or over 90c is a far alternate, not an arb worth a minute's notice
     sp = {"market": "spreads", "point": -6.5, "outcomes": ["Warriors", "Mavericks"], "fair": {"Warriors": 0.5, "Mavericks": 0.5},
@@ -1420,6 +1434,10 @@ def test_minute_arb_scan():
     by = {x["k"]: x for x in w2}
     assert by["w|g2|spreads|-6.5||Mavericks|novig"]["w"]["lab"] == "Mavericks +6.5" and by["w|g2|spreads|-6.5||Mavericks|novig"]["w"]["olab"] == "Warriors -6.5"
     assert by["w|g2|spreads|-6.5||Warriors|novig"]["w"]["ok"] == "w|g2|spreads|-6.5||Mavericks|kalshi"
+    assert by["w|g2|spreads|-6.5||Mavericks|novig"]["w"]["oid"] == {"kt": "KXSPREAD:o"}             # the other exchange's own ids ride along
+    one = AS.candidates(FB.source([], [], now, watch=[by["w|g2|spreads|-6.5||Mavericks|novig"]]), {"w|g2|spreads|-6.5||Mavericks|novig": {"c": 0.45}}, now)
+    assert len(one) == 1 and not one[0]["both"] and one[0]["legs"][1]["kt"] == "KXSPREAD:o" and one[0]["legs"][1]["exch"]
+    assert (one[0]["legs"][0]["side"], one[0]["legs"][0]["point"], one[0]["legs"][1]["side"], one[0]["legs"][1]["point"]) == ("Mavericks", 6.5, "Warriors", -6.5)
     s2 = FB.source([], [], now, watch=w2)
     q2 = {"w|g2|spreads|-6.5||Warriors|novig": {"c": 0.48, "av": 300}, "w|g2|spreads|-6.5||Mavericks|kalshi": {"c": 0.49, "av": 90},
           "w|g2|spreads|-6.5||Mavericks|novig": {"c": 0.53}, "w|g2|spreads|-6.5||Warriors|kalshi": {"c": 0.52}}
@@ -1451,7 +1469,9 @@ def test_minute_arb_scan():
         assert AS.run_watch(dd, t1, c, Api()) == 1 and Api.calls == [("basketball_nba", "g1", ("player_points",), ("bovada",))]
         title, body, kw = sent[0]
         assert title.startswith("ARB +3.") and "Dan Gafford Under 10.5 points" in body and "Bovada" in body and "$180 on offer at Novig" in body, (title, body)
-        assert kw["priority"] == 4 and "novig" in (kw.get("actions") or "").lower()
+        acts = json.loads(kw["actions"])           # the sportsbook's page first (placed first), then the exchange with the bet in its slip
+        assert kw["priority"] == 4 and [x["label"] for x in acts] == ["1. Bovada", "2. Novig slip"] and acts[0]["url"].startswith("https://www.bovada.lv/")
+        assert "n-over" in acts[1]["url"]
         assert AS.run_watch(dd, t1, c, Api()) == 0 and len(Api.calls) == 1                      # the same arb is not re-checked or re-sent
         stale = [{**c[0], "k": "other", "at": "2026-12-23T00:50:00Z"}]                           # found 11 minutes ago: too old to act on
         thin = [{**c[0], "k": "thin", "av": 12}]
@@ -1495,6 +1515,25 @@ def test_minute_arb_scan():
     assert res[0] == 1 and "minute scan 1 watched, 1 crossing" in res[3], res
     assert got["n"] == 1 and len(got["arbs"]) == 1 and got["arbs"][0]["legs"][1]["book"] == "bovada" and got["arbs"][0]["av"] == 250, got
     assert got["arbs"][0]["profit"] > 0.03 and FB.unz(store["pre/fast"])["q"] == {}
+    # the scan's own record: each arb is followed from the pass it was first seen to the pass it was gone, then written once
+    tr, rows = {}, []
+    T = lambda m, sec=0: datetime(2026, 12, 23, 1, m, sec, tzinfo=timezone.utc)
+    at = lambda m: T(m).strftime("%Y-%m-%dT%H:%M:%SZ")
+    rows += AS.track(tr, [{**c[0], "at": at(1)}], T(1, 20))
+    rows += AS.track(tr, [{**c[0], "at": at(2), "profit": 0.045}], T(2, 20))
+    rows += AS.track(tr, [{**c[0], "at": at(2), "profit": 0.045}], T(3, 20))          # the same read seen again (no new pass): not counted twice
+    rows += AS.track(tr, [{**c[0], "at": at(6), "profit": 0.02}], T(6, 20))
+    assert rows == [] and tr["open"][c[0]["k"]]["n"] == 3
+    rows += AS.track(tr, [], T(7, 20))                                                    # one quiet minute is not the end
+    assert rows == []
+    rows += AS.track(tr, [], T(10, 30))
+    assert len(rows) == 1 and tr["open"] == {}
+    r0 = rows[0]
+    assert r0["first"] == at(1) and r0["last"] == at(6) and r0["life"] == 5 and r0["best"] == 0.045 and r0["v"] == ["bovada", "novig"]
+    assert r0["lg"] == "NBA" and r0["prop"] and r0["mk"] == "player_points" and r0["lead"] == 159 and r0["day"] == "2026-12-22" and r0["av"] == 180
+    sm = AS.day_summary([r0, {**r0, "k": "b", "best": 0.012, "life": 1}, {**r0, "k": "c", "best": 0.06, "life": 11, "v": ["kalshi", "novig"], "sent": True}], bar=0.03)
+    assert sm["n"] == 2 and sm["seen"] == 3 and sm["sent"] == 1 and sm["life"] == 8 and sm["lines"][0].startswith("Minute scan: 2 at 3%+"), sm
+    assert "Bovada + Novig 1" in " ".join(sm["lines"]) and AS.day_summary([], 0.03)["lines"] == []
     # the fast loop keeps the watch rows' prices out of what the site downloads every 20 seconds
     assert FB.public({"w|g1|x": {"c": 0.5}, "g1|h2h|Home|||novig": {"c": 0.4}}) == {"g1|h2h|Home|||novig": {"c": 0.4}}
 

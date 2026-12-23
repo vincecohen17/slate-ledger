@@ -257,7 +257,9 @@ def _collect(bookmakers, market_key, keyfn):
 # ---------------------------------------------------------------------------
 # Game lines
 
-LINK_VENUES = ("novig", "prophetx", "polymarket_us", "kalshi")
+# the exchanges (their links carry the ids the direct reads use) and Vince's sportsbooks whose own page the feed links: the
+# sportsbook leg of an arb is the one placed first, so it needs a button too (Dec 22; Bovada has a game page only, no slip link)
+LINK_VENUES = ("novig", "prophetx", "polymarket_us", "kalshi", "bovada", "fliff", "courtside")
 
 
 def venue_links(ev):

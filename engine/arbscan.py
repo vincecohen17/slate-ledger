@@ -89,6 +89,8 @@ def watch(game_docs, prop_docs, now_iso, near=NEAR, max_rows=MAX_ROWS):
                 if not best or 1 - pe["cost"] - best[1]["cost"] <= -near:
                     continue
                 q2, p2 = best
+                own = lambda side: None if "h2h" in (mk or "") else (pt if side == d.get("home") else -pt) if "spreads" in (mk or "") and pt is not None else pt
+                oid = {k: p2[k] for k in ("kt", "nid", "lid", "pm") if p2.get(k)} if q2["book"] in direct.VENUES else {}
                 who = player or (team if "team_totals" in (mk or "") else "") or ""
                 stem = "|".join(["w", d["id"], mk or "", "" if pt is None else f"{pt:g}", who])
                 out.append({"k": f"{stem}|{o}|{v}",
@@ -100,7 +102,7 @@ def watch(game_docs, prop_docs, now_iso, near=NEAR, max_rows=MAX_ROWS):
                                   "oam": p2.get("allInAm", p2.get("am")), "sp": d.get("sport"), "g": d["id"], "lg": d.get("league"),
                                   "mu": f"{d.get('away')} @ {d.get('home')}", "t": d.get("commence"), "mk": mk, "pt": pt, "pl": player, "tm": team,
                                   "lab": _label(mk, o, pt, player, team, d.get("home")), "olab": _label(mk, o2, pt, player, team, d.get("home")),
-                                  "vl": links.get(v), "ovl": links.get(q2["book"]),
+                                  "vl": links.get(v), "ovl": links.get(q2["book"]), "p": own(o), "p2": own(o2), **({"oid": oid} if oid else {}),
                                   # the other leg's own watch row, when it is an exchange too: its fresh price beats the stored one
                                   **({"ok": f"{stem}|{o2}|{q2['book']}"} if q2["book"] in direct.VENUES else {})}})
     out.sort(key=lambda x: -x["_gap"])
@@ -134,12 +136,17 @@ def candidates(src, q, now_iso, bar=0.01):
             continue
         done.add((r["k"], ok))
         o2 = rows.get(ok) or {}
-        leg = {"book": r["v"], "name": C.book(r["v"]).get("name", r["v"]), "label": w["lab"], "side": w["o"], "cost": v["c"], "am": v.get("am"),
-               "exch": True, "vl": w.get("vl"), **{k: r[k] for k in ("kt", "nid", "lid", "pm") if r.get(k)}}
-        leg2 = {"book": w["ob"], "name": w["on"], "label": w["olab"], "side": w["o2"], "cost": oc, "am": oam, "vl": w.get("ovl"),
-                **({"exch": True, **{k: o2[k] for k in ("kt", "nid", "lid", "pm") if o2.get(k)}} if both else {})}
+        spec = {"gameId": w["g"], "market": w["mk"], "player": w["pl"], **({"team": w["tm"]} if w.get("tm") else {})}     # as the ledger names a bet
+        leg = {"book": r["v"], "name": C.book(r["v"]).get("name", r["v"]), "label": w["lab"], "side": w["o"], "point": w.get("p"), "cost": v["c"],
+               "am": v.get("am") if v.get("am") is not None else _am_int(v["c"]), "dec": round(1 / v["c"], 4), "fair": r.get("f"),
+               "exch": True, "vl": w.get("vl"), **spec, **{k: r[k] for k in ("kt", "nid", "lid", "pm") if r.get(k)},
+               **({"avail": v["av"]} if v.get("av") is not None else {})}
+        ids2 = {k: o2[k] for k in ("kt", "nid", "lid", "pm") if o2.get(k)} if both else (w.get("oid") or {})
+        leg2 = {"book": w["ob"], "name": w["on"], "label": w["olab"], "side": w["o2"], "point": w.get("p2"), "cost": oc,
+                "am": oam if oam is not None else _am_int(oc), "dec": round(1 / oc, 4), "vl": w.get("ovl"), **spec,
+                **({"exch": True, **ids2} if w["ob"] in direct.VENUES else {}), **({"avail": v2["av"]} if v2.get("av") is not None else {})}
         avs = [x for x in ([v.get("av"), v2.get("av")] if both else [v.get("av")]) if x is not None]
-        out.append({"k": r["k"], "at": now_iso, "profit": round(profit, 6), "av": min(avs) if avs else None, "both": both,
+        out.append({"k": r["k"], "kind": "arb", "at": now_iso, "profit": round(profit, 6), "av": min(avs) if avs else None, "both": both,
                     "gameId": w["g"], "league": w["lg"], "sport": w["sp"],
                     "matchup": w["mu"], "commence": w["t"], "market": w["mk"], "point": w["pt"], "player": w["pl"], "team": w.get("tm"),
                     "stakes": [round(v["c"] / tot, 4), round(oc / tot, 4)], "legs": [leg, leg2]})
@@ -188,27 +195,89 @@ def fresh(st, cands, now_iso, min_profit):
     return out
 
 
+def _am_int(cost):
+    """American odds for an all-in cost"""
+    if not cost or not 0 < cost < 1:
+        return None
+    return -round(100 * cost / (1 - cost)) if cost >= 0.5 else round(100 * (1 - cost) / cost)
+
+
+GONE_MIN = 3            # an arb not seen for this long has ended
+
+
+def _ts(s):
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def track(st, arbs, now):
+    """follow each arb the scan finds from its first pass to its last (st["open"]); returns the rows of the ones that ended:
+    {k, day (Pacific day first seen), first, last, life (min), best, n (passes), v (venues), lg, mk, prop, lead (min to the start),
+    av, lab, sent}. The record of what the minute scan finds, when, and for how long (track/arbscan/<day>.jsonl)"""
+    op = st.setdefault("open", {})
+    for c in arbs or []:
+        e = op.get(c["k"])
+        if e is None:
+            lead = round((_ts(c["commence"]) - _ts(c["at"])).total_seconds() / 60) if c.get("commence") else None
+            e = op[c["k"]] = {"k": c["k"], "first": c["at"], "last": None, "best": c["profit"], "n": 0, "v": sorted(l["book"] for l in c["legs"]),
+                              "lg": c.get("league"), "mk": c.get("market"), "prop": bool(c.get("player")), "lead": lead, "av": c.get("av"),
+                              "lab": c["legs"][0].get("label"), "t": c.get("commence")}
+        if e["last"] != c["at"]:               # a new read, not the same one looked at twice
+            e["last"], e["n"], e["best"] = c["at"], e["n"] + 1, max(e["best"], c["profit"])
+    done = []
+    for k, e in list(op.items()):
+        if (now - _ts(e["last"])).total_seconds() > GONE_MIN * 60 or (e.get("t") and _ts(e["t"]) <= now):
+            del op[k]
+            e.pop("t", None)
+            done.append({**e, "best": round(e["best"], 4), "life": round((_ts(e["last"]) - _ts(e["first"])).total_seconds() / 60),
+                         "day": (_ts(e["first"]) - timedelta(hours=8)).strftime("%Y-%m-%d")})
+    return done
+
+
+def day_summary(rows, bar=0.03):
+    """a day of the scan's record in a few lines for the morning digest"""
+    rows = list({r["k"] + r["first"]: r for r in rows}.values())
+    top = [r for r in rows if r.get("best", 0) >= bar]
+    if not rows:
+        return {"n": 0, "seen": 0, "sent": 0, "life": None, "lines": []}
+    lives = sorted(r.get("life") or 0 for r in top)
+    life = None if not lives else lives[len(lives) // 2] if len(lives) % 2 else round((lives[len(lives) // 2 - 1] + lives[len(lives) // 2]) / 2)
+    pairs = {}
+    for r in top:
+        k = " + ".join(C.book(v).get("name", v) for v in r.get("v") or [])
+        pairs[k] = pairs.get(k, 0) + 1
+    sent = len([1 for r in rows if r.get("sent")])
+    lines = [f"Minute scan: {len(top)} at {bar * 100:.0f}%+ ({len(rows)} seen at 1%+)" + (f", median life {life} min" if life is not None else "")
+             + f", {sent} alerted"]
+    if pairs:
+        lines.append("  " + ", ".join(f"{k} {n}" for k, n in sorted(pairs.items(), key=lambda x: -x[1])[:4]))
+    return {"n": len(top), "seen": len(rows), "sent": sent, "life": life, "lines": lines}
+
+
 def _am(cost):
     return "?" if not cost or not 0 < cost < 1 else (f"-{round(100 * cost / (1 - cost))}" if cost >= 0.5 else f"+{round(100 * (1 - cost) / cost)}")
 
 
 def run_watch(data_dir, now, arbs, api, log=print):
-    """the watcher's part, once a minute: arbs = the fast pass's candidates (pre/fast "arbs"). Returns alerts sent."""
+    """the watcher's part, once a minute: arbs = the fast pass's candidates (pre/fast "arbs"). Keeps the scan's record
+    (track/arbscan/<day>.jsonl) and sends the alerts. Returns alerts sent."""
     import alerts
-    cfg = alerts._cfg(data_dir)
-    if not cfg or not cfg.get("topic") or cfg.get("minuteScan") is False or not arbs:
-        return 0
+    cfg = alerts._cfg(data_dir) or {}
     fn = os.path.join(data_dir, "latest", "arbscan_state.json")
     try:
         st = json.load(open(fn))
     except Exception:
         st = {}
+    if not arbs and not st.get("open"):
+        return 0
     day = (now - timedelta(hours=8)).strftime("%Y-%m-%d")
     if st.get("day") != day:
         st.update(day=day, used=0, checked=0, sent=0)
     now_iso, bar, n = now.strftime("%Y-%m-%dT%H:%M:%SZ"), cfg.get("minArb", 0.03), 0
     recent = (now - timedelta(minutes=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    live = [c for c in arbs if (c.get("at") or "") >= recent and (c.get("commence") or "9") > now_iso and (c.get("av") is None or c["av"] >= MIN_FILL)]
+    arbs = [c for c in arbs or [] if (c.get("at") or "") >= recent and (c.get("commence") or "9") > now_iso]
+    ended = track(st, arbs, now)
+    live = [c for c in arbs if c.get("av") is None or c["av"] >= MIN_FILL] if cfg.get("topic") and cfg.get("minuteScan") is not False else []
+    st.setdefault("seen", {})
     for c in fresh(st, live, now_iso, bar)[:CHECKS_A_PASS]:
         if st.get("used", 0) >= DAY_MAX:
             break
@@ -235,9 +304,15 @@ def run_watch(data_dir, now, arbs, api, log=print):
                          tags="moneybag,stopwatch", priority=4, click=cfg.get("click", "https://slate-ledger.web.app") + "/#/bet/arbs",
                          actions=alerts.arb_actions(c))
             st["sent"] = st.get("sent", 0) + 1
+            if c["k"] in st.get("open", {}):
+                st["open"][c["k"]]["sent"] = True
             n += 1
         except Exception as e:
             log(f"minute scan: re-check failed ({type(e).__name__})")
+    for r in ended:
+        os.makedirs(os.path.join(data_dir, "track", "arbscan"), exist_ok=True)
+        with open(os.path.join(data_dir, "track", "arbscan", r["day"] + ".jsonl"), "a") as f:
+            f.write(json.dumps(r, separators=(",", ":")) + "\n")
     json.dump(st, open(fn, "w"), separators=(",", ":"))
     if n:
         log(f"minute scan: {n} arb alert(s) sent ({st.get('checked', 0)} re-checked, {st.get('used', 0)} credits today)")

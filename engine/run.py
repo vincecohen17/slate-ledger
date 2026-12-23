@@ -975,11 +975,9 @@ def _arb_minute():
     firestore_db()
     import rt
     got = fastbooks.unz(rt.ref("pre/arbfast", DATA_DIR).get()) or {}
-    if not got.get("arbs"):
-        return 0
     if _ARB_API[0] is None:
         _ARB_API[0] = OddsAPI(key, max_credits=arbscan.DAY_MAX)
-    return arbscan.run_watch(DATA_DIR, datetime.now(timezone.utc), got["arbs"], _ARB_API[0], log=log)
+    return arbscan.run_watch(DATA_DIR, datetime.now(timezone.utc), got.get("arbs") or [], _ARB_API[0], log=log)      # also closes its record
 
 
 def _engine_changed():
