@@ -189,7 +189,7 @@ def send(data_dir, now, edges=(), opps=(), graded=(), log=print):
             nf = sum(1 for _, o in fresh[:5] if o.get("free"))
             _post(cfg, f"{nf} no-risk middle{'s' if nf > 1 else ''} open" if nf else f"{len(fresh)} arb/middle{'s' if len(fresh) > 1 else ''} open",
                   "\n\n".join(lines) + "\n\n(% = share of the total stake per leg; exchange prices can move with size)",
-                  tags="rotating_light,moneybag" if nf else "moneybag", priority=5 if nf else 4, click=click + "/#/bet/arbs",
+                  tags="moneybag", priority=4, click=click + "/#/bet/arbs",          # no-risk middles too: high, not urgent (Dec 22, Vince)
                   actions=arb_actions(fresh[0][1]))
             for k, o in fresh[:5]:
                 st["sent"][k] = t

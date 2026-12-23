@@ -1301,6 +1301,28 @@ def test_kalshi_direct_soonest_first():
         D.kalshi.get, NV.have_key, D.prophetx.mode, D.POLY_DIRECT = old
 
 
+def test_no_risk_middle_alert_is_not_urgent():
+    """Dec 22 (Vince): a no-risk middle still goes out at any hour, but as an ordinary high-priority alert like an arb, not an
+    urgent one (ntfy priority 5 breaks through Do Not Disturb)"""
+    import alerts as A
+    import tempfile
+    from datetime import datetime, timezone
+    d = tempfile.mkdtemp(); os.makedirs(os.path.join(d, "latest"))
+    sent = []
+    keep = (A._cfg, A._post)
+    A._cfg = lambda _d: {"topic": "t"}
+    A._post = lambda cfg, title, body, **kw: sent.append((title, kw))
+    try:
+        leg = lambda b, lab: {"book": b, "name": b, "label": lab, "am": 110}
+        o = {"kind": "middle", "free": True, "confirmed": True, "verified": {"ok": True, "at": "2026-12-23T01:00:00+00:00"}, "worst": 0.004, "pMiddle": 0.08,
+             "ev": 0.05, "league": "NBA", "matchup": "A @ B", "stakes": [0.5, 0.5], "legs": [leg("bovada", "X Over 20.5"), leg("novig", "X Under 21.5")]}
+        assert A.send(d, datetime(2026, 12, 23, 1, 5, tzinfo=timezone.utc), opps=[o], log=lambda *_: None) == 1
+        title, kw = sent[0]
+        assert "no-risk middle" in title and kw["priority"] == 4 and "rotating_light" not in kw["tags"], sent
+    finally:
+        A._cfg, A._post = keep
+
+
 def test_feed_dropout():
     """a venue that vanishes from every league's line pull (Dec 21: no Novig in the feed for seven hours, unnoticed) is flagged
     after 30 minutes, once, and cleared when it is back; thin coverage and a slate running off are not outages"""
