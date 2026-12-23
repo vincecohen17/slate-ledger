@@ -1470,6 +1470,8 @@ def test_minute_arb_scan():
         assert AS.run_watch(dd, t1, c, Api()) == 1 and Api.calls == [("basketball_nba", "g1", ("player_points",), ("bovada",))]
         title, body, kw = sent[0]
         assert title.startswith("ARB +3.") and "Dan Gafford Under 10.5 points" in body and "Bovada" in body and "$180 on offer at Novig" in body, (title, body)
+        # each leg's own value at our fair (52% Over): Bovada's Under at 2.105 is the side below fair, Novig's Over the one above
+        assert abs(c[0]["legs"][1]["fair"] - 0.48) < 1e-9 and "Value at our fair is on Novig's side (EV +5.1%)" in body, body
         acts = json.loads(kw["actions"])           # the sportsbook's page first (placed first), then the exchange with the bet in its slip
         assert kw["priority"] == 4 and [x["label"] for x in acts] == ["1. Bovada", "2. Novig slip"] and acts[0]["url"].startswith("https://www.bovada.lv/")
         assert "n-over" in acts[1]["url"]

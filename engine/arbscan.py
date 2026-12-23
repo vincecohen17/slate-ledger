@@ -146,6 +146,7 @@ def candidates(src, q, now_iso, bar=0.01):
         ids2 = {k: o2[k] for k in ("kt", "nid", "lid", "pm") if o2.get(k)} if both else (w.get("oid") or {})
         leg2 = {"book": w["ob"], "name": w["on"], "label": w["olab"], "side": w["o2"], "point": w.get("p2"), "cost": oc,
                 "am": oam if oam is not None else _am_int(oc), "dec": round(1 / oc, 4), "vl": w.get("ovl"), **spec,
+                **({"fair": round(1 - r["f"], 4)} if r.get("f") is not None else {}),
                 **({"exch": True, **ids2} if w["ob"] in direct.VENUES else {}), **({"avail": v2["av"]} if v2.get("av") is not None else {})}
         avs = [x for x in ([v.get("av"), v2.get("av")] if both else [v.get("av")]) if x is not None]
         out.append({"k": r["k"], "kind": "arb", "at": now_iso, "profit": round(profit, 6), "av": min(avs) if avs else None, "both": both,
@@ -340,6 +341,11 @@ def run_watch(data_dir, now, arbs, api, log=print, gw=None):
             size = f"\n${c['av']:,.0f} on offer" + ("" if c.get("both") else f" at {a['name']}") if c.get("av") is not None else ""
             how = (f"{a['name']} and {b['name']} both read from their own books in the last minute." if c.get("both") else
                    f"{a['name']} read from its own book in the last minute; {b['name']} re-checked just now. Place the sportsbook leg first.")
+            # where the value sits at our fair: one side at 2%+ and the other not = that leg alone is the +EV bet, the pair the lock
+            evs = [None if l.get("fair") is None else l["fair"] / cost - 1 for l, cost in ((a, a["cost"]), (b, v["oc"]))]
+            good = [i for i, e in enumerate(evs) if e is not None and e >= 0.02]
+            if len(good) == 1 and None not in evs:
+                how += f"\nValue at our fair is on {(a, b)[good[0]]['name']}'s side (EV {evs[good[0]] * 100:+.1f}%)."
             alerts._post(cfg, f"ARB +{v['profit'] * 100:.1f}% (minute scan)",
                          f"{c['league']} {c['matchup']}\n{a['label']} {_am(a['cost'])} @ {a['name']} ({a['cost'] / tot * 100:.0f}%) | "
                          f"{b['label']} {_am(v['oc'])} @ {b['name']} ({v['oc'] / tot * 100:.0f}%){size}\n{how}",
