@@ -162,8 +162,17 @@ class Loop:
         except Exception:
             return False
 
-    def step(self):
-        """one pass; returns (sides priced, sides gone, seconds, "venue read/asked, ...") or None when there was nothing to do"""
+    def scan_stale(self, max_s=90):
+        """nobody refreshed the minute scan's piece (pre/arbfast) in the last max_s seconds"""
+        try:
+            at = (self._ref("pre/arbfastAt").get() or "|").split("|", 1)[1]
+            return (datetime.now(timezone.utc) - datetime.fromisoformat(at.replace("Z", "+00:00"))).total_seconds() > max_s
+        except Exception:
+            return True
+
+    def step(self, scan_only=False):
+        """one pass; returns (sides priced, sides gone, seconds, "venue read/asked, ...") or None when there was nothing to do.
+        scan_only: read just the minute scan's watched rows and write just its piece (another writer keeps pre/fast)"""
         import novig
         import rt
         t0 = time.time()
@@ -181,24 +190,30 @@ class Loop:
             if v == "novig":
                 novig.STATE.update(stop=False, errors=0)
         now = datetime.now(timezone.utc)
-        bk = books(self.src, now, skip=tuple(self.cool), log=self.log)
+        src = self.src if not scan_only else {**self.src, "rows": [r for r in self.src["rows"] if r.get("w")]}
+        src = src if not scan_only else {**src, "eids": sorted({r["eid"] for r in src["rows"] if r.get("eid")})}
+        if not src["rows"]:
+            return None
+        bk = books(src, now, skip=tuple(self.cool), log=self.log)
         if getattr(bk, "_pm_stop", False):            # the Polymarket gateway said slow down
             self.cool["polymarket_us"] = time.time() + COOL_S
-        q = price(self.src, bk)
+        q = price(src, bk)
         iso = now.isoformat().replace("+00:00", "Z")
         import arbscan
-        self.arbs = arbscan.candidates(self.src, q, now.strftime("%Y-%m-%dT%H:%M:%SZ"))[:30]      # watched rows that cross now (minute scan)
+        self.arbs = arbscan.candidates(src, q, now.strftime("%Y-%m-%dT%H:%M:%SZ"))[:30]      # watched rows that cross now (minute scan)
+        # its own small piece: the watcher reads it every minute to re-check and alert (arbscan.run_watch)
+        scan = {"arbfast": rt.z({"at": iso, "by": self.who, "n": len([1 for r in src["rows"] if r.get("w")]), "arbs": self.arbs}),
+                "arbfastAt": f"{self.who}|{iso}"}
         # written every pass: the time moves, and the site shows how fresh the read is
-        self._ref("pre").update({"fast": rt.z({"at": iso, "src": at, "by": self.who, "ok": [v for v in VENUES if bk.ok.get(v)], "q": public(q)}),
-                                 # its own small piece: the watcher reads it every minute to re-check and alert (arbscan.run_watch)
-                                 "arbfast": rt.z({"at": iso, "by": self.who, "n": len([1 for r in self.src["rows"] if r.get("w")]), "arbs": self.arbs}),
-                                 "fastAt": f"{self.who}|{iso}"})
-        rows = self.src["rows"]
+        self._ref("pre").update(scan if scan_only else {
+            "fast": rt.z({"at": iso, "src": at, "by": self.who, "ok": [v for v in VENUES if bk.ok.get(v)], "q": public(q)}), **scan,
+            "fastAt": f"{self.who}|{iso}"})
+        rows = src["rows"]
         by = {v: [len([1 for r in rows if r["v"] == v and r["k"] in q]), len([1 for r in rows if r["v"] == v])] for v in VENUES}
         detail = ", ".join(f"{v} {a}/{b}" for v, (a, b) in by.items() if b)
         nw = len([1 for r in rows if r.get("w")])
         if nw:
-            detail += f"; minute scan {nw} watched, {len(self.arbs)} crossing"
+            detail += f"; minute scan {nw} watched, {len(self.arbs)} crossing" + (" (scan only)" if scan_only else "")
         return len([1 for x in q.values() if x]), len([1 for x in q.values() if not x]), round(time.time() - t0, 1), detail
 
 

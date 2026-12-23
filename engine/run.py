@@ -953,6 +953,13 @@ def _fast_pass():
         firestore_db()                      # makes sure the Firebase app is up
         _FAST[0] = fastbooks.Loop(DATA_DIR, log=log, who="watch")
     if _FAST[0].other_writer():
+        # the box keeps the prices; if nobody keeps the minute scan (a box on code from before it), this watcher reads the
+        # watched rows itself, once a minute, and writes only the scan's piece
+        if _FAST[0].scan_stale():
+            r = _FAST[0].step(scan_only=True)
+            _FAST[1] += 1
+            if r and _FAST[1] % 10 == 1:
+                log(f"watch: minute scan read here, the other writer does not keep it ({r[3]}, {r[2]} s)")
         return None
     r = _FAST[0].step()
     _FAST[1] += 1
@@ -990,13 +997,20 @@ def _arb_minute():
     return n
 
 
-def _engine_changed():
-    """True when origin/main has engine/ files this checkout doesn't (the always-on box updates itself: Dec 17). Never raises."""
+def _self_update(repo=None):
+    """the always-on box updates itself: True when origin/main had engine/ files this checkout didn't AND the checkout now sits
+    on that commit (the caller exits; the service restarts on the new code). Fetch + reset, not pull: the shallow fetch cuts
+    the history between the two commits, so a fast-forward pull refuses (Dec 17-23 the start script's pull failed that way on
+    every restart and the box stayed on the code it was first cloned with). Never raises."""
     import subprocess
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    repo = repo or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    git = lambda *a, t=40: subprocess.run(["git", "-C", repo, *a], timeout=t, capture_output=True)
     try:
-        subprocess.run(["git", "-C", repo, "fetch", "-q", "--depth", "1", "origin", "main"], timeout=40, check=True, capture_output=True)
-        return subprocess.run(["git", "-C", repo, "diff", "--quiet", "HEAD", "FETCH_HEAD", "--", "engine/"], timeout=20, capture_output=True).returncode == 1
+        if git("fetch", "-q", "--depth", "1", "origin", "main").returncode != 0:
+            return False
+        if git("diff", "--quiet", "HEAD", "FETCH_HEAD", "--", "engine/", t=20).returncode != 1:
+            return False
+        return git("reset", "-q", "--hard", "FETCH_HEAD").returncode == 0
     except Exception:
         return False
 
@@ -1026,8 +1040,8 @@ def fastloop():
         del _LOG[:-200]
         if once:
             return
-        if n % 45 == 0 and _engine_changed():       # about every 15 min: new engine code on main -> exit, the service restarts on it
-            log("fast loop: the engine changed on main; restarting to pick it up")
+        if n % 45 == 0 and _self_update():       # about every 15 min: new engine code on main -> move to it and exit, the service restarts on it
+            log("fast loop: the engine changed on main; restarting on the new code")
             return
         time.sleep(max(2, min(300, fastbooks.EVERY_S * (1 if bad < 3 else 2 ** min(bad - 2, 4))) - (time.time() - t0)))
 

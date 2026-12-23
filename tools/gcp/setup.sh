@@ -111,7 +111,8 @@ cat > /opt/slate/run-fast.sh <<'RUN'
 set -u
 cd /opt/slate
 [ -d app/.git ] || git clone -q --depth 1 https://github.com/vincecohen17/slate-ledger app
-git -C app pull -q --ff-only || true
+# fetch + reset, never pull: the loop's own update check fetches with --depth 1, which leaves nothing to fast-forward along
+git -C app fetch -q --depth 1 origin main && git -C app reset -q --hard FETCH_HEAD || true
 [ -x venv/bin/python ] || python3 -m venv venv
 venv/bin/pip install -q --upgrade firebase-admin numpy openpyxl cryptography
 mkdir -p data/latest

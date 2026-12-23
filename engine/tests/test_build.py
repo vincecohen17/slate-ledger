@@ -1360,6 +1360,33 @@ def test_direct_live_prices():
         D.kalshi.get, NV.have_key, D.prophetx.mode, D.POLY_DIRECT = old
 
 
+def test_box_self_update():
+    """Dec 23: the always-on box never left the code it was cloned with. run._engine_changed fetched the new tip with --depth 1, which
+    cuts the history between the box's commit and the tip, so the start script's `git pull --ff-only` failed ("Not possible to
+    fast-forward", swallowed by `|| true`) on every restart: the minute scan never ran there. The loop now moves the checkout
+    itself (fetch + reset), after which the old start script's pull is a no-op."""
+    import subprocess, tempfile, run
+    d = tempfile.mkdtemp()
+    sh = lambda cmd, cwd: subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True)
+    sh("git init -q -b main origin && cd origin && git config user.email a@b.c && git config user.name t && mkdir engine site && echo 1 > engine/a.py "
+       "&& echo 1 > site/x.js && git add -A && git commit -qm one", d)
+    sh(f"git clone -q --depth 1 file://{d}/origin app", d)
+    app = os.path.join(d, "app")
+    assert run._self_update(app) is False                                   # nothing new: stay up
+    sh("echo 2 > site/x.js && git commit -qam site", os.path.join(d, "origin"))
+    assert run._self_update(app) is False and open(os.path.join(app, "site", "x.js")).read().strip() == "1"     # a site-only change: no restart
+    sh("echo 2 > engine/a.py && git commit -qam two && echo 3 > engine/a.py && git commit -qam three", os.path.join(d, "origin"))
+    assert run._self_update(app) is True and open(os.path.join(app, "engine", "a.py")).read().strip() == "3"
+    assert sh("git pull -q --ff-only", app).returncode == 0                 # what the box's start script runs next: harmless now
+    assert run._self_update(app) is False
+    # a box already stuck the old way (shallow fetch done, pull refused) recovers on its next check
+    sh("echo 4 > engine/a.py && git commit -qam four", os.path.join(d, "origin"))
+    sh("git fetch -q --depth 1 origin main", app)
+    assert sh("git pull -q --ff-only", app).returncode != 0
+    assert run._self_update(app) is True and open(os.path.join(app, "engine", "a.py")).read().strip() == "4"
+    assert "reset" in open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(run.__file__))), "tools", "gcp", "setup.sh")).read().split("run-fast.sh <<'RUN'")[1].split("RUN")[0]
+
+
 def test_sportsbook_page_links():
     """Dec 22: the feed's game page for Bovada (and Fliff) is kept, so an arb's sportsbook leg, the one placed first, has a button"""
     ev = {"bookmakers": [{"key": "bovada", "link": "https://www.bovada.lv/sports/basketball/nba/x"}, {"key": "novig", "link": "https://novig.com/event-markets/y"},
@@ -1558,6 +1585,29 @@ def test_minute_arb_scan():
     sm = AS.day_summary([r0, {**r0, "k": "b", "best": 0.012, "life": 1}, {**r0, "k": "c", "best": 0.06, "life": 11, "v": ["kalshi", "novig"], "sent": True}], bar=0.03)
     assert sm["n"] == 2 and sm["seen"] == 3 and sm["sent"] == 1 and sm["life"] == 8 and sm["lines"][0].startswith("Minute scan: 2 at 3%+"), sm
     assert "Bovada + Novig 1" in " ".join(sm["lines"]) and AS.day_summary([], 0.03)["lines"] == []
+    # the watcher's fallback (Dec 23): when another writer keeps pre/fast fresh but nobody refreshes pre/arbfast (the box on old
+    # code), the watcher reads the watched rows itself: only the scan's piece is written, the other writer's prices are left alone
+    store2 = {"pre/fastsrcAt": "t1", "pre/fastsrc": json.dumps(FB.source([{"gameId": "g1", "market": "h2h", "side": "Warriors", "book": "kalshi", "kt": "KX:yes", "fair": 0.5,
+                                                                             "commence": "2026-12-23T03:40:00Z"}], [], now, watch=w)),
+              "pre/fast": "theirs", "pre/fastAt": "box|" + datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")}
+    class Ref2(Ref):
+        def get(self): return store2.get(self.path)
+        def update(self, d): store2.update({f"{self.path}/{k}": v for k, v in d.items()})
+    asked = []
+    lp2 = FB.Loop("/nonexistent", log=lambda *_: None, who="watch")
+    lp2._ref = Ref2
+    FB.books = lambda src, now, skip=(), log=print: (asked.append([r["k"] for r in src["rows"]]), Bk())[1]
+    try:
+        assert lp2.other_writer() and lp2.scan_stale()                      # the box writes prices, nobody writes the scan
+        res2 = lp2.step(scan_only=True)
+        assert store2["pre/fast"] == "theirs" and store2["pre/fastAt"].startswith("box|")
+        got2 = FB.unz(store2["pre/arbfast"])
+        assert len(got2["arbs"]) == 1 and got2["by"] == "watch" and asked == [[r["k"] for r in src["rows"]]] and "scan only" in res2[3], res2
+        assert not lp2.scan_stale()                                          # fresh now: the next minute's check sees a live scan
+        store2["pre/arbfastAt"] = "box|2026-12-23T01:00:00Z"
+        assert lp2.scan_stale()
+    finally:
+        FB.books = keep_books
     # the fast loop keeps the watch rows' prices out of what the site downloads every 20 seconds
     assert FB.public({"w|g1|x": {"c": 0.5}, "g1|h2h|Home|||novig": {"c": 0.4}}) == {"g1|h2h|Home|||novig": {"c": 0.4}}
 
