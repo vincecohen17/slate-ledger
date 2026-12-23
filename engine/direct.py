@@ -23,6 +23,7 @@ import polydepth
 import prophetx
 
 VENUES = ("kalshi", "novig", "prophetx", "polymarket_us")
+KALSHI_BUDGET_S = 40      # seconds for Kalshi's /markets?tickers= reads (100 a call, ~0.45 s each; ~8k tickers on a full board)
 PM_KEEP = ("slug", "question", "sportsMarketType", "sportsMarketTypeV2", "line", "bestBidQuote", "bestAskQuote", "status", "active", "closed")
 POLY_DIRECT = True           # on again Dec 17 evening: the read costs its 20 s budget and nothing else (the slow run that day was GitHub's queue)
 PM_GAP = 0.25               # seconds between gateway calls (Dec 17 probe: 20 event calls a quarter second apart, no 429)
@@ -51,8 +52,10 @@ class Books:
         self.secs = {v: 0.0 for v in VENUES}
 
     # ---- loading
-    def load_kalshi(self, tickers, budget=20):
-        t0, tickers = time.time(), sorted(set(tickers))
+    def load_kalshi(self, tickers, budget=None):
+        """tickers in the order given (the caller puts the soonest games first), each once, until the budget runs out"""
+        budget = KALSHI_BUDGET_S if budget is None else budget
+        t0, tickers = time.time(), list(dict.fromkeys(tickers))
         for i in range(0, len(tickers), 100):
             if time.time() - t0 > budget:
                 break
@@ -282,12 +285,17 @@ def load(game_docs, prop_docs, now, log=print):
         pt = _tail(lk.get("prophetx")).split("-")[-1]
         if pt.isdigit():
             pev.append(int(pt))
+    kts, now_s = [], now.strftime("%Y-%m-%dT%H:%M:%SZ")
     for d, r in _rows(game_docs, prop_docs):
+        if (d.get("commence") or "9") <= now_s:          # a started game is never overlaid: don't spend the budget on it
+            continue
         for q in r.get("quotes") or []:
             if q.get("book") == "kalshi":
                 for pe in (q.get("prices") or {}).values():
                     if pe.get("kt"):
-                        tickers.append(pe["kt"].rsplit(":", 1)[0])
+                        kts.append((d.get("commence") or "9", pe["kt"].rsplit(":", 1)[0]))
+    # soonest games first: read alphabetically inside a 20 s budget, NBA filled it and NHL / NFL props were never read (Dec 22)
+    tickers = [t for _, t in sorted(kts, key=lambda x: x[0])]
     pms = {}
     for d, r in _rows(game_docs, prop_docs):
         if any(q.get("book") == "polymarket_us" for q in r.get("quotes") or []):

@@ -757,6 +757,9 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   however often it came back), by venue pair (count, median life, median stake; $0 on the record = size never read), part of the
   day first seen, lead time, and the best one. Dec 21: 158 (Novig + Polymarket 62, Polymarket + ProphetX 33; 100 first seen
   midnight-6 AM); Dec 22: 62. Nearly every pair has a Polymarket leg: read its size before counting on one.
+  (3) Kalshi props direct: direct.load asked for Kalshi tickers in alphabetical order inside a 20 s budget (44 calls of ~80), so NBA
+  filled it and no NHL prop (1,092 quotes) and few NFL ones got Kalshi's own price; tickers now go soonest game first, started
+  games are left out (never overlaid), KALSHI_BUDGET_S 40. (2) The minute scan on the always-on box is not built yet.
 - Fast books (`engine/fastbooks.py`, Dec 17): exchange prices kept current between full runs. Each pre-game run publishes RTDB
   pre/fastsrc (+ pre/fastsrcAt): the published edges (first 400) and arb legs at Kalshi / Novig / ProphetX with their ids and fair
   (publish_source; latest/fastsrc_state.json). A pass (Loop.step) re-reads just those books through direct.Books (Kalshi by ticker,

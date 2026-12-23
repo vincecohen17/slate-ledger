@@ -1277,6 +1277,30 @@ def test_arb_digest():
         A._cfg, A._post = keep
 
 
+def test_kalshi_direct_soonest_first():
+    """Dec 22: the Kalshi read asked for tickers in alphabetical order inside a 20 s budget, so NBA filled it and no NHL prop and
+    few NFL ones ever got Kalshi's own price (1,092 NHL quotes on the feed's 15-minute-old price). Soonest games go first now"""
+    import direct as D
+    import novig as NV
+    from datetime import datetime, timezone
+    asked = []
+    old = (D.kalshi.get, NV.have_key, D.prophetx.mode, D.POLY_DIRECT)
+    try:
+        D.kalshi.get = lambda path, params=None, **kw: (asked.append(params["tickers"].split(",")), {"markets": []})[1]
+        NV.have_key = lambda: False
+        D.prophetx.mode = lambda: None
+        D.POLY_DIRECT = False
+        q = lambda t: {"book": "kalshi", "prices": {"Over": {"kt": t + ":yes"}, "Under": {"kt": t + ":no"}}}
+        late = {"id": "a", "commence": "2026-12-24T01:00:00Z", "rows": [{"quotes": [q("KXAAA-LATE-1")]}, {"quotes": [q("KXAAA-LATE-2")]}]}
+        soon = {"id": "z", "commence": "2026-12-23T01:00:00Z", "rows": [{"quotes": [q("KXZZZ-SOON-1")]}]}
+        live = {"id": "s", "commence": "2026-12-22T23:00:00Z", "rows": [{"quotes": [q("KXLIVE-1")]}]}       # started: never overlaid, so not read
+        D.load([], [late, live, soon], datetime(2026, 12, 23, 0, 0, tzinfo=timezone.utc), log=lambda *_: None)
+        assert asked and asked[0] == ["KXZZZ-SOON-1", "KXAAA-LATE-1", "KXAAA-LATE-2"], asked
+        assert D.KALSHI_BUDGET_S >= 35
+    finally:
+        D.kalshi.get, NV.have_key, D.prophetx.mode, D.POLY_DIRECT = old
+
+
 def test_feed_dropout():
     """a venue that vanishes from every league's line pull (Dec 21: no Novig in the feed for seven hours, unnoticed) is flagged
     after 30 minutes, once, and cleared when it is back; thin coverage and a slate running off are not outages"""
