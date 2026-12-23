@@ -1193,6 +1193,41 @@ def test_novig_451_stops_the_run():
         NV.STATE.clear(); NV.STATE.update(old[2])
 
 
+def test_arb_sweep():
+    """Dec 22 (Vince: prices as fresh as possible at the arb venues). Most 3%+ arbs first show 6-24 h before the game, where props were
+    pulled every 45 min to 4 h. A sweep re-pulls core markets from his venues only (9 books = half the credits of a full pull) for
+    NBA / NFL / NHL games 3-24 h out every 15 minutes, inside its own day budget; arb legs take the sweep's time as their age"""
+    import run as R
+    from datetime import datetime, timezone
+    assert C.PLANS["5m"]["day_cap"] == 175_000
+    assert 2 <= len(C.ARB_SWEEP_BOOKS) <= 10 and {"bovada", "novig", "kalshi", "prophetx", "polymarket_us"} <= set(C.ARB_SWEEP_BOOKS)
+    assert not any(C.BOOKS[b].get("kind") == "dfs" for b in C.ARB_SWEEP_BOOKS)
+    due = R._due_sweep
+    assert due("basketball_nba", 8, 40, 16) and due("basketball_nba", 23.9, 200, 9999) and due("americanfootball_nfl", 5, 30, 20)
+    assert not due("basketball_nba", 8, 40, 14)            # swept 14 minutes ago
+    assert not due("basketball_nba", 8, 10, 9999)          # a full pull 10 minutes ago covers it
+    assert not due("basketball_nba", 2.5, 40, 40)          # inside 3 h the normal clock is already 10-15 minutes
+    assert not due("basketball_nba", 25, 300, 300)         # past 24 h
+    assert not due("basketball_ncaab", 8, 300, 300)        # leagues with almost no arbs on the record are left out
+    now = datetime(2026, 12, 23, 9, 30, tzinfo=timezone.utc)            # 1:30 AM Pacific, Dec 23
+    st = {"sweep": {"day": "2026-12-22", "used": 34000}}
+    assert R._sweep_room(st, now) == C.ARB_SWEEP_DAY_MAX                  # a new Pacific day starts a new budget
+    st = {"sweep": {"day": "2026-12-23", "used": C.ARB_SWEEP_DAY_MAX - 120}}
+    assert R._sweep_room(st, now) == 120
+    R._sweep_spend(st, now, 200); assert R._sweep_room(st, now) == 0 and st["sweep"]["used"] == C.ARB_SWEEP_DAY_MAX + 80
+    # the freshest of the full pull and the sweep is what an arb leg's age is measured from; lines are untouched
+    p = R._arb_pulled({"lines": {"basketball_nba": "2026-12-23T09:00:00Z"}, "events": {"g1": "2026-12-23T08:10:00Z", "g2": "2026-12-23T09:20:00Z"},
+                       "eventsA": {"g1": "2026-12-23T09:25:00Z", "g2": "2026-12-23T09:00:00Z", "g3": "2026-12-23T09:26:00Z"}})
+    assert p["events"] == {"g1": "2026-12-23T09:25:00Z", "g2": "2026-12-23T09:20:00Z", "g3": "2026-12-23T09:26:00Z"}
+    assert p["lines"] == {"basketball_nba": "2026-12-23T09:00:00Z"}
+    # a sweep's payload replaces only the books and markets it carries: the sharp books' quotes from the full pull stay
+    old = {"id": "g1", "bookmakers": [{"key": "pinnacle", "markets": [{"key": "player_points", "outcomes": [1]}]},
+                                      {"key": "bovada", "markets": [{"key": "player_points", "outcomes": [2]}, {"key": "alternate_spreads", "outcomes": [3]}]}]}
+    new = {"id": "g1", "bookmakers": [{"key": "bovada", "markets": [{"key": "player_points", "outcomes": [9]}]}]}
+    m = {b["key"]: {k["key"]: k["outcomes"] for k in b["markets"]} for b in R._merge_event(old, new)["bookmakers"]}
+    assert m == {"pinnacle": {"player_points": [1]}, "bovada": {"player_points": [9], "alternate_spreads": [3]}}
+
+
 def test_feed_dropout():
     """a venue that vanishes from every league's line pull (Dec 21: no Novig in the feed for seven hours, unnoticed) is flagged
     after 30 minutes, once, and cleared when it is back; thin coverage and a slate running off are not outages"""

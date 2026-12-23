@@ -204,7 +204,7 @@ PLAN = "auto"            # "auto" reads the plan from the Odds API quota headers
 PLANS = {
     # per-run and per-day credit ceilings; props only on the paid plan
     "free": {"run_cap": 40, "day_cap": 80, "props": False, "min_lines_age": 120},
-    "5m": {"run_cap": 6000, "day_cap": 150_000, "props": True, "min_lines_age": 0},
+    "5m": {"run_cap": 6000, "day_cap": 175_000, "props": True, "min_lines_age": 0},
 }
 ACTIVE_MINUTES = 7       # the site counts as open if it pinged within this many minutes
 # staleness (minutes) by how soon the game starts: (starts within hours, max age)
@@ -262,6 +262,15 @@ DAY_WEIGHT = {0: 1.0, 1: 0.85, 2: 0.85, 3: 1.1, 4: 0.9, 5: 1.6, 6: 1.7}   # Mon.
 EVENT_BOOKS = ["pinnacle", "betfair_ex_eu", "novig", "prophetx", "kalshi", "polymarket_us", "polymarket", "draftkings",
                "fanduel", "betonlineag", "lowvig",
                "prizepicks", "underdog", "pick6", "dabble_us_dfs", "betr_us_dfs", "bovada", "fliff", "betmgm", "espnbet"]
+
+# Arb sweep (Dec 22): core markets from Vince's own venues only (under 10 books = 1 unit a market, half a full event pull) for
+# games ARB_SWEEP_HRS out, every ARB_SWEEP_MIN minutes, so a new arb there is found in minutes, not in the 45 min - 4 h the
+# full pulls take that far out. Leagues: where the arb record has them (NBA 38 a day at 3%+, NFL 5, NHL 1; college under 1).
+ARB_SWEEP_BOOKS = [k for k in EVENT_BOOKS if k in ("bovada", "novig", "prophetx", "kalshi", "polymarket_us", "draftkings", "fanduel", "fliff")]
+ARB_SWEEP_SPORTS = ("basketball_nba", "americanfootball_nfl", "icehockey_nhl")
+ARB_SWEEP_HRS = (3, 24)
+ARB_SWEEP_MIN = 15
+ARB_SWEEP_DAY_MAX = 35_000     # credits a Pacific day (refresh_state sweep {day, used})
 
 # Every market The Odds API offers per sport (event endpoint), from its betting-markets catalog.
 # Usage counts only the markets a game actually returns, so asking for everything costs nothing extra.

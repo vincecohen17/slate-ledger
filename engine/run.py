@@ -1292,6 +1292,36 @@ def _due_props(hrs, age, age_x, on, bg):
     return bool(core), bool(ext)
 
 
+def _due_sweep(sport, hrs, age, age_a):
+    """is an arb sweep due for this game? age = minutes since its full event pull, age_a = since its last sweep"""
+    lo, hi = C.ARB_SWEEP_HRS
+    return sport in C.ARB_SWEEP_SPORTS and lo < hrs <= hi and min(age, age_a) > C.ARB_SWEEP_MIN
+
+
+def _pt_day(now):
+    return (now - timedelta(hours=8)).strftime("%Y-%m-%d")
+
+
+def _sweep_room(st, now):
+    """credits the arb sweep may still spend this Pacific day"""
+    sw = st.get("sweep") or {}
+    return max(0, C.ARB_SWEEP_DAY_MAX - (sw.get("used", 0) if sw.get("day") == _pt_day(now) else 0))
+
+
+def _sweep_spend(st, now, credits):
+    sw = st.get("sweep") or {}
+    st["sweep"] = {"day": _pt_day(now), "used": (sw.get("used", 0) if sw.get("day") == _pt_day(now) else 0) + credits}
+
+
+def _arb_pulled(st):
+    """refresh_state as the arb finder reads it: a game's venue prices are as fresh as the newer of its full pull and its sweep"""
+    ev = dict(st.get("events") or {})
+    for gid, t in (st.get("eventsA") or {}).items():
+        if t > ev.get(gid, ""):
+            ev[gid] = t
+    return dict(st, events=ev)
+
+
 def _bg_ok(used, cap, now):
     """room for background pulls: under BG_DAY_SHARE of the day's cap, released through the day (the day turns at 07:00 UTC)"""
     t = now - timedelta(hours=7)
@@ -1481,6 +1511,9 @@ def auto():
     hot_ok = paid and (active or force or st.get("usedToday", 0) < C.HOT_DAY_SHARE * _paced_cap(P, st, plan_key))
     # the site is closed: every game still refreshes, on the slower background clock, inside its share of the day
     bg = paid and not close_only and not (active or force) and _bg_ok(st.get("usedToday", 0), _paced_cap(P, st, plan_key), NOW)
+    # arb sweep: his venues' prices for games 3-24 h out, site open or closed, inside its own day budget and the hot share
+    sweep_room = _sweep_room(st, NOW) if paid and not close_only else 0
+    sweep_ok = sweep_room > 0 and st.get("usedToday", 0) < C.HOT_DAY_SHARE * _paced_cap(P, st, plan_key)
     def _hrs(t):
         return (datetime.fromisoformat(t.replace("Z", "+00:00")) - NOW).total_seconds() / 3600
     hot_lines = {}
@@ -1551,14 +1584,21 @@ def auto():
                     core = core or age > hl
                     ext = (ext or (h["ext"] and age_x > hl * 2)) and not close
                 if core or ext:
-                    queue.append((hrs, s, ev, ext, close, bool(h)))
-        queue.sort(key=lambda x: (not x[5], x[0]))          # hot games first, so a budget stop never starves them
-        n_events = 0
-        for hrs_ev, s, ev, ext, close, is_hot in queue:
+                    queue.append((hrs, s, ev, ext, close, bool(h), False))
+                elif sweep_ok and _due_sweep(s, hrs, age, _age_min(st.setdefault("eventsA", {}).get(ev["id"]))):
+                    queue.append((hrs, s, ev, False, False, False, True))
+        # hot games first, so a budget stop never starves them; arb sweeps (venue books only) after every full pull
+        queue.sort(key=lambda x: (not x[5], x[6], x[0]))
+        n_events = n_sweep = sweep_used = 0
+        for hrs_ev, s, ev, ext, close, is_hot, sweep in queue:
+            if sweep and sweep_used >= sweep_room:
+                continue
             try:
                 bad = st.setdefault("badMarkets", {}).get(s, [])
                 mk = C.event_markets(s) if ext else C.core_markets(s)
-                data, rejected = api.event_odds_all(s, ev["id"], [m for m in mk if m not in bad], C.EVENT_BOOKS)
+                used0 = api.used_run
+                data, rejected = api.event_odds_all(s, ev["id"], [m for m in mk if m not in bad],
+                                                    C.ARB_SWEEP_BOOKS if sweep else C.EVENT_BOOKS)
                 if rejected:
                     st["badMarkets"][s] = sorted(set(bad) | set(rejected))
                 if data is None:
@@ -1568,7 +1608,7 @@ def auto():
                 break
             except RuntimeError as e:
                 errors.append(str(e))
-                st["events"][ev["id"]] = iso(NOW)     # do not retry a failing event until it is stale again
+                st["eventsA" if sweep else "events"][ev["id"]] = iso(NOW)     # do not retry a failing event until it is stale again
                 continue
             try:
                 prev = json.load(open(RAW(f"event_{ev['id']}.json")))
@@ -1576,6 +1616,11 @@ def auto():
                 prev = None
             data = _merge_event(prev, data)
             cache_put(f"event_{ev['id']}.json", data)
+            if sweep:           # his venues' prices only: the full pull's clock, its saved history and its closes are untouched
+                st["eventsA"][ev["id"]] = iso(NOW)
+                sweep_used += api.used_run - used0
+                n_sweep += 1
+                continue
             # a hot game refreshes every few minutes, so its pulls are never CLOSE_STALE_MIN old and `close` stays false:
             # save any pull inside the close window when the last saved one is that old (else its CLV close is a day old)
             in_win = 0 <= hrs_ev * 60 <= C.CLOSE_WINDOW_MIN
@@ -1589,6 +1634,9 @@ def auto():
             n_events += 1
             n_hot += is_hot
         pulled.append(f"{n_events} events" + (f" ({n_hot} hot)" if n_hot else ""))
+        if n_sweep:
+            _sweep_spend(st, NOW, sweep_used)
+            pulled.append(f"arb sweep {n_sweep} games ({sweep_used} credits, {_sweep_room(st, NOW)} left today)")
     ms_used = 0
     if paid and not close_only and room - api.used_run > 500:
         try:        # maker scan: early markets and fringe sports for the maker-order board, hourly, its own day cap
@@ -1602,7 +1650,7 @@ def auto():
     st["usedToday"] = st.get("usedToday", 0) + api.used_run + ms_used
     if api.remaining is not None:
         st["remaining"] = api.remaining
-    for k in ("events", "eventsX", "savedEv"):      # forget finished events
+    for k in ("events", "eventsX", "eventsA", "savedEv"):      # forget finished events
         st[k] = {i: t for i, t in st.get(k, {}).items() if _age_min(t) < 36 * 60}
     if force:
         st["lastForce"] = force_at
@@ -2130,7 +2178,7 @@ def publish(game_docs, prop_docs, status, stamp):
     try:            # arbs and middles across Vince's venues, then phone alerts for the strong new ones
         import opps as OP
         import alerts
-        opp_list = OP.find(game_docs, prop_docs, iso(NOW), pulled=load_state())
+        opp_list = OP.find(game_docs, prop_docs, iso(NOW), pulled=_arb_pulled(load_state()))
         try:        # which ones are real: survived a second pull, fresh book prices, no proxy venue, Vince's own checks
             opp_list = OP.annotate(opp_list, DATA_DIR, NOW, db=firestore_db(), log=log)
             for o in opp_list:

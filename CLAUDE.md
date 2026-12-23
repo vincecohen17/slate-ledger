@@ -741,6 +741,17 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   so nothing inside the run can fix it. novig.STOP_NOW (429, 451) ends Novig reads for the run after the first refusal (it had made
   3 calls, then looped 90 stopped ones: the "91 calls"). A missed run keeps the feed's Novig prices; the always-on box, at one fixed
   address, is the place for a Novig read that never misses (not built: the box publishing its full Novig book for the runs to use).
+- Arb freshness (Dec 22, Vince: "prices updating as often as possible for the arb venues"; four pieces approved). What the record said
+  first (stats/opps_report.json, 14 days): ~45 confirmed 3%+ arbs a day, 38 of them NBA props (NFL 5, NHL 1); 31 first seen 6-24 h
+  before the game (median life 3 h), 11 at 1-6 h (68 min), 2-3 under 1 h (15 min); almost half first seen midnight-5 AM PT. Exchanges
+  were already read directly every run (8 an hour) and every 20 s for published rows; Bovada came only through the feed, every 45 min
+  to 4 h that far out. (1) Arb sweep: config ARB_SWEEP_* and run._due_sweep / _sweep_room / _sweep_spend / _arb_pulled: in each auto
+  run, NBA / NFL / NHL games 3-24 h out whose full pull is not due get their core markets re-pulled from his venues only
+  (ARB_SWEEP_BOOKS, 8 books = 1 unit a market, half a full pull) every ARB_SWEEP_MIN 15 minutes, merged into the raw event
+  (run._merge_event; the sharp books' quotes stay), refresh_state eventsA / sweep {day, used}, ARB_SWEEP_DAY_MAX 35k credits a
+  Pacific day, only while the day is under HOT_DAY_SHARE; no snapshot is saved and the full pull's clock is untouched; opps.find
+  reads the newer of the two times as a leg's age. Log: "arb sweep N games (c credits, r left today)". Plan day cap 150k -> 175k
+  (the cycle turns on the 27th; 4.1M of 5M was unspent with five days left). Measure the sweep's credits on its first days.
 - Fast books (`engine/fastbooks.py`, Dec 17): exchange prices kept current between full runs. Each pre-game run publishes RTDB
   pre/fastsrc (+ pre/fastsrcAt): the published edges (first 400) and arb legs at Kalshi / Novig / ProphetX with their ids and fair
   (publish_source; latest/fastsrc_state.json). A pass (Loop.step) re-reads just those books through direct.Books (Kalshi by ticker,
