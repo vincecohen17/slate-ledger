@@ -78,12 +78,13 @@ class Books:
                 if b.get("price") is not None:
                     self.n[oid] = (_f(b["price"]), _f(b.get("qty")) * NOVIG_QTY)
 
-    def load_novig(self, now, event_ids, hours=50, budget=25):
+    def load_novig(self, now, event_ids, hours=50, budget=25, window=True):
+        """window=False (the live run: a few games in play, which the start-time window would miss): game by game only"""
         if not novig.have_key():
             return
         t0, after, pages = time.time(), None, 0
         lo, hi = int((now - timedelta(hours=1)).timestamp() * 1000), int((now + timedelta(hours=hours)).timestamp() * 1000)
-        while pages < 8 and time.time() - t0 < budget:          # everything starting in the window, 5,000 markets a page
+        while window and pages < 8 and time.time() - t0 < budget:          # everything starting in the window, 5,000 markets a page
             d = novig.get("/v3/catalog/markets", {"startsAfter": lo, "startsBefore": hi, "limit": 5000, "after": after}, timeout=20)
             self.calls["novig"] += 1
             pages += 1
@@ -274,7 +275,7 @@ def _rows(game_docs, prop_docs):
             yield d, r
 
 
-def load(game_docs, prop_docs, now, log=print):
+def load(game_docs, prop_docs, now, log=print, live=False):
     """read every linked venue market on the board once"""
     bk = Books()
     tickers, nev, pev = [], [], []
@@ -287,7 +288,7 @@ def load(game_docs, prop_docs, now, log=print):
             pev.append(int(pt))
     kts, now_s = [], now.strftime("%Y-%m-%dT%H:%M:%SZ")
     for d, r in _rows(game_docs, prop_docs):
-        if (d.get("commence") or "9") <= now_s:          # a started game is never overlaid: don't spend the budget on it
+        if (d.get("commence") or "9") <= now_s and not live:          # a started game is never overlaid pre-game: don't spend the budget on it
             continue
         for q in r.get("quotes") or []:
             if q.get("book") == "kalshi":
@@ -303,7 +304,7 @@ def load(game_docs, prop_docs, now, log=print):
             if sl:
                 pms[sl] = min(pms.get(sl) or "9", d.get("commence") or "9")
     pm_slugs = sorted(pms, key=pms.get)
-    for name, fn in (("kalshi", lambda: bk.load_kalshi(tickers)), ("novig", lambda: bk.load_novig(now, nev)), ("prophetx", lambda: bk.load_prophetx(pev)),
+    for name, fn in (("kalshi", lambda: bk.load_kalshi(tickers)), ("novig", lambda: bk.load_novig(now, nev, window=not live)), ("prophetx", lambda: bk.load_prophetx(pev)),
                      ("polymarket_us", lambda: bk.load_polymarket_events(pm_slugs) if POLY_DIRECT else None)):
         try:
             fn()
@@ -314,13 +315,14 @@ def load(game_docs, prop_docs, now, log=print):
     return bk
 
 
-def overlay(game_docs, prop_docs, bk, now, log=print):
-    """lay each venue's own price and size over the feed's; returns per-venue counts"""
+def overlay(game_docs, prop_docs, bk, now, log=print, live=False):
+    """lay each venue's own price and size over the feed's; returns per-venue counts. live=True: the docs are games in play built
+    from the feed's live quotes (the live run), so the venue's live book belongs on them; pre-game docs of started games never"""
     iso = now.isoformat()
     st = {v: {"sides": 0, "gone": 0, "moved": 0, "diffs": []} for v in VENUES}
     start = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     for d, r in _rows(game_docs, prop_docs):
-        if (d.get("commence") or "9") <= start:
+        if (d.get("commence") or "9") <= start and not live:
             continue        # in play: the venue's book is live now; against the pre-game fair its price read as a huge edge (Dec 17)
         outs = r.get("outcomes") or []
         touched = False

@@ -63,6 +63,18 @@ export function slipLink(x, stake, phone) {
   return null;
 }
 
+// What openBtn needs for one side of a live (or any) line: the best venue at your venues, its own ids off that venue's quote
+// on the line, and its page for the game. null when no venue prices the side.
+export function liveRef(line, o, links) {
+  const best = line?.bestVenue?.[o];
+  if (!best) return null;
+  const pe = (line.quotes || []).find((q) => q.book === best.book)?.prices?.[o] || {};
+  const out = { book: best.book, bookName: best.name };
+  for (const k of ["kt", "nid", "lid", "pm", "pp"]) if (pe[k]) out[k] = pe[k];
+  out.vl = links?.[best.book] || null;
+  return out;
+}
+
 // An arb leg's own expected value at our fair (its all-in price against the sharp no-vig chance), or null without a fair.
 export const legEv = (l) => (l && l.fair != null && l.dec ? l.fair * l.dec - 1 : null);
 // The one leg that carries the value: its EV is 2%+ and no other leg's is. -1 when both or neither do.

@@ -1,6 +1,6 @@
 // node tests/node/fast_test.mjs : fast prices laid over the board, and bet-slip links built from a venue's own ids
 import assert from "node:assert/strict";
-import { fastKey, fastOk, applyEdges, applyOpps, slipLink, legEv, valueLeg } from "../../site/js/fast.js";
+import { fastKey, fastOk, applyEdges, applyOpps, slipLink, legEv, valueLeg, liveRef } from "../../site/js/fast.js";
 
 const T = "2026-12-17T20:00:00Z", now = Date.parse(T) + 30000;
 const e1 = { gameId: "g2", market: "player_points", side: "Over", point: 20.5, player: "P", book: "novig", am: -110, cost: 0.53, fair: 0.56, edge: 0.03, avail: 80 };
@@ -56,4 +56,16 @@ assert.equal(valueLeg([{ fair: 0.5375, dec: 1.8752 }, { fair: 0.4625, dec: 2.45 
 assert.equal(valueLeg([{ fair: 0.52, dec: 2.0 }, { fair: 0.48, dec: 2.2 }]), -1);              // both have value: no single side
 assert.equal(valueLeg([{ fair: 0.5, dec: 1.95 }, { fair: 0.5, dec: 2.02 }]), -1);              // neither clears 2%
 assert.equal(valueLeg([{ dec: 2 }, { fair: 0.6, dec: 2 }]), 1);
+// live rows (Dec 22): the best venue's own ids come off that venue's quote on the live line, its game page off the game's links,
+// so a live price opens the same slip a pre-game edge does
+const liveLine = { bestVenue: { "Los Angeles Kings": { book: "novig", name: "Novig", am: 240 }, "Minnesota Wild": { book: "bovada", name: "Bovada", am: -300 } },
+  quotes: [{ book: "novig", prices: { "Los Angeles Kings": { nid: "out-1", am: 240 }, "Minnesota Wild": { nid: "out-2" } } }, { book: "bovada", prices: { "Minnesota Wild": { am: -300 } } }] };
+const lk = { bovada: "https://www.bovada.lv/sports/hockey/nhl/x", novig: "https://novig.com/events/ev-1" };
+const kr = liveRef(liveLine, "Los Angeles Kings", lk);
+assert.deepEqual(kr, { book: "novig", bookName: "Novig", nid: "out-1", vl: "https://novig.com/events/ev-1" });
+assert.equal(slipLink(kr, 0, false), "https://novig.com/events/out-1/oddsapi/0");
+const wr = liveRef(liveLine, "Minnesota Wild", lk);
+assert.equal(wr.vl, lk.bovada); assert.equal(slipLink(wr, 0, false), null);          // a game page only
+assert.equal(liveRef(liveLine, "Draw", lk), null); assert.equal(liveRef(null, "x", lk), null);
+assert.equal(liveRef(liveLine, "Los Angeles Kings", null).vl, null);
 console.log("fast tests passed");

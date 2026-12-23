@@ -3,7 +3,8 @@ import { finalCard } from "./final.js";
 import { projectedCard } from "../projected.js";
 import { S } from "../store.js";
 import { esc, am, prob, pct, both, bothP, teamLogo, headshot, ago, bookLogo, edgeBar, $$, odds, oddsTxt } from "../util.js";
-import { edgeCard, bindLog } from "./common.js";
+import { edgeCard, bindLog, openBtn } from "./common.js";
+import { liveRef } from "../fast.js";
 
 const TENNIS = (lg) => lg === "ATP" || lg === "WTA";
 export const sitText = (st, league) => {
@@ -144,6 +145,7 @@ export function renderGameLive(el, g) {
   const row = (l, o) => {
     const best = l.bestVenue?.[o];
     const fair = l.fair?.[o], md = l.model?.[o];
+    const ref = liveRef(l, o, d.links || g.links);          // the best venue's slip (or its game page) for this live price
     const lab = l.market === "h2h" ? `${o} ML` : l.market === "spreads" ? `${o} ${o === g.home ? (l.point > 0 ? "+" : "") + l.point : (-l.point > 0 ? "+" : "") + -l.point}`
       : l.market === "team_totals" ? `${l.team} ${o} ${l.point}` : `${o} ${l.point}`;
     const own = l.market === "spreads" ? (o === g.home ? l.point : -l.point) : l.point ?? null;
@@ -153,7 +155,7 @@ export function renderGameLive(el, g) {
       <span class="num">${best ? `${bookLogo(best.book, best.name, 13)} ${odds(best.am)}` : "–"}</span>
       <span class="num tiny">${fair != null ? bothP(fair) : "–"}</span>
       <span class="num tiny ${md != null && fair != null ? (md - fair >= 0.03 ? "pos" : md - fair <= -0.03 ? "neg" : "") : ""}">${md != null ? prob(md) : "–"}</span>
-      ${edgeBar(best?.edge, 0.08)}<button class="btn sm ghost lv-log" data-log='${esc(JSON.stringify(lg))}' title="log a live bet on this">Log</button></div>`;
+      ${edgeBar(best?.edge, 0.08)}<span class="row lv-act" style="gap:4px;justify-content:flex-end">${ref ? openBtn(ref, 0) : ""}<button class="btn sm ghost lv-log" data-log='${esc(JSON.stringify(lg))}' title="log a live bet on this">Log</button></span></div>`;
   };
   // one line per market: the main one (most books, closest to a coin flip), team totals for both teams
   const pick = (mk) => { const ls = lines.filter((l) => l.market === mk); return ls.find((l) => l.isMain) || ls.sort((a, b) => (b.nBooks || 0) - (a.nBooks || 0))[0]; };

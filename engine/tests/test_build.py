@@ -1323,6 +1323,43 @@ def test_no_risk_middle_alert_is_not_urgent():
         A._cfg, A._post = keep
 
 
+def test_direct_live_prices():
+    """Dec 22 (Vince: live odds straight from the exchanges). The pre-game overlay must never touch a started game (its live price
+    against a pre-game fair read as a huge edge, Dec 17), but the live run asks for exactly that: live=True reads a started game's
+    exchange books and lays them over the feed's live quotes, ids kept so the slip link still works"""
+    import direct as D
+    import novig as NV
+    from datetime import datetime, timezone
+    asked = []
+    mk = {"ticker": "KXNHL-LAKMIN-LAK", "status": "active", "yes_ask_dollars": "0.3000", "no_ask_dollars": "0.7200", "yes_ask_size_fp": "500", "yes_bid_size_fp": "400"}
+    old = (D.kalshi.get, NV.have_key, D.prophetx.mode, D.POLY_DIRECT)
+    def doc():
+        pe = lambda side, cost: {"kt": "KXNHL-LAKMIN-LAK:" + side, "cost": cost, "am": 150, "dec": round(1 / cost, 3)}
+        return {"id": "g", "commence": "2026-12-23T01:08:00Z", "links": {}, "lines": [{"market": "h2h", "outcomes": ["Los Angeles Kings", "Minnesota Wild"],
+                "fair": {"Los Angeles Kings": 0.25, "Minnesota Wild": 0.75},
+                "quotes": [{"book": "kalshi", "name": "Kalshi", "venue": True, "stale": False,
+                            "prices": {"Los Angeles Kings": pe("yes", 0.40), "Minnesota Wild": pe("no", 0.66)}}]}]}
+    try:
+        D.kalshi.get = lambda path, params=None, **kw: (asked.append(params["tickers"]), {"markets": [mk]})[1]
+        NV.have_key = lambda: False
+        D.prophetx.mode = lambda: None
+        D.POLY_DIRECT = False
+        now = datetime(2026, 12, 23, 2, 0, tzinfo=timezone.utc)          # 52 minutes into the game
+        g = doc()
+        bk = D.load([g], [], now, log=lambda *_: None)
+        D.overlay([g], [], bk, now, log=lambda *_: None)
+        assert not asked and "src" not in g["lines"][0]["quotes"][0]["prices"]["Los Angeles Kings"]          # pre-game path: untouched
+        g = doc()
+        bk = D.load([g], [], now, log=lambda *_: None, live=True)
+        D.overlay([g], [], bk, now, log=lambda *_: None, live=True)
+        pe = g["lines"][0]["quotes"][0]["prices"]["Los Angeles Kings"]
+        assert asked == ["KXNHL-LAKMIN-LAK"] and pe["src"] == "direct" and pe["kt"].endswith(":yes") and 0.30 <= pe["cost"] < 0.33, (asked, pe)
+        assert pe["feedCost"] == 0.40 and g["lines"][0]["bestVenue"]["Los Angeles Kings"]["cost"] == pe["cost"]
+        assert round(pe["edge"], 3) == round(0.25 - pe["cost"], 3)        # against the live fair on the row
+    finally:
+        D.kalshi.get, NV.have_key, D.prophetx.mode, D.POLY_DIRECT = old
+
+
 def test_feed_dropout():
     """a venue that vanishes from every league's line pull (Dec 21: no Novig in the feed for seven hours, unnoticed) is flagged
     after 30 minutes, once, and cleared when it is back; thin coverage and a slate running off are not outages"""

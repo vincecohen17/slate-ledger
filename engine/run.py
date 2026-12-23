@@ -260,6 +260,7 @@ def live(watch=False, full=True, pres=None):
         mups = {}
     api = OddsAPI(key, max_credits=min(2000, max(room, 0))) if full else None
     docs, edges_all = [], []
+    live_direct = {"games": 0, "sides": 0}
     # every leg of Vince's open bets, by game: live stat + chance from the ESPN box score each run (betLegs), and games
     # with an open prop bet also get live prop prices
     import livebets as LB
@@ -474,6 +475,17 @@ def live(watch=False, full=True, pres=None):
                     bl = LB.compute(DATA_DIR, s, g["id"], st, bet_legs[g["id"]], log)
                 except Exception as e:
                     log(f"bet legs failed: {type(e).__name__}")
+            # the exchanges' own live books over the feed's live quotes (Dec 22): the watched game and the bet games first
+            if full and g.get("lines") and live_direct["games"] < C.LIVE_DIRECT_MAX and (
+                    pres.get("game") == g["id"] or g["id"] in bet_games or len(gl) <= C.LIVE_DIRECT_MAX):
+                try:
+                    import direct as _D
+                    _pd = props if fresh_props else []
+                    _o = _D.overlay([g], _pd, _D.load([g], _pd, NOW, log=lambda *_: None, live=True), NOW, log=lambda *_: None, live=True)
+                    live_direct["games"] += 1
+                    live_direct["sides"] += sum(v.get("sides", 0) for v in _o.values())
+                except Exception as e:
+                    log(f"live direct failed: {type(e).__name__}")
             E = build.edges([g], props if fresh_props else [], min_edge=0.015) if full else []     # kept lines are for stats, not edges
             for e in E:
                 e["live"] = True
@@ -481,7 +493,8 @@ def live(watch=False, full=True, pres=None):
             docs.append({"id": g["id"], "league": g["league"], "sport": s, "home": g["home"], "away": g["away"], "commence": g["commence"],
                          "homeRef": g.get("homeRef"), "awayRef": g.get("awayRef"), "state": st,
                          "model": {k: (round(v, 3) if isinstance(v, float) else v) for k, v in (pj or {}).items() if k != "gdist"},
-                         "lines": g["lines"], "props": props, "edges": E[:40], "betLegs": bl, "updated": iso(NOW)})
+                         "lines": g["lines"], "props": props, "edges": E[:40], "betLegs": bl, "updated": iso(NOW),
+                         "links": g.get("links") or {}})
     # games that just ended still have open bets until the ledger grades them: keep them in the live feed with the final
     # score and each leg's final stat, so a finished bet reads won or lost instead of going back to "not started"
     meta = ls.setdefault("liveMeta", {})            # teams and sport of every game seen in play (the odds cache drops a game once it ends)
@@ -569,6 +582,8 @@ def live(watch=False, full=True, pres=None):
     edges_all.sort(key=lambda e: -e["score"])
     # in-play arbs and middles across Vince's venues, from this pass's live prices (gone in minutes: shown, never alerted)
     live_opps = []
+    if live_direct["games"]:
+        log(f"live direct: {live_direct['sides']} sides on {live_direct['games']} games priced from the exchanges' own books")
     if full:
         try:
             import opps as OP
