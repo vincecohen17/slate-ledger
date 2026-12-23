@@ -383,6 +383,33 @@ def feed(down, events, data_dir, now, log=print):
     return n
 
 
+def arb_digest(data_dir, now, log=print):
+    """one message a morning (after quiet hours, once a Pacific day): yesterday's arbs at the arb bar, by venue pair, time first
+    seen, lead time, how long they lasted and what they took (oppreport.day_digest); cfg digest: false turns it off"""
+    cfg = _cfg(data_dir)
+    if not cfg or not cfg.get("topic") or cfg.get("digest") is False or _quiet(cfg, now):
+        return 0
+    from zoneinfo import ZoneInfo
+    import oppreport
+    pt = now.astimezone(ZoneInfo("America/Los_Angeles"))
+    st = _state(data_dir)
+    if st.get("digestDay") == pt.strftime("%Y-%m-%d"):
+        return 0
+    yday = pt - timedelta(days=1)
+    bar, n = cfg.get("minArb", 0.03), 0
+    try:
+        dg = oppreport.day_digest(oppreport._jsonl(os.path.join(data_dir, "track", "arbs", yday.strftime("%Y-%m-%d") + ".jsonl")), bar)
+        if dg["seen"]:
+            _post(cfg, f"Arbs yesterday: {dg['n']} at {bar * 100:.0f}%+ ({yday.strftime('%a %b')} {yday.day})", "\n".join(dg["lines"]),
+                  tags="bar_chart", priority=2, click=cfg.get("click", "https://slate-ledger.web.app") + "/#/bet/arbs")
+            n = 1
+        st["digestDay"] = pt.strftime("%Y-%m-%d")
+    except Exception as ex:
+        log(f"arb digest failed: {type(ex).__name__}")
+    _save(data_dir, st, now)
+    return n
+
+
 def steam(data_dir, now, items, log=print):
     """phone alert for each new steam item (a sharp move with a venue still at the old price): sent at once, any hour,
     because the window is minutes; cfg steamMinEdge (default 2%) sets the bar"""

@@ -1674,6 +1674,8 @@ def auto():
         import alerts as _alerts
         status["feedDown"], f_ev = feedwatch.run(game_docs, st["lines"], DATA_DIR, NOW, log=log)
         _alerts.feed(status["feedDown"], f_ev, DATA_DIR, NOW, log=log)
+        if _alerts.arb_digest(DATA_DIR, NOW, log=log):
+            log("arb digest sent")
     except Exception as e:
         log(f"feed watch failed: {type(e).__name__}")
     st["stats"] = iso(NOW)

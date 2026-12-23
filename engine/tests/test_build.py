@@ -1228,6 +1228,55 @@ def test_arb_sweep():
     assert m == {"pinnacle": {"player_points": [1]}, "bovada": {"player_points": [9], "alternate_spreads": [3]}}
 
 
+def test_arb_digest():
+    """Dec 22 (Vince: learn each day what comes available and when). One phone message a morning with yesterday's arbs at his bar:
+    how many, which venue pairs, when they first showed, how far from the game, how long they lasted and how much they took"""
+    import oppreport as OR
+    import alerts as A
+    import tempfile
+    from datetime import datetime, timezone
+    def row(first, v, best_conf, life, ms, lead, k="arb", conf=True, lg="NBA", mk="player_points", who="Some Player"):
+        return {"first": first, "k": k, "lg": lg, "mk": mk, "prop": mk.startswith("player_"), "v": v, "best": best_conf or 0.05, "bestConf": best_conf,
+                "conf": conf, "ms": ms, "lead": lead, "life": life, "key": f"g|{who}|{mk}|{k}|a|b"}
+    rows = [row("2026-12-21T08:10:00+00:00", ["novig", "polymarket_us"], 0.041, 200, 150, 14, who="A"),  # 12:10 AM PT
+            row("2026-12-21T09:30:00+00:00", ["polymarket_us", "novig"], 0.035, 100, 250, 12, who="B"),  # same pair, other order
+            row("2026-12-21T20:05:00+00:00", ["bovada", "novig"], 0.062, 40, 700, 4, who="Top Arb"),    # 12:05 PM PT
+            row("2026-12-22T01:00:00+00:00", ["bovada", "novig"], 0.031, 10, 300, 0.5, who="C"),        # 5 PM PT, under an hour out
+            row("2026-12-21T22:30:00+00:00", ["bovada", "novig"], 0.045, 20, 400, 2, who="Top Arb"),    # the same arb, back on the board later
+            row("2026-12-21T23:00:00+00:00", ["bovada", "polymarket_us"], 0.033, 50, 0, 5, who="D"),    # a Polymarket leg with no size read
+            row("2026-12-21T21:00:00+00:00", ["bovada", "kalshi"], 0.02, 30, 100, 3, who="E"),          # under the 3% bar
+            row("2026-12-21T21:00:00+00:00", ["bovada", "kalshi"], None, 30, 100, 3, conf=False, who="F"),   # never confirmed
+            row("2026-12-21T21:00:00+00:00", ["fanduel", "prophetx"], 0.05, 30, 100, 3, k="middle")]    # a middle, not an arb
+    dg = OR.day_digest(rows, 0.03)
+    assert dg["n"] == 5 and dg["seen"] == 7 and dg["conf"] == 6            # one opportunity counts once, however often it came back
+    assert dg["pairs"][0] == {"k": "Bovada + Novig", "n": 2, "life": 35.0, "stake": 500.0} and dg["pairs"][1]["k"] == "Novig + Polymarket US" and dg["pairs"][1]["n"] == 2
+    assert dg["pairs"][2] == {"k": "Bovada + Polymarket US", "n": 1, "life": 50, "stake": None}      # $0 on the record = size never read
+    assert dg["parts"] == {"12-6 AM": 2, "6 AM-noon": 0, "noon-6 PM": 3, "6 PM-12": 0}                 # by when it was first seen
+    assert dg["leads"] == {"Under 1 h": 1, "1-6 h": 2, "6-24 h": 2}
+    assert dg["best"]["bestConf"] == 0.062
+    text = "\n".join(dg["lines"])
+    assert "Bovada + Novig 2" in text and "6.2%" in text and "Top Arb" in text and "$700" in text and "12-6 AM 2" in text
+    assert "size unknown" in text and "$0" not in text
+    assert OR.day_digest([], 0.03)["n"] == 0
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "latest")); os.makedirs(os.path.join(d, "track", "arbs"))
+    with open(os.path.join(d, "track", "arbs", "2026-12-21.jsonl"), "w") as f:
+        f.write("\n".join(json.dumps(r) for r in rows) + "\n")
+    sent = []
+    keep = (A._cfg, A._post)
+    A._cfg = lambda _d: {"topic": "t", "quietStart": 23, "quietEnd": 7, "minArb": 0.03}
+    A._post = lambda cfg, title, body, **kw: sent.append((title, body))
+    try:
+        assert A.arb_digest(d, datetime(2026, 12, 22, 14, 30, tzinfo=timezone.utc)) == 0 and not sent        # 6:30 AM Pacific: quiet hours
+        assert A.arb_digest(d, datetime(2026, 12, 22, 15, 40, tzinfo=timezone.utc)) == 1                     # 7:40 AM: yesterday's digest
+        assert "5 at 3%+" in sent[0][0] and "Bovada + Novig 2" in sent[0][1], sent
+        assert A.arb_digest(d, datetime(2026, 12, 22, 18, 0, tzinfo=timezone.utc)) == 0 and len(sent) == 1   # once a day
+        A._cfg = lambda _d: {"topic": "t", "digest": False}
+        assert A.arb_digest(d, datetime(2026, 12, 23, 16, 0, tzinfo=timezone.utc)) == 0 and len(sent) == 1   # switched off
+    finally:
+        A._cfg, A._post = keep
+
+
 def test_feed_dropout():
     """a venue that vanishes from every league's line pull (Dec 21: no Novig in the feed for seven hours, unnoticed) is flagged
     after 30 minutes, once, and cleared when it is back; thin coverage and a slate running off are not outages"""

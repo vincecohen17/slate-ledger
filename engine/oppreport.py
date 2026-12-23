@@ -74,6 +74,64 @@ def _med(xs):
     return xs[m] if len(xs) % 2 else (xs[m - 1] + xs[m]) / 2
 
 
+PARTS = ["12-6 AM", "6 AM-noon", "noon-6 PM", "6 PM-12"]
+
+
+def _dur(m):
+    return "?" if m is None else f"{m:.0f} min" if m < 90 else f"{m / 60:.1f} h"
+
+
+def day_digest(rows, bar=0.03):
+    """one Pacific day's arb record (track/arbs/<day>.jsonl rows) as a short read: arbs that were confirmed at the bar or better,
+    by venue pair (count, median life in minutes, median stake they took), by part of the day first seen, by lead time, and the
+    best one; lines = the phone message body"""
+    import config as C
+    name = lambda v: (C.BOOKS.get(v) or {}).get("name", v)
+    by = {}
+    for r in rows:              # one opportunity = one key: it can leave the board and come back several times in a day
+        if r.get("k") != "arb":
+            continue
+        o = by.get(r.get("key") or id(r))
+        if not o:
+            by[r.get("key") or id(r)] = dict(r, ms=r.get("ms") or None)
+            continue
+        o["conf"] = bool(o.get("conf") or r.get("conf"))
+        o["bestConf"] = max(o.get("bestConf") or 0, r.get("bestConf") or 0) or None
+        o["life"] = (o.get("life") or 0) + (r.get("life") or 0)
+        o["ms"] = max(o.get("ms") or 0, r.get("ms") or 0) or None
+        if r.get("first", "") < o.get("first", ""):
+            o["first"], o["lead"] = r["first"], r.get("lead")
+    arbs = list(by.values())
+    hit = [r for r in arbs if r.get("conf") and (r.get("bestConf") or 0) >= bar]
+    pairs = {}
+    for r in hit:
+        pairs.setdefault(" + ".join(sorted(name(v) for v in r.get("v") or [])), []).append(r)
+    pl = sorted(({"k": k, "n": len(rs), "life": _med([r.get("life") for r in rs]), "stake": _med([r.get("ms") for r in rs])}
+                 for k, rs in pairs.items()), key=lambda x: (-x["n"], x["k"]))
+    parts = {p: 0 for p in PARTS}
+    for r in hit:
+        parts[PARTS[_phour(r["first"]) // 6]] += 1
+    leads = {}
+    for k in LEADS:
+        n = sum(1 for r in hit if _lead(r.get("lead")) == k)
+        if n:
+            leads[k] = n
+    best = max(hit, key=lambda r: r.get("bestConf") or 0) if hit else None
+    lines = []
+    if hit:
+        money = lambda x: "size unknown" if x is None else f"${x:,.0f}"
+        lines.append("Pairs: " + " · ".join(f"{p['k']} {p['n']} ({_dur(p['life'])}, {money(p['stake'])})" for p in pl[:4]))
+        lines.append("First seen: " + " · ".join(f"{k} {n}" for k, n in parts.items() if n))
+        lines.append("Lead: " + " · ".join(f"{k} {n}" for k, n in sorted(leads.items(), key=lambda x: -x[1])))
+        who = (best.get("key") or "").split("|")[1:2]
+        what = " ".join(x for x in [(who[0] if who else ""), str(best.get("mk") or "").replace("player_", "").replace("_", " ")] if x)
+        lines.append(f"Best: {best['bestConf'] * 100:.1f}% {' + '.join(sorted(name(v) for v in best.get('v') or []))}, {what} ({best.get('lg')}), "
+                     f"lasted {_dur(best.get('life'))}, up to {money(best.get('ms'))}")
+    lines.append(f"{len(arbs)} arbs seen in all, {sum(1 for r in arbs if r.get('conf'))} confirmed at any size.")
+    return {"n": len(hit), "seen": len(arbs), "conf": sum(1 for r in arbs if r.get("conf")), "pairs": pl, "parts": parts, "leads": leads,
+            "best": best, "lines": lines}
+
+
 # ---------------------------------------------------------------------------------------------------- arbs and middles
 
 def arb_ent(o, prev, ent, now):

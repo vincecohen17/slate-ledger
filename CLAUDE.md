@@ -752,6 +752,11 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   Pacific day, only while the day is under HOT_DAY_SHARE; no snapshot is saved and the full pull's clock is untouched; opps.find
   reads the newer of the two times as a leg's age. Log: "arb sweep N games (c credits, r left today)". Plan day cap 150k -> 175k
   (the cycle turns on the 27th; 4.1M of 5M was unspent with five days left). Measure the sweep's credits on its first days.
+  (4) Morning digest: alerts.arb_digest (each auto run; once a Pacific day, after quiet hours; cfg digest: false turns it off;
+  alerts_state digestDay) sends oppreport.day_digest of yesterday's track/arbs file: arbs confirmed at the arb bar (each key once,
+  however often it came back), by venue pair (count, median life, median stake; $0 on the record = size never read), part of the
+  day first seen, lead time, and the best one. Dec 21: 158 (Novig + Polymarket 62, Polymarket + ProphetX 33; 100 first seen
+  midnight-6 AM); Dec 22: 62. Nearly every pair has a Polymarket leg: read its size before counting on one.
 - Fast books (`engine/fastbooks.py`, Dec 17): exchange prices kept current between full runs. Each pre-game run publishes RTDB
   pre/fastsrc (+ pre/fastsrcAt): the published edges (first 400) and arb legs at Kalshi / Novig / ProphetX with their ids and fair
   (publish_source; latest/fastsrc_state.json). A pass (Loop.step) re-reads just those books through direct.Books (Kalshi by ticker,
