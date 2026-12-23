@@ -1427,7 +1427,8 @@ def test_minute_arb_scan():
            "quotes": [quote("novig", "exchange", 0.04, 0.93, nid="a-home", onid="a-away"), quote("bovada", "book", 0.05, 0.945)]}
     for q0 in alt["quotes"]:
         q0["prices"] = {"Warriors": q0["prices"]["Over"], "Mavericks": q0["prices"]["Under"]}
-    g = {"id": "g2", "league": "NBA", "sport": "basketball_nba", "home": "Warriors", "away": "Mavericks", "commence": "2026-12-23T03:40:00Z", "lines": [sp, alt], "links": {}}
+    g = {"id": "g2", "league": "NBA", "sport": "basketball_nba", "home": "Warriors", "away": "Mavericks", "commence": "2026-12-23T03:40:00Z",
+         "lines": [sp, alt, {**sp, "market": "spreads_q1"}, {**sp, "market": "alternate_totals_h1"}, {**sp, "market": "spreads_p1"}], "links": {}}       # periods: books settle them differently, never an arb here
     w2 = AS.watch([g], [], now)
     assert sorted(x["k"] for x in w2) == ["w|g2|spreads|-6.5||Mavericks|kalshi", "w|g2|spreads|-6.5||Mavericks|novig", "w|g2|spreads|-6.5||Warriors|kalshi",
                                          "w|g2|spreads|-6.5||Warriors|novig"], sorted(x["k"] for x in w2)
@@ -1472,6 +1473,11 @@ def test_minute_arb_scan():
         acts = json.loads(kw["actions"])           # the sportsbook's page first (placed first), then the exchange with the bet in its slip
         assert kw["priority"] == 4 and [x["label"] for x in acts] == ["1. Bovada", "2. Novig slip"] and acts[0]["url"].startswith("https://www.bovada.lv/")
         assert "n-over" in acts[1]["url"]
+        # what was alerted is kept for the site: the pair with the sportsbook leg at its re-checked price and when it was checked
+        hit = AS.hits(json.load(open(os.path.join(dd, "latest", "arbscan_state.json"))), t1)
+        assert len(hit) == 1 and hit[0]["k"] == c[0]["k"] and hit[0]["verified"] == {"ok": True, "at": "2026-12-23T01:01:30Z"}
+        assert abs(hit[0]["legs"][1]["dec"] - 2.105) < 1e-3 and hit[0]["legs"][1]["am"] == 110 and hit[0]["legs"][1]["age"] == 0 and hit[0]["profit"] > 0.03
+        assert AS.hits(json.load(open(os.path.join(dd, "latest", "arbscan_state.json"))), t1.replace(minute=20)) == []       # 15 minutes: gone
         assert AS.run_watch(dd, t1, c, Api()) == 0 and len(Api.calls) == 1                      # the same arb is not re-checked or re-sent
         stale = [{**c[0], "k": "other", "at": "2026-12-23T00:50:00Z"}]                           # found 11 minutes ago: too old to act on
         thin = [{**c[0], "k": "thin", "av": 12}]

@@ -68,7 +68,7 @@ function arbCard(o) {
   return `<a class="card td-arb" href="#/bet/arbs">
     <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap">${tag}<span class="tiny muted">${esc(o.league || "")} · ${esc(o.matchup || "")} · ${fmtTime(o.commence)}</span></div>
     ${o.legs.map((l) => `<div class="td-leg">${bookLogo(l.book, l.name, 22)}<span class="ellip">${esc(l.label)}${legEv(l) != null ? ` <span class="tiny ${legEv(l) >= 0.005 ? "pos" : legEv(l) <= -0.005 ? "neg" : "muted"}">EV ${pct(legEv(l))}</span>` : ""}</span><b class="num">${odds(l.am)}</b></div>`).join("")}
-    <div class="tiny muted">${o.verified?.ok ? `<span class="pos">✓ re-checked ${fmtTime(o.verified.at)}</span>` : "confirmed over several pulls"}${o.maxStake != null ? ` · fills about ${money(o.maxStake)}${o.kind === "arb" && o.maxProfit != null ? `, locks <b class="pos">${money(o.maxProfit)}</b>` : ""}` : ""}</div>
+    <div class="tiny muted">${o.verified?.ok ? `<span class="pos">✓ re-checked ${fmtTime(o.verified.at)}</span>` : o.scan ? `minute scan${o.why?.length ? `: check ${esc(o.legs.filter((l) => l.age == null).map((l) => l.name).join(" and "))}'s price first` : ", both read from their books just now"}` : "confirmed over several pulls"}${o.maxStake != null ? ` · fills about ${money(o.maxStake)}${o.kind === "arb" && o.maxProfit != null ? `, locks <b class="pos">${money(o.maxProfit)}</b>` : ""}` : ""}</div>
   </a>`;
 }
 

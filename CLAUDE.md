@@ -774,8 +774,22 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   and a phone alert "ARB +x% (minute scan)" goes out if the pair still pays (priority 4, any hour, sportsbook button first; cfg
   minuteScan: false turns it off). A failed re-check is tried again after RETRY_MIN 20. State latest/arbscan_state.json {day, used,
   checked, sent, seen}. Log: "fast books: N exchange prices to keep current (n near an arb)", the fast loop's "minute scan n
-  watched, k crossing", "minute scan: n arb alert(s) sent". Not built: listing them on the site's Arbs tab (the next full run lists
-  them), a record of what the scan found by hour (pre/arbfast is overwritten each pass), Bovada read directly.
+  watched, k crossing", "minute scan: n arb alert(s) sent". Period markets are left out (as opps.find). Not built: Bovada read directly.
+  Later the same evening (Vince: slip links in the alerts, or the finds on the tab; both done):
+  Links: build.LINK_VENUES now keeps the feed's game page for bovada / fliff / courtside too (it kept the four exchanges only, so no
+  arb card or alert ever had a button for the Bovada leg, the one placed first); the alert's buttons are "1. Bovada" (its game page:
+  Bovada has no slip link) then "2. <exchange> slip" (candidate legs carry vl + ids; a second exchange leg that was not re-read
+  carries its ids as w.oid). Legs are named as the ledger names a bet (gameId, market, side, own point, player, team, dec, am).
+  Site: store.js listens to pre/arbfast and pre/arbsent; fast.js scanOpps (finds under 2 min old the board does not list) and
+  scanMerge (alerted finds first, with their re-check, in place of the board's own unverified copy while the scan still sees them
+  crossing or for 90 s; then the other finds; then the board) fill S.opps, so the Arbs tab, Today and the tab count show them as
+  arb cards with a "minute scan" pill, Bet slip / Open buttons and Log both legs; a find with a sportsbook leg that was not
+  re-read says "check <book>'s price first". Alerted ones: run_watch keeps them HIT_MIN 15 minutes (state hits, arbscan.hits)
+  and run._arb_minute writes pre/arbsent when the list changes. The Arbs tab has a line "Minute scan on: n sides ... Ns ago".
+  Record: arbscan.track follows each find from first pass to last (gone after GONE_MIN 3 without a read, or at the start) and
+  run_watch appends it to track/arbscan/<PT day first seen>.jsonl {k, first, last, life, best, n, v, lg, mk, prop, lead, av, lab,
+  sent}; arbscan.day_summary adds "Minute scan: n at 3%+ (m seen at 1%+), median life, k alerted" and the venue pairs to the
+  morning digest. The record only runs while a watcher is up (it reads pre/arbfast once a minute, so lives are to the minute).
 - Live prices from the exchanges and live slip links (Dec 22): run.live overlays the exchanges' own books on in-play lines for the
   game open on the site, games with open bets, or every live game when there are LIVE_DIRECT_MAX 5 or fewer (direct.load /
   overlay with live=True: started games included, Novig read game by game; log "live direct: N sides on k games..."); live game

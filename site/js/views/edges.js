@@ -21,6 +21,7 @@ const availPill = (l, stake) => l.avail == null ? (l.book === "polymarket_us" ? 
   : ` <span style="text-transform:none" class="pill ${stake != null && stake > l.avail ? "neg" : l.avail < 25 ? "warn" : ""}" title="what the exchange has on offer at this exact price right now; past it you fill at worse prices">${kUsd(l.avail)} at this price</span>`;
 // a leg's age now: its age at publish (l.age) plus the time since the board was published (o.at)
 const legAge = (o, l) => (l.age || 0) + (o.at ? Math.max(0, (Date.now() - Date.parse(o.at)) / 60000) : 0);
+const agoTxt = (iso) => { const sec = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000)); return sec < 90 ? `${sec} s ago` : `${Math.round(sec / 60)} min ago`; };
 const ageTxt = (a) => a == null ? "" : a < 1 ? "just pulled" : a < 60 ? `${Math.round(a)} min old` : `${(a / 60).toFixed(1)} h old`;
 setInterval(() => {
   for (const el of document.querySelectorAll(".op-age[data-at]")) {
@@ -34,7 +35,7 @@ function oppCard(o) {
   OPPS.push(o);
   const tot = oppTotal, st = o.stakes.map((x) => x * tot);
   const ret = o.legs.map((l, i) => st[i] * l.dec);
-  const head = (o.live ? `<span class="pill neg">LIVE</span> ` : "") + (o.kind === "arb" ? `<span class="pill pos">arb +${(o.profit * 100).toFixed(2)}%</span>`
+  const head = (o.live ? `<span class="pill neg">LIVE</span> ` : "") + (o.scan ? `<span class="pill s" title="Found by the minute scan: the exchange side was read from its own book ${agoTxt(o.at)}. The board's next full pull will list it like any other arb.">minute scan</span> ` : "") + (o.kind === "arb" ? `<span class="pill pos">arb +${(o.profit * 100).toFixed(2)}%</span>`
     : o.free ? `<span class="pill pos">no-risk middle · +${(o.worst * 100).toFixed(1)}% either way</span>` : `<span class="pill s">middle · EV ${pct(o.ev)}</span>`);
   // one sportsbook leg against an exchange leg: the sportsbook goes first (its price is the one that vanishes)
   const vleg = valueLeg(o.legs);
@@ -52,7 +53,7 @@ function oppCard(o) {
       : `If one side wins: ${money(Math.min(...ret) - tot)}. If the result lands ${o.window[0]} to ${o.window[1]} (about ${prob(o.pMiddle)}): <b class="pos">${money(ret[0] + ret[1] - tot)}</b>. Expected <b class="${o.ev >= 0 ? "pos" : "neg"}">${money(o.ev * tot * o.stakes[0] * o.legs[0].dec)}</b>.`}</div>
     ${o.maxStake != null ? `<div class="tiny ${o.thin ? "neg" : "muted"}" style="margin-top:6px">${o.thin ? "Thin: " : ""}at these prices the exchanges fill about <b>${money(o.maxStake)}</b> in all${o.kind === "arb" ? ` (locks <b class="pos">${money(o.maxProfit)}</b>)` : ""}${tot > o.maxStake + 0.5 ? `; past that the price gets worse` : ""}.</div>` : ""}
     ${o.verified ? `<div class="tiny ${o.verified.ok ? "pos" : "neg"}" style="margin-top:6px">${o.verified.ok ? "✓" : "✗"} Re-checked live at ${new Date(o.verified.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" })}: ${o.verified.ok ? "both prices were there" : esc(o.verified.why || "gone")}.</div>` : ""}
-    ${o.why?.length ? `<div class="tiny op-why" style="margin-top:6px"><b>Check first:</b> ${o.why.map(esc).join(" · ")}</div>` : o.confirmed ? `<div class="tiny pos" style="margin-top:6px">✓ Confirmed: held for ${o.pulls} pulls (${Math.round(o.seenMin || 0)} min), fresh book prices, no borrowed venue prices${o.trust != null && o.trust < 1 ? `, ${Math.round(o.trust * 100)}% real on your checks` : ""}.</div>` : ""}
+    ${o.why?.length ? `<div class="tiny op-why" style="margin-top:6px"><b>Check first:</b> ${o.why.map(esc).join(" · ")}</div>` : o.scan ? (o.verified ? "" : `<div class="tiny pos" style="margin-top:6px">✓ Both sides read from the exchanges' own books ${agoTxt(o.at)}.</div>`) : o.confirmed ? `<div class="tiny pos" style="margin-top:6px">✓ Confirmed: held for ${o.pulls} pulls (${Math.round(o.seenMin || 0)} min), fresh book prices, no borrowed venue prices${o.trust != null && o.trust < 1 ? `, ${Math.round(o.trust * 100)}% real on your checks` : ""}.</div>` : ""}
     ${checked.has(o.key) ? `<div class="tiny muted" style="margin-top:6px">Thanks: your check (${esc(checked.get(o.key))}) trains which venues and markets to trust.</div>`
       : o.key ? `<div class="row tiny" style="gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center"><span class="muted">Did you check it?</span><button class="btn sm ghost" data-opreal="${OPPS.length - 1}">✓ Both legs were there</button>${o.legs.map((l) => `<button class="btn sm ghost" data-opfake="${OPPS.length - 1}|${esc(l.book)}">✗ ${esc(l.name)} wasn't</button>`).join("")}</div>` : ""}
     ${(() => { const fs = fundStake(o); if (!fs) return ""; return fs.total >= 5 ? `<div class="tiny" style="margin-top:6px">Arb fund: stake <b class="num">${money(fs.total)}</b> (${o.legs.map((l, i) => `${esc(l.name)} ${money(fs.total * o.stakes[i])}`).join(" + ")}) to lock <b class="pos">${money(fs.total * o.profit)}</b>.</div>` : `<div class="tiny muted" style="margin-top:6px">Arb fund: ${esc(fs.why || "nothing to stake")}.</div>`; })()}
@@ -91,6 +92,7 @@ function oppsHtml() {
       <div class="grid">${lo.map(oppCard).join("")}</div>` : ""}
     ${free.length ? `<div class="sec-title">No-risk middles (${free.length})<span class="line"></span></div><div class="grid">${free.map(oppCard).join("")}</div>` : ""}
     <div class="sec-title">Arbs (${arbs.length})<span class="line"></span></div>
+    ${S.scanAt && Date.now() - Date.parse(S.scanAt) < 180000 ? `<div class="tiny muted" style="margin:-4px 0 8px">Minute scan on: ${S.scanN ?? 0} sides closest to an arb re-read from the exchanges ${agoTxt(S.scanAt)}${arbsAll.some((o) => o.scan) ? "" : "; none crossing now"}.</div>` : ""}
     <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap;margin:-2px 0 10px"><span class="tiny muted">Show arbs from</span>${[0.01, 0.02, 0.03, 0.04].map((m) => `<button class="chip ${Math.abs(arbMin() - m) < 1e-9 ? "on" : ""}" data-amin="${m}">${Math.round(m * 100)}%+</button>`).join("")}<span class="tiny muted">3%+ arbs have run about 40 a day since Nov 6, stay up longer (44 min median) and fill deeper; 95% are props, mostly Bovada vs Novig</span></div>
     ${arbs.length ? `<div class="grid">${arbs.map(oppCard).join("")}</div>` : `<div class="card note">None at ${Math.round(arbMin() * 100)}%+ right now${small.length ? `; ${small.length} smaller below` : ""}.</div>`}
     ${small.length ? `<button class="btn sm ghost" id="op-small" style="margin-top:8px">${F.showSmall ? "Hide" : "Show"} ${small.length} arb${small.length === 1 ? "" : "s"} under ${Math.round(arbMin() * 100)}%</button>${F.showSmall ? `<div class="grid" style="margin-top:10px;opacity:.85">${small.map(oppCard).join("")}</div>` : ""}` : ""}

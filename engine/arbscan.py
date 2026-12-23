@@ -60,6 +60,8 @@ def watch(game_docs, prop_docs, now_iso, near=NEAR, max_rows=MAX_ROWS):
         outs = r.get("outcomes") or []
         if len(outs) != 2 or not (now_iso < (d.get("commence") or "") <= hi):
             continue
+        if "_q" in (mk or "") or "_h" in (mk or "")[-3:] or "_p" in (mk or "")[-3:]:       # period markets, as opps.find: venues settle them differently
+            continue
         links, pt = d.get("links") or {}, r.get("point")
         qs = [q for q in r.get("quotes") or [] if not q.get("stale")]
         for q in qs:
@@ -253,6 +255,15 @@ def day_summary(rows, bar=0.03):
     return {"n": len(top), "seen": len(rows), "sent": sent, "life": life, "lines": lines}
 
 
+HIT_MIN = 15
+
+
+def hits(st, now):
+    """the arbs alerted in the last HIT_MIN minutes, as the site shows them (re-checked, first on the Arbs tab)"""
+    cut = (now - timedelta(minutes=HIT_MIN)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return [h for h in st.get("hits") or [] if (h.get("verified") or {}).get("at", "") > cut]
+
+
 def _am(cost):
     return "?" if not cost or not 0 < cost < 1 else (f"-{round(100 * cost / (1 - cost))}" if cost >= 0.5 else f"+{round(100 * (1 - cost) / cost)}")
 
@@ -304,11 +315,15 @@ def run_watch(data_dir, now, arbs, api, log=print):
                          tags="moneybag,stopwatch", priority=4, click=cfg.get("click", "https://slate-ledger.web.app") + "/#/bet/arbs",
                          actions=alerts.arb_actions(c))
             st["sent"] = st.get("sent", 0) + 1
+            # kept HIT_MIN minutes for the site (pre/arbsent): the pair with the other leg at the price just re-read
+            st.setdefault("hits", []).append({**c, "profit": v["profit"], "verified": {"ok": True, "at": now_iso},
+                                              "legs": [a, {**b, "cost": v["oc"], "dec": round(1 / v["oc"], 4), "am": _am_int(v["oc"]), "age": 0}]})
             if c["k"] in st.get("open", {}):
                 st["open"][c["k"]]["sent"] = True
             n += 1
         except Exception as e:
             log(f"minute scan: re-check failed ({type(e).__name__})")
+    st["hits"] = hits(st, now)
     for r in ended:
         os.makedirs(os.path.join(data_dir, "track", "arbscan"), exist_ok=True)
         with open(os.path.join(data_dir, "track", "arbscan", r["day"] + ".jsonl"), "a") as f:

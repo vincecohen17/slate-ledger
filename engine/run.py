@@ -961,7 +961,7 @@ def _fast_pass():
     return r
 
 
-_ARB_API = [None]
+_ARB_API = [None, "[]"]          # the feed client for re-checks, and what pre/arbsent last held
 
 
 def _arb_minute():
@@ -977,7 +977,17 @@ def _arb_minute():
     got = fastbooks.unz(rt.ref("pre/arbfast", DATA_DIR).get()) or {}
     if _ARB_API[0] is None:
         _ARB_API[0] = OddsAPI(key, max_credits=arbscan.DAY_MAX)
-    return arbscan.run_watch(DATA_DIR, datetime.now(timezone.utc), got.get("arbs") or [], _ARB_API[0], log=log)      # also closes its record
+    now = datetime.now(timezone.utc)
+    n = arbscan.run_watch(DATA_DIR, now, got.get("arbs") or [], _ARB_API[0], log=log)      # also closes its record
+    try:        # what was just alerted, for the site's Arbs tab and Today (written only when it changes)
+        hs = arbscan.hits(json.load(open(os.path.join(DATA_DIR, "latest", "arbscan_state.json"))), now)
+        sig = json.dumps([[h["k"], h["verified"]["at"]] for h in hs])
+        if sig != _ARB_API[1]:
+            rt.ref("pre/arbsent", DATA_DIR).set(rt.z({"at": iso(now), "items": hs}))
+            _ARB_API[1] = sig
+    except FileNotFoundError:
+        pass
+    return n
 
 
 def _engine_changed():

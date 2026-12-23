@@ -42,6 +42,54 @@ export function applyOpps(opps, fast) {
   return out;
 }
 
+// The minute scan's finds (engine arbscan.py -> RTDB pre/arbfast) as arbs the cards can draw, split, open and log. Only a read under
+// two minutes old, games not started, and pairs the board does not already list (the board's copy is re-priced by applyOpps).
+// The exchange leg was read from its own book at o.at (age 0); a sportsbook leg's price is the last pull's, so the card says to
+// check it first (the phone alert only goes out after that leg is re-read).
+const pairSig = (o) => [o.gameId || "", o.market || "", o.point == null ? "" : Math.abs(o.point), o.player || "", (o.legs || []).map((l) => l.book).sort().join("+")].join("|");
+export function scanOpps(af, opps, now = Date.now(), maxAgeMs = 120000) {
+  if (!af || !af.at || !Array.isArray(af.arbs) || now - Date.parse(af.at) > maxAgeMs) return [];
+  const have = new Set((opps || []).filter((o) => o.kind === "arb").map(pairSig));
+  const out = [];
+  for (const a of af.arbs) {
+    if (!(Date.parse(a.commence) > now) || have.has(pairSig(a)) || (a.legs || []).length !== 2 || a.legs.some((l) => !(l.dec > 1))) continue;
+    const c = a.legs.map((l) => 1 / l.dec), S = c[0] + c[1];
+    if (S >= 0.9995) continue;
+    const fresh = (l, i) => !!l.exch && (a.both || i === 0);
+    const caps = a.legs.map((l, i) => (l.avail != null ? l.avail / c[i] : null)).filter((x) => x != null);
+    const mp = caps.length ? Math.min(...caps) : null;
+    const old = a.legs.filter((l, i) => !fresh(l, i));
+    out.push({ ...a, key: null, scan: true, confirmed: true, profit: +(1 / S - 1).toFixed(4), stakes: c.map((x) => +(x / S).toFixed(4)),
+      legs: a.legs.map((l, i) => ({ ...l, age: fresh(l, i) ? 0 : null, ...(fresh(l, i) ? { direct: true } : {}) })),
+      ...(mp != null ? { maxPay: +mp.toFixed(2), maxStake: +(mp * S).toFixed(2), maxProfit: +(mp * (1 - S)).toFixed(2), thin: mp * S < 50 } : {}),
+      why: old.length ? [`${old.map((l) => l.name).join(" and ")}'s price is from the last full pull: check it in the app before placing either side`] : [] });
+  }
+  return out.sort((x, y) => y.profit - x.profit);
+}
+
+// The arb list with the scan's finds in it. Arbs the watcher re-checked and alerted (pre/arbsent, sent.items) come first with their
+// re-check, in place of the board's own copy of the pair, while the scan still sees them crossing (or for 90 s after the check);
+// then the scan's other finds the board does not list; then the board's.
+export function scanMerge(af, opps, now = Date.now(), sent = null, maxAgeMs = 120000) {
+  const fresh = !!(af && af.at && Array.isArray(af.arbs) && now - Date.parse(af.at) <= maxAgeMs);
+  const cur = new Map(fresh ? af.arbs.map((a) => [a.k, a]) : []);
+  const hot = [], sigs = new Set();
+  for (const h of sent?.items || []) {
+    const at = Date.parse(h.verified?.at || 0), a = cur.get(h.k);
+    if (!(Date.parse(h.commence) > now) || now - at > 600000 || !(a || now - at < 90000) || sigs.has(pairSig(h))) continue;
+    const legs = [{ ...(a ? a.legs[0] : h.legs[0]), age: 0, direct: true }, a && a.both ? { ...a.legs[1], age: 0, direct: true } : { ...h.legs[1], age: 0 }];
+    const c = legs.map((l) => 1 / l.dec), S = c[0] + c[1];
+    if (S >= 0.9995) continue;
+    const caps = legs.map((l, i) => (l.avail != null ? l.avail / c[i] : null)).filter((x) => x != null), mp = caps.length ? Math.min(...caps) : null;
+    sigs.add(pairSig(h));
+    hot.push({ ...h, key: null, scan: true, confirmed: true, at: a ? a.at : h.verified.at, legs, profit: +(1 / S - 1).toFixed(4), stakes: c.map((x) => +(x / S).toFixed(4)), why: [],
+      ...(mp != null ? { maxPay: +mp.toFixed(2), maxStake: +(mp * S).toFixed(2), maxProfit: +(mp * (1 - S)).toFixed(2), thin: mp * S < 50 } : {}) });
+  }
+  const board = (opps || []).filter((o) => !(o.kind === "arb" && sigs.has(pairSig(o))));
+  const rest = scanOpps(af, board, now, maxAgeMs).filter((o) => !sigs.has(pairSig(o)));
+  return hot.length || rest.length ? [...hot, ...rest, ...board] : board;
+}
+
 // A link that opens the venue with this exact bet in its slip, or null when the venue only has a game page.
 // x: an edge or an arb leg (book + the ids the engine carries: Novig nid, ProphetX lid, Kalshi kt + its game page vl,
 // PrizePicks pp = its projection, side and line). phone: true on a phone, where ProphetX needs its app link (PX_APP).

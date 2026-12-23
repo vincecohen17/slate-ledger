@@ -69,3 +69,46 @@ assert.equal(wr.vl, lk.bovada); assert.equal(slipLink(wr, 0, false), null);     
 assert.equal(liveRef(liveLine, "Draw", lk), null); assert.equal(liveRef(null, "x", lk), null);
 assert.equal(liveRef(liveLine, "Los Angeles Kings", null).vl, null);
 console.log("fast tests passed");
+
+// the minute scan's finds as arb cards (engine arbscan.py -> pre/arbfast): only fresh reads, games not started, and not a pair the
+// board already lists; each is an arb the card code can draw, split and log
+{
+  const { scanOpps } = await import("../../site/js/fast.js");
+  const now = Date.parse("2026-12-23T01:02:00Z");
+  const arb = (k, over) => ({ k, kind: "arb", at: "2026-12-23T01:01:40Z", profit: 0.031, av: 180, both: false, gameId: "g1", league: "NBA", matchup: "Mavericks @ Warriors",
+    commence: "2026-12-23T03:40:00Z", market: "player_points", point: 10.5, player: "Dan Gafford", stakes: [0.51, 0.49],
+    legs: [{ book: "novig", name: "Novig", label: "Dan Gafford Over 10.5 points", side: "Over", point: 10.5, am: 102, dec: 2.02, cost: 0.495, exch: true, nid: "n-over", avail: 180, ...over },
+           { book: "bovada", name: "Bovada", label: "Dan Gafford Under 10.5 points", side: "Under", point: 10.5, am: 111, dec: 2.105, cost: 0.475, vl: "https://www.bovada.lv/x" }] });
+  const fastArbs = { at: "2026-12-23T01:01:40Z", by: "box", n: 300, arbs: [arb("a"), { ...arb("b"), commence: "2026-12-23T00:50:00Z" }, { ...arb("c"), player: "On The Board" }] };
+  const board = [{ kind: "arb", gameId: "g1", market: "player_points", point: 10.5, player: "On The Board", legs: [{ book: "bovada" }, { book: "novig" }] }];
+  const got = scanOpps(fastArbs, board, now);
+  assert.equal(got.length, 1);
+  const o = got[0];
+  assert.equal(o.key, null); assert.equal(o.scan, true); assert.equal(o.kind, "arb"); assert.equal(o.confirmed, true);
+  assert.equal(o.legs[0].book, "novig"); assert.equal(o.legs[0].age, 0); assert.equal(o.legs[1].age, null);
+  assert.equal(o.at, "2026-12-23T01:01:40Z"); assert.ok(Math.abs(o.maxStake - 180 / 0.495 * 0.97) < 1);
+  assert.match(o.why[0], /Bovada/);
+  assert.deepEqual(scanOpps({ ...fastArbs, at: "2026-12-23T00:55:00Z" }, board, now), []);        // a read 7 minutes old: nothing shown
+  assert.deepEqual(scanOpps(null, board, now), []);
+}
+// an arb the watcher re-checked and alerted (pre/arbsent) is shown first with its re-check, in place of the board's unverified copy,
+// while the scan still sees it crossing (or for its first 90 seconds); once the scan stops seeing it, it leaves
+{
+  const { scanMerge } = await import("../../site/js/fast.js");
+  const now = Date.parse("2026-12-23T01:02:00Z");
+  const base = { kind: "arb", profit: 0.031, av: 180, both: false, gameId: "g1", league: "NBA", matchup: "Mavericks @ Warriors", commence: "2026-12-23T03:40:00Z",
+    market: "player_points", point: 10.5, player: "On The Board", stakes: [0.51, 0.49] };
+  const legs = (dec2) => [{ book: "novig", name: "Novig", label: "Over", am: 102, dec: 2.02, exch: true, nid: "n", avail: 180 }, { book: "bovada", name: "Bovada", label: "Under", am: 111, dec: dec2 }];
+  const af = { at: "2026-12-23T01:01:40Z", arbs: [{ ...base, k: "c", at: "2026-12-23T01:01:40Z", legs: legs(2.105) }] };
+  const board = [{ kind: "arb", gameId: "g1", market: "player_points", point: 10.5, player: "On The Board", confirmed: false, legs: [{ book: "bovada" }, { book: "novig" }] },
+                 { kind: "middle", gameId: "g9", legs: [{ book: "bovada" }, { book: "kalshi" }] }];
+  const sent = { items: [{ ...base, k: "c", at: "2026-12-23T01:00:40Z", verified: { ok: true, at: "2026-12-23T01:00:50Z" }, legs: [legs(2.105)[0], { ...legs(2.15)[1], am: 115, age: 0 }] }] };
+  assert.deepEqual(scanMerge(af, board, now, null).map((o) => o.kind + (o.scan ? "*" : "")), ["arb", "middle"]);      // not alerted: the board's own copy stands
+  const m = scanMerge(af, board, now, sent);
+  assert.deepEqual(m.map((o) => o.kind + (o.scan ? "*" : "")), ["arb*", "middle"]);
+  assert.deepEqual(m[0].verified, sent.items[0].verified); assert.equal(m[0].legs[1].dec, 2.15); assert.equal(m[0].legs[1].age, 0); assert.deepEqual(m[0].why, []);
+  assert.ok(Math.abs(m[0].profit - (1 / (1 / 2.02 + 1 / 2.15) - 1)) < 1e-3);
+  const gone = { at: "2026-12-23T01:04:40Z", arbs: [] };
+  assert.deepEqual(scanMerge(gone, board, Date.parse("2026-12-23T01:05:00Z"), sent).map((o) => o.kind + (o.scan ? "*" : "")), ["arb", "middle"]);
+}
+console.log("fast scan ok");

@@ -1,6 +1,6 @@
 // Live data from Firestore. Engine docs carry their body as a JSON string in `payload`.
 import { db, rtdb, doc, collection, onSnapshot, query, where, setDoc, deleteDoc, rref, onValue, rupdate } from "./fb.js";
-import { fastOk, applyEdges, applyOpps } from "./fast.js";
+import { fastOk, applyEdges, applyOpps, scanMerge } from "./fast.js";
 
 export const S = {
   games: new Map(), status: null, edges: [], reports: null,
@@ -59,11 +59,13 @@ function listen(path, fn) {
 }
 const ents = (o) => Object.entries(o || {});
 
-const RAW = { edges: [], opps: [], fast: null };      // the board's own edges and arbs, and the latest fast read
+const RAW = { edges: [], opps: [], fast: null, arbfast: null, arbsent: null };      // the board's own edges and arbs, the latest fast read, the minute scan's finds
 function applyFast() {
   const ok = fastOk(RAW.fast, S.status?.updated);
   S.edges = ok ? applyEdges(RAW.edges, RAW.fast) : RAW.edges;
-  S.opps = ok ? applyOpps(RAW.opps, RAW.fast) : RAW.opps;
+  const opps = ok ? applyOpps(RAW.opps, RAW.fast) : RAW.opps;
+  S.opps = scanMerge(RAW.arbfast, opps, Date.now(), RAW.arbsent);     // the minute scan's finds first: alerted and re-checked ones, then ones the board does not list yet
+  S.scanAt = RAW.arbfast?.at || null; S.scanN = RAW.arbfast?.n ?? null;
   S.fastAt = ok ? RAW.fast.at : null;
 }
 const PRE = { games: new Map(), altLines: new Map(), propDocs: new Map(), altRows: new Map(), altGames: new Set(), allAlt: false };
@@ -183,6 +185,10 @@ export function start() {
   listen("pre/opps", async (v) => { RAW.opps = v ? (await dec("pre/opps", v)).items || [] : []; applyFast(); });
   // exchange prices re-read from the venues between engine runs (engine fastbooks.py): laid over the edges and arbs
   listen("pre/fast", async (v) => { RAW.fast = v ? await dec("pre/fast", v) : null; applyFast(); });
+  // the minute scan (engine arbscan.py): arbs opening on the rows closest to one, from the exchanges' own books every pass
+  listen("pre/arbfast", async (v) => { RAW.arbfast = v ? await dec("pre/arbfast", v) : null; applyFast(); });
+  listen("pre/arbsent", async (v) => { RAW.arbsent = v ? await dec("pre/arbsent", v) : null; applyFast(); });       // the ones alerted after a live re-check
+  setInterval(() => { if ((S.opps || []).some((o) => o.scan) && Date.now() - Date.parse(RAW.arbfast?.at || 0) > 120000) { applyFast(); changed(); } }, 30000);   // finds age out when the reads stop
   listen("pre/mkt", async (v) => { S.mkt = v ? await dec("pre/mkt", v) : null; });       // market behavior per game (engine market.py)
   listen("live/steam", async (v) => { S.steam = v ? await dec("live/steam", v) : null; });   // sharp moves a venue hasn't followed (engine steam.py)
   mstatsOn = false;
