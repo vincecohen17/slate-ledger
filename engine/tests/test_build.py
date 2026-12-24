@@ -1917,6 +1917,38 @@ def test_arb_alert_says_how_old_the_sportsbook_price_is_and_fliff_is_out():
     assert OP.find([], [doc], "2026-12-24T00:00:00Z", pulled={"events": {"g1": "2026-12-24T00:00:00Z"}}) == []
 
 
+def test_bovada_own_prices_against_the_feed():
+    """Dec 23 (Vince: reading Bovada's page directly is ok if it works). The feed names the game page and gives each outcome's own
+    id, so the book's price for a leg is found by id, with no name matching. This checks the reading and the comparison; whether
+    a run can reach the page at all is what mode bovprobe finds out."""
+    import bovada as BV
+    from datetime import datetime, timezone
+    assert BV.path_of("https://www.bovada.lv/sports/basketball/nba/dallas-mavericks-sacramento-kings-202612232200") == \
+        "/services/sports/event/coupon/events/A/description/basketball/nba/dallas-mavericks-sacramento-kings-202612232200"
+    assert BV.path_of("https://www.bovada.lv/sports/basketball/nba/x-y-1?a=1") == BV.BASE + "/basketball/nba/x-y-1"
+    assert BV.path_of("https://www.bovada.lv/sports/basketball") is None and BV.path_of(None) is None and BV.path_of("https://x.com/a") is None
+    doc = [{"events": [{"id": "35054221", "displayGroups": [{"markets": [
+        {"id": "m1", "description": "Total Points - Caleb Martin (DAL)", "outcomes": [
+            {"id": "2518494153", "description": "Over", "price": {"decimal": "1.380", "american": "-265", "handicap": "5.5"}},
+            {"id": "2518494152", "description": "Under", "price": {"decimal": "3.100", "american": "+210", "handicap": "5.5"}},
+            {"id": "999", "description": "Suspended", "price": {}}]}]}]}]}]
+    outs = BV.outcomes(doc)
+    assert set(outs) == {"2518494153", "2518494152"} and outs["2518494152"] == {"dec": 3.1, "am": "+210", "pt": 5.5, "desc": "Under"}, outs
+    assert BV.outcomes({"weird": {"nest": [{"id": 7, "price": {"decimal": 2}}]}}) == {"7": {"dec": 2.0, "am": None, "pt": None, "desc": None}}
+    ev = {"bookmakers": [{"key": "novig", "markets": [{"key": "player_points", "outcomes": [{"name": "Over", "price": 1.4, "sid": "2518494153"}]}]},
+                         {"key": "bovada", "markets": [
+        {"key": "player_points", "last_update": "2026-12-24T00:33:00Z", "outcomes": [
+            {"name": "Over", "description": "Caleb Martin", "price": 1.38, "point": 5.5, "sid": "2518494153"},
+            {"name": "Under", "description": "Caleb Martin", "price": 2.9, "point": 5.5, "sid": "2518494152"},      # the book is at 3.10 now
+            {"name": "Over", "description": "Gone Player", "price": 1.9, "point": 9.5, "sid": "111"},                 # the book dropped it
+            {"name": "Over", "description": "No Id", "price": 1.9, "point": 9.5}]},
+        {"key": "h2h", "last_update": "2026-12-24T00:59:00Z", "outcomes": [{"name": "Dallas Mavericks", "price": 2.0, "sid": "7"}]}]}]}
+    r = BV.compare(ev, {**outs, "7": {"dec": 2.0}}, datetime(2026, 12, 24, 1, 0, tzinfo=timezone.utc))
+    assert (r["feed"], r["matched"], r["same"], r["moved"], r["gone"], r["props"], r["propsMoved"]) == (4, 3, 2, 1, 1, 2, 1), r
+    assert r["movedAge"] == [27.0] and sorted(r["sameAge"]) == [1.0, 27.0]
+    assert BV.compare({}, outs)["feed"] == 0 and BV._med([3, 1, 2]) == 2 and BV._med([]) is None and BV._med([1, 2]) == 1.5
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):

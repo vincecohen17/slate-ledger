@@ -1835,6 +1835,10 @@ def main():
     if MODE == "splitsprobe":
         import market
         return market.probe(DATA_DIR, log)
+    if MODE == "bovprobe":       # Dec 23: can a run read Bovada's own game page, and how far behind it is the feed right now
+        import bovada
+        bovada.probe(DATA_DIR, log=log)
+        return
     if MODE == "exchprobe":      # what the exchanges' own public APIs return (read-only, no Odds API calls)
         import kalshi
         import novig
