@@ -1664,6 +1664,27 @@ def test_minute_arb_scan():
         stale = [{**c[0], "k": "other", "at": "2026-12-23T00:50:00Z"}]                           # found 11 minutes ago: too old to act on
         thin = [{**c[0], "k": "thin", "av": 12}]
         assert AS.run_watch(dd, t1, stale + thin, Api()) == 0 and len(Api.calls) == 1
+        # Dec 23 (Vince: the alert's Bovada price is wrong a decent chunk of the time): the feed gave no time for that price, so
+        # the alert can only say it was re-checked; when the feed says its Bovada price is 27 minutes old, the title and the
+        # text say so and tell him to open Bovada first
+        assert title.endswith("(minute scan)") and "Bovada re-checked just now. Place the sportsbook leg first." in body, (title, body)
+        class OldApi(Api):
+            def event_odds(self, sport, gid, markets, regions=None, bookmakers=None):
+                p = pay(2.105)
+                p["bookmakers"][0]["markets"][0]["last_update"] = "2026-12-23T00:34:30Z"
+                return p
+        n0, dd2 = len(sent), tempfile.mkdtemp()                # its own data folder: the counts checked below stay this test's
+        os.makedirs(os.path.join(dd2, "config")), os.makedirs(os.path.join(dd2, "latest"))
+        json.dump({"topic": "t", "minArb": 0.02}, open(os.path.join(dd2, "config", "alerts.json"), "w"))
+        assert AS.run_watch(dd2, t1, [{**c[0], "k": "oldprice"}], OldApi()) == 1 and len(sent) == n0 + 1
+        title2, body2, _ = sent[-1]
+        assert title2.endswith("(minute scan, Bovada 27m old)"), title2
+        assert "Bovada's price is 27 min old in the feed: open Bovada and check it before you place the other leg." in body2, body2
+        assert "Place the sportsbook leg first" not in body2
+        st2 = json.load(open(os.path.join(dd2, "latest", "arbscan_state.json")))
+        assert st2["ages"] == {"old": 1} and [h["legs"][1].get("bookAge") for h in AS.hits(st2, t1)] == [27.0], st2["ages"]
+        assert json.load(open(os.path.join(dd, "latest", "arbscan_state.json")))["ages"] == {"noage": 1}
+        sent.pop()
         # a Polymarket leg has no size in the fast read: its book is read first, and a leg that holds a few dollars never alerts
         pmc = {**c2[0], "k": "pm", "at": "2026-12-23T01:01:00Z", "av": None,
                "legs": [{**c2[0]["legs"][0], "avail": 300}, {**c2[0]["legs"][1], "book": "polymarket_us", "name": "Polymarket US", "pm": "nba-x-spread:short", "cost": 0.49}]}
@@ -1841,6 +1862,59 @@ def test_feed_alert():
         assert A.feed([px], [], d, datetime(2026, 12, 22, 15, 30, tzinfo=timezone.utc)) == 1 and len(sent) == 3   # still out at 7:30 AM
     finally:
         A._cfg, A._post = keep
+
+
+def test_arb_alert_says_how_old_the_sportsbook_price_is_and_fliff_is_out():
+    """Dec 23 (Vince: the minute scan's Bovada prices are wrong a decent chunk of the time; Fliff takes no single picks). The feed
+    re-reads Bovada's props every few minutes at best: across the saved pulls of Dec 23, 42% of its prop quotes were more than
+    5 minutes old when we pulled (a quarter 25+ minutes; Pinnacle and Novig under one), and the re-check called that price
+    "re-checked just now". The re-check now reads the quote's own time, the alert's title and text say how old the sportsbook's
+    price is, and an old one says to open the book first. Nothing is held on age alone: a real arb is a book that has not moved.
+    Fliff is out of every arb list (finder, minute scan, arb sweep)."""
+    import arbscan as AS
+    import oppverify as OV
+    import opps as OP
+    from datetime import datetime, timezone, timedelta
+    now = datetime(2026, 12, 24, 0, 0, tzinfo=timezone.utc)
+    cand = {"market": "player_points", "player": "Dan Gafford",
+            "legs": [{"book": "novig", "name": "Novig", "cost": 0.495}, {"book": "bovada", "name": "Bovada", "side": "Under", "point": 10.5}]}
+    def pay(mins):
+        m = {"key": "player_points", "outcomes": [{"name": "Under", "description": "Dan Gafford", "point": 10.5, "price": 2.105}]}
+        if mins is not None:
+            m["last_update"] = (now - timedelta(minutes=mins)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return {"bookmakers": [{"key": "bovada", "markets": [m]}]}
+    v = AS.recheck(cand, pay(1), 0.02, now)
+    assert v["ok"] and v["age"] == 1.0 and abs(v["oc"] - 1 / 2.105) < 1e-4, v
+    v = AS.recheck(cand, pay(27), 0.02, now)
+    assert v["ok"] and v["age"] == 27.0, v                                  # still an alert: the price may be right, the alert says its age
+    assert AS.recheck(cand, pay(None), 0.02, now)["age"] is None and AS.recheck(cand, pay(1), 0.02)["age"] is None
+    assert OV.age_tag("Bovada", 1.0) == "Bovada 1m" and OV.age_tag("Bovada", 27.4) == "Bovada 27m old" and OV.age_tag("Bovada", None) == ""
+    assert OV.age_tag("Bovada", 0.2) == "Bovada <1m" and OV.age_tag("Bovada", 75) == "Bovada 75m old"
+    assert OV.age_line("Bovada", 1.0) == "Bovada's price was read 1 min ago."
+    assert OV.age_line("Bovada", 27.4) == "Bovada's price is 27 min old in the feed: open Bovada and check it before you place the other leg."
+    assert OV.age_line("Bovada", None) == "" and OV.OLD_MIN == 5 and OV.age_line("Bovada", 5.0).startswith("Bovada's price was read 5 min")
+    # the full run's alert: a sportsbook leg whose re-pulled price is old says so; an exchange leg never does
+    legs = [{"book": "novig", "name": "Novig", "bookAge": 30.0}, {"book": "bovada", "name": "Bovada", "bookAge": 12.0}]
+    assert OV.age_notes(legs) == ["Bovada's price is 12 min old in the feed: open Bovada and check it before you place the other leg."]
+    assert OV.age_notes([legs[0], {**legs[1], "bookAge": 2.0}]) == [] and OV.age_notes([legs[0], {**legs[1], "bookAge": None}]) == []
+    # Fliff: no single picks there, so it is never an arb leg and the arb sweep does not pull it
+    assert "fliff" in C.ARB_SKIP and "fliff" not in C.ARB_SWEEP_BOOKS and {"bovada", "novig", "kalshi", "prophetx", "polymarket_us"} <= set(C.ARB_SWEEP_BOOKS)
+    def quote(book, kind, over, under, **ids):
+        pr = {"Over": {"cost": over, "am": 100, **({"nid": ids["nid"]} if ids.get("nid") else {})},
+              "Under": {"cost": under, "am": 100, **({"nid": ids["onid"]} if ids.get("onid") else {})}}
+        return {"book": book, "name": book.title(), "kind": kind, "venue": True, "stale": False, "prices": pr}
+    row = {"player": "Dan Gafford", "point": 10.5, "outcomes": ["Over", "Under"], "fair": {"Over": 0.52, "Under": 0.48},
+           "quotes": [quote("novig", "exchange", 0.48, 0.54, nid="n-over", onid="n-under"), quote("bovada", "book", 0.56, 0.49),
+                      quote("fliff", "book", 0.60, 0.44)]}                 # Fliff has the cheapest Under: not taken
+    doc = {"id": "g1", "league": "NBA", "sport": "basketball_nba", "home": "Warriors", "away": "Mavericks", "commence": "2026-12-24T03:40:00Z",
+           "market": "player_points", "rows": [row], "links": {}}
+    w = AS.watch([], [doc], "2026-12-24T00:00:00Z")
+    assert [(x["book"], x["w"]["ob"], x["w"]["oc"]) for x in w] == [("novig", "bovada", 0.49)], w
+    found = OP.find([], [doc], "2026-12-24T00:00:00Z", pulled={"events": {"g1": "2026-12-24T00:00:00Z"}})
+    assert found and all(l["book"] != "fliff" for o in found for l in o["legs"]), found
+    row["quotes"] = [row["quotes"][0], row["quotes"][2]]                    # only Novig and Fliff quote it: no arb at all
+    assert AS.watch([], [doc], "2026-12-24T00:00:00Z") == []
+    assert OP.find([], [doc], "2026-12-24T00:00:00Z", pulled={"events": {"g1": "2026-12-24T00:00:00Z"}}) == []
 
 
 if __name__ == "__main__":

@@ -84,7 +84,7 @@ def watch(game_docs, prop_docs, now_iso, near=NEAR, max_rows=MAX_ROWS):
                 for q2 in qs:
                     p2 = (q2.get("prices") or {}).get(o2) or {}
                     if (q2.get("book") == v or not q2.get("venue") or q2.get("kind") == "dfs" or q2.get("book") in PROXY
-                            or p2.get("cost") is None or not LEG[0] <= p2["cost"] <= LEG[1]):
+                            or q2.get("book") in C.ARB_SKIP or p2.get("cost") is None or not LEG[0] <= p2["cost"] <= LEG[1]):
                         continue
                     if best is None or p2["cost"] < best[1]["cost"]:
                         best = (q2, p2)
@@ -173,11 +173,16 @@ def book_cost(payload, cand):
     full run's re-check matches a leg (oppverify.match_leg: base and alternate market keys, the side's own number, Yes / No
     props), not by the exact market key: Dec 23, the scan's first morning, 46 re-checks passed none because ladder numbers
     live under the alternate key"""
+    q = book_quote(payload, cand)
+    return q["cost"] if q else None
+
+
+def book_quote(payload, cand, now=None):
+    """the other leg's quote in a fresh feed payload: {cost, am, avail, bookAge (minutes since the feed last read it; needs now)}"""
     import oppverify
     leg = dict(cand["legs"][1])
     leg.setdefault("market", cand.get("market"))
-    q = oppverify.match_leg(payload, leg, cand.get("player"))
-    return q["cost"] if q else None
+    return oppverify.match_leg(payload, leg, cand.get("player"), now)
 
 
 def reason(v):
@@ -186,13 +191,16 @@ def reason(v):
     return "held" if (v or {}).get("ok") else "gone" if "no longer lists" in why else "moved" if "moved" in why else "size" if "only has" in why else "other"
 
 
-def recheck(cand, payload, bar):
-    """does the pair still pay `bar` with the other leg at its price in this fresh payload?"""
-    oc, name = book_cost(payload, cand), cand["legs"][1]["name"]
-    if oc is None:
+def recheck(cand, payload, bar, now=None):
+    """does the pair still pay `bar` with the other leg at its price in this fresh payload? age = minutes since the feed last
+    read that price (None when the payload gives no time, or no `now`): the feed re-reads a sportsbook's props every few
+    minutes at best, so "fresh payload" is not "fresh price". Nothing is held on age: the alert says it"""
+    q, name = book_quote(payload, cand, now), cand["legs"][1]["name"]
+    if q is None:
         return {"ok": False, "why": f"{name} no longer lists it"}
+    oc = q["cost"]
     profit = 1 / (cand["legs"][0]["cost"] + oc) - 1
-    return {"ok": profit >= bar, "profit": round(profit, 6), "oc": oc,
+    return {"ok": profit >= bar, "profit": round(profit, 6), "oc": oc, "age": q.get("bookAge"),
             "why": "" if profit >= bar else f"{name} moved to {oc * 100:.1f}c: {profit * 100:+.1f}% now"}
 
 
@@ -295,6 +303,11 @@ def _poly_sizes(c, gw):
     return True
 
 
+def oppverify_old():
+    import oppverify
+    return oppverify.OLD_MIN
+
+
 def run_watch(data_dir, now, arbs, api, log=print, gw=None):
     """the watcher's part, once a minute: arbs = the fast pass's candidates (pre/fast "arbs"). Keeps the scan's record
     (track/arbscan/<day>.jsonl) and sends the alerts. Returns alerts sent."""
@@ -317,8 +330,8 @@ def run_watch(data_dir, now, arbs, api, log=print, gw=None):
     live = [c for c in arbs if c.get("av") is None or c["av"] >= MIN_FILL] if cfg.get("topic") and cfg.get("minuteScan") is not False else []
     st.setdefault("seen", {})
     if st.get("resDay") != day:
-        st.update(resDay=day, res={})
-    res, looked = st.setdefault("res", {}), {}
+        st.update(resDay=day, res={}, ages={})
+    res, looked, ages = st.setdefault("res", {}), {}, st.setdefault("ages", {})
     def note(word):
         res[word] = res.get(word, 0) + 1
         looked[word] = looked.get(word, 0) + 1
@@ -350,21 +363,29 @@ def run_watch(data_dir, now, arbs, api, log=print, gw=None):
                 pay = api.event_odds(c["sport"], c["gameId"], markets(c), bookmakers=[b["book"]])
                 st["used"] = st.get("used", 0) + (api.used_run - used0)
                 st["checked"] = st.get("checked", 0) + 1
-                v = recheck(c, pay, bar)
+                v = recheck(c, pay, bar, now)
             note(reason(v))
             if not v["ok"]:             # look again in RETRY_MIN: by then a full run or the arb sweep has the venue's new price
                 st["seen"][c["k"]] = later
                 continue
             tot = a["cost"] + v["oc"]
             size = f"\n${c['av']:,.0f} on offer" + ("" if c.get("both") else f" at {a['name']}") if c.get("av") is not None else ""
+            import oppverify
+            age = v.get("age")
+            old = age is not None and age > oppverify.OLD_MIN
+            if not c.get("both"):           # how old the sportsbook's price was in each alert sent today (the log line says it)
+                word = "old" if old else "fresh" if age is not None else "noage"
+                ages[word] = ages.get(word, 0) + 1
             how = (f"{a['name']} and {b['name']} both read from their own books in the last minute." if c.get("both") else
-                   f"{a['name']} read from its own book in the last minute; {b['name']} re-checked just now. Place the sportsbook leg first.")
+                   f"{a['name']} read from its own book in the last minute. "
+                   + (oppverify.age_line(b["name"], age) or f"{b['name']} re-checked just now.") + ("" if old else " Place the sportsbook leg first."))
             # where the value sits at our fair: one side at 2%+ and the other not = that leg alone is the +EV bet, the pair the lock
             evs = [None if l.get("fair") is None else l["fair"] / cost - 1 for l, cost in ((a, a["cost"]), (b, v["oc"]))]
             good = [i for i, e in enumerate(evs) if e is not None and e >= 0.02]
             if len(good) == 1 and None not in evs:
                 how += f"\nValue at our fair is on {(a, b)[good[0]]['name']}'s side (EV {evs[good[0]] * 100:+.1f}%)."
-            alerts._post(cfg, f"ARB +{v['profit'] * 100:.1f}% (minute scan)",
+            tag = "" if c.get("both") else oppverify.age_tag(b["name"], age)
+            alerts._post(cfg, f"ARB +{v['profit'] * 100:.1f}% (minute scan" + (f", {tag}" if tag else "") + ")",
                          f"{c['league']} {c['matchup']}\n{a['label']} {_am(a['cost'])} @ {a['name']} ({a['cost'] / tot * 100:.0f}%) | "
                          f"{b['label']} {_am(v['oc'])} @ {b['name']} ({v['oc'] / tot * 100:.0f}%){size}\n{how}",
                          tags="moneybag,stopwatch", priority=4, click=cfg.get("click", "https://slate-ledger.web.app") + "/#/bet/arbs",
@@ -372,9 +393,12 @@ def run_watch(data_dir, now, arbs, api, log=print, gw=None):
             st["sent"] = st.get("sent", 0) + 1
             # kept HIT_MIN minutes for the site (pre/arbsent): the pair with the other leg at the price just re-read
             st.setdefault("hits", []).append({**c, "profit": v["profit"], "verified": {"ok": True, "at": now_iso},
-                                              "legs": [a, {**b, "cost": v["oc"], "dec": round(1 / v["oc"], 4), "am": _am_int(v["oc"]), "age": 0}]})
+                                              "legs": [a, {**b, "cost": v["oc"], "dec": round(1 / v["oc"], 4), "am": _am_int(v["oc"]), "age": 0,
+                                                                     **({"bookAge": age} if age is not None else {})}]})
             if c["k"] in st.get("open", {}):
                 st["open"][c["k"]]["sent"] = True
+                if age is not None:             # how old the sportsbook's price was when the alert went: the record can then
+                    st["open"][c["k"]]["ba"] = age      # say which ages turn out wrong (track/arbscan rows carry it)
             n += 1
         except Exception as e:
             log(f"minute scan: re-check failed ({type(e).__name__})")
@@ -386,5 +410,6 @@ def run_watch(data_dir, now, arbs, api, log=print, gw=None):
     json.dump(st, open(fn, "w"), separators=(",", ":"))
     if looked:
         log(f"minute scan: {sum(looked.values())} looked at ({', '.join(f'{v} {k}' for k, v in sorted(looked.items()))}), {n} alert(s) sent; "
-            f"today {st.get('checked', 0)} re-checked, {st.get('used', 0)} credits, {st.get('sent', 0)} sent")
+            f"today {st.get('checked', 0)} re-checked, {st.get('used', 0)} credits, {st.get('sent', 0)} sent"
+            + (f" (sportsbook price {ages.get('fresh', 0)} fresh, {ages.get('old', 0)} over {oppverify_old()} min old)" if ages else ""))
     return n

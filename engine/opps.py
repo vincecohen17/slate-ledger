@@ -44,7 +44,7 @@ def _side_quotes(line, side):
     if age is not None and age > max(MAX_AGE_MIN, 1.5 * cyc):
         return out
     for q in line.get("quotes") or []:
-        if not q.get("venue") or q.get("stale"):
+        if not q.get("venue") or q.get("stale") or q.get("book") in C.ARB_SKIP:
             continue
         pe = (q.get("prices") or {}).get(side) or {}
         c = pe.get("cost")

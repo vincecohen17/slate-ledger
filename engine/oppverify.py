@@ -192,6 +192,32 @@ def _size_ok(o, quotes):
     return True, ""
 
 
+OLD_MIN = 5     # a sportsbook price the feed has not re-read for longer than this is called old in the alert
+
+
+def age_tag(name, age):
+    """for an alert's title: "Bovada 1m", "Bovada 27m old" (age = minutes since the feed last read that book's price)"""
+    if age is None:
+        return ""
+    return f"{name} <1m" if age < 1 else f"{name} {age:.0f}m" + (" old" if age > OLD_MIN else "")
+
+
+def age_line(name, age):
+    """for an alert's text. Dec 23: the feed re-reads Bovada's props every few minutes at best (42% of its prop quotes were
+    5+ minutes old at our pulls that day, a quarter 25+), and a re-check that got such a quote said it was re-checked just now"""
+    if age is None:
+        return ""
+    if age > OLD_MIN:
+        return f"{name}'s price is {age:.0f} min old in the feed: open {name} and check it before you place the other leg."
+    return f"{name}'s price was read {'under 1' if age < 1 else f'{age:.0f}'} min ago."
+
+
+def age_notes(legs):
+    """the lines for an arb's sportsbook legs whose re-pulled price is old (exchange legs are read from their own books)"""
+    return [age_line(l.get("name") or l["book"], l["bookAge"]) for l in legs or []
+            if (C.BOOKS.get(l.get("book")) or {}).get("kind") == "book" and l.get("bookAge") is not None and l["bookAge"] > OLD_MIN]
+
+
 def judge(o, quotes):
     """(ok, numbers, reason) for the opp at the re-pulled leg prices"""
     names = [l.get("name") or l["book"] for l in o["legs"]]

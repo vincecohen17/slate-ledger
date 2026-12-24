@@ -267,7 +267,9 @@ EVENT_BOOKS = ["pinnacle", "betfair_ex_eu", "novig", "prophetx", "kalshi", "poly
 # Arb sweep (Dec 22): core markets from Vince's own venues only (under 10 books = 1 unit a market, half a full event pull) for
 # games ARB_SWEEP_HRS out, every ARB_SWEEP_MIN minutes, so a new arb there is found in minutes, not in the 45 min - 4 h the
 # full pulls take that far out. Leagues: where the arb record has them (NBA 38 a day at 3%+, NFL 5, NHL 1; college under 1).
-ARB_SWEEP_BOOKS = [k for k in EVENT_BOOKS if k in ("bovada", "novig", "prophetx", "kalshi", "polymarket_us", "draftkings", "fanduel", "fliff")]
+# Dec 23 (Vince): Fliff takes no single picks, so it is never an arb leg (finder, minute scan) and the sweep does not pull it.
+ARB_SKIP = ("fliff",)
+ARB_SWEEP_BOOKS = [k for k in EVENT_BOOKS if k in ("bovada", "novig", "prophetx", "kalshi", "polymarket_us", "draftkings", "fanduel")]
 ARB_SWEEP_SPORTS = ("basketball_nba", "americanfootball_nfl", "icehockey_nhl")
 ARB_SWEEP_HRS = (3, 24)
 ARB_SWEEP_MIN = 15

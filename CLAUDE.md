@@ -837,6 +837,21 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   finds 287. arbscan.markets asks for both keys (2 credits a prop check, DAY_MAX 500 -> 1500), book_cost uses match_leg,
   arbscan.reason / state res {held, moved, gone, size, other} count what each check found, log "minute scan: n looked at
   (k held, m moved), a alert(s) sent; today ...".
+- Sportsbook price age in arb alerts, Fliff out (Dec 23, evening; Vince: "minute scans are wrong on bovada prices a decent chunk",
+  "remove fliff from arb list since it's not single picks"). Cause found in the saved pulls: the feed re-reads Bovada's props only
+  every few minutes at best. At our Dec 23 pulls 42% of its prop quotes were 5+ minutes old by their own last_update (median 1.9
+  min, a quarter 26+ min; Pinnacle and Novig always under 1), and that time is when the feed last read the book (it moved in 44 of
+  63 unchanged-price pairs 10-30 min apart). The scan's re-check read such a quote and the alert said "re-checked just now"
+  (that day: 166 re-checks, 19 held, 56 moved, 7 gone; 20 alerts). Now arbscan.recheck(cand, payload, bar, now) returns age (the
+  quote's bookAge from oppverify.match_leg), the alert title carries it ("ARB +3.4% (minute scan, Bovada 2m)" / "... Bovada 27m
+  old") and the text says "Bovada's price was read 2 min ago" or, past oppverify.OLD_MIN 5, "... is 27 min old in the feed: open
+  Bovada and check it before you place the other leg" (oppverify.age_tag / age_line; age_notes adds the same line to the full
+  run's arb alerts for sportsbook legs). Nothing is held on age alone: a real arb is a book that has not moved. Recorded: hits'
+  sportsbook leg bookAge, scan record rows "ba" (age at the alert), arbscan_state ages {fresh, old, noage} and the log line. The
+  feed cannot verify Bovada any better than this: only reading Bovada's own page can (unofficial; not built, Vince's call).
+  config.ARB_SKIP ("fliff",): opps._side_quotes and arbscan.watch never take it as a leg, ARB_SWEEP_BOOKS no longer pulls it
+  (3 of the day's 16 recorded scan alerts had a Fliff leg). As of 23:51Z Dec 23 the box still had not been set up again: the
+  watcher's once-a-minute fallback is what runs the scan.
 - Live prices from the exchanges and live slip links (Dec 22): run.live overlays the exchanges' own books on in-play lines for the
   game open on the site, games with open bets, or every live game when there are LIVE_DIRECT_MAX 5 or fewer (direct.load /
   overlay with live=True: started games included, Novig read game by game; log "live direct: N sides on k games..."); live game

@@ -188,6 +188,12 @@ def send(data_dir, now, edges=(), opps=(), graded=(), log=print):
                     ver = f"\n✓ both prices re-checked live at {vt.strftime('%-I:%M:%S %p')} PT"
                 except Exception:
                     pass
+                try:
+                    import oppverify
+                    for line in oppverify.age_notes(o.get("legs")):          # Dec 23: "re-checked" is the feed's copy of the
+                        ver += "\n" + line                                   # book, which can be minutes old for a sportsbook
+                except Exception:
+                    pass
                 if o.get("why") and not o.get("confirmed", True):
                     ver += "\nMarket moved in the last 45 min: the side that has not followed can go fast. Place the sportsbook leg first."
                 lines.append(f"{head} · {o['league']} {o['matchup']}\n{legs}{size}{ver}")
