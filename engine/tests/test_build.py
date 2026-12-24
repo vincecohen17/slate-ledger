@@ -2056,6 +2056,91 @@ def test_minute_scan_checks_bovada_on_its_own_page():
         BV.get, AL._post = real_get, real_post
 
 
+def test_fast_pass_reads_bovada_pages_for_watched_games():
+    """Dec 23 (Vince: "Yes build the bovada read"). The minute scan priced a watched pair with the exchange's fresh price against
+    the Bovada price of the last full pull, so a Bovada move that MADE an arb was not seen until the feed caught up, and one that
+    ended an arb still listed it. Each fast pass now reads Bovada's own page for the watched games (closest to an arb first, a
+    page at most every BV_EVERY_S, BV_PAGES a pass) and the pair is priced with Bovada's price that minute."""
+    import arbscan as AS
+    import bovada as BV
+    import fastbooks as FB
+    P = lambda n: f"https://www.bovada.lv/sports/basketball/nba/away-home-{n}"
+    def wrow(k, page, bsid, oc, pt=10.5):
+        return {"k": k, "v": "novig", "nid": "n" + k, "onid": "m" + k, "f": 0.52,
+                "w": {"o": "Over", "o2": "Under", "c0": 0.5, "ob": "bovada", "on": "Bovada", "oc": oc, "oam": 110, "sp": "basketball_nba", "g": "g" + k,
+                      "lg": "NBA", "mu": "A @ B", "t": "2026-12-24T06:40:00Z", "mk": "player_points", "pt": pt, "pl": "P " + k, "tm": None, "lab": "x",
+                      "olab": "y", "vl": None, "ovl": page, "p": pt, "p2": pt, **({"oid": {"bsid": bsid}} if bsid else {})}}
+    a, b = wrow("a", P(1), "1", 0.475), wrow("b", P(2), "2", 0.52)
+    src, q, t = {"rows": [a, b]}, {"a": {"c": 0.495, "am": 102, "av": 180}, "b": {"c": 0.495, "am": 102}}, "2026-12-24T01:01:00Z"
+    board = AS.candidates(src, q, t)
+    assert [c["k"] for c in board] == ["a"] and "own" not in board[0]["legs"][1]                     # as before: the last pull's Bovada price
+    assert [c["k"] for c in AS.candidates(src, q, t, own={})] == ["a"]                             # no page read: the same
+    assert AS.candidates(src, q, t, own={"1": {"dec": 1.87, "pt": 10.5}}) == []                     # Bovada has moved away: not an arb
+    assert AS.candidates(src, q, t, own={"1": None}) == []                                           # page read, Bovada dropped it
+    assert AS.candidates(src, q, t, own={"1": {"dec": 2.2, "pt": 11.5}}) == []                      # same id at another number
+    got = AS.candidates(src, q, t, own={"1": {"dec": 2.2, "pt": 10.5}, "2": {"dec": 2.105, "pt": None}})
+    assert [c["k"] for c in got] == ["a", "b"], [c["k"] for c in got]                               # b: an arb only at Bovada's price now
+    la, lb = got[0]["legs"][1], got[1]["legs"][1]
+    assert la["own"] is True and abs(la["cost"] - 1 / 2.2) < 1e-5 and la["am"] == 120 and la["dec"] == 2.2 and la["bsid"] == "1", la
+    assert lb["own"] is True and abs(got[1]["profit"] - (1 / (0.495 + 1 / 2.105) - 1)) < 1e-5 and abs(sum(got[1]["stakes"]) - 1) < 1e-3
+    # which pages a pass reads
+    c3, d4 = wrow("c", P(3), "3", 0.53), wrow("d", P(4), "4", 0.49)
+    nob, sameg = wrow("e", P(5), None, 0.40), wrow("f", P(1), "9", 0.60)        # no Bovada id: its page is never wanted; f shares page 1
+    src2 = {"rows": [a, b, c3, d4, nob, sameg]}
+    q2 = {"a": {"c": 0.495}, "b": {"c": 0.495}, "c": {"c": 0.495}, "e": {"c": 0.3}, "f": {"c": 0.3}}     # d has no fresh exchange price
+    seen = []
+    def read(link):
+        seen.append(link[-1])
+        return {"1": {"dec": 2.105, "pt": 10.5}, "2": {"dec": 1.9}, "3": {"dec": 1.9}}
+    st = {}
+    own, n = AS.own_pages(src2, q2, st, 1000.0, read=read, pages=2)
+    assert seen == ["1", "2"] and n == 2, seen                                  # closest to crossing first: a (3c over), then b (-1.5c)
+    assert own == {"1": {"dec": 2.105, "pt": 10.5}, "9": None, "2": {"dec": 1.9}}, own       # f's id is not on page 1: Bovada dropped it
+    own, n = AS.own_pages(src2, q2, st, 1020.0, read=read, pages=2)
+    assert seen == ["1", "2", "3"] and n == 1 and set(own) == {"1", "9", "2", "3"}             # the page not yet read; the others are kept
+    own, n = AS.own_pages(src2, q2, st, 1040.0, read=read, pages=2)
+    assert n == 0 and len(seen) == 3 and set(own) == {"1", "9", "2", "3"}                      # nothing due inside BV_EVERY_S
+    own, n = AS.own_pages(src2, q2, st, 1000.0 + AS.BV_EVERY_S + 1, read=read, pages=2)
+    assert seen[3:] == ["1", "2"] and n == 2                                                  # due again, closest first
+    own, n = AS.own_pages(src2, q2, st, 1000.0 + AS.BV_EVERY_S + 1 + AS.BV_KEEP_S + 1, read=lambda link: None, pages=1)
+    assert own == {} and n == 0 and st["stop"] > 0                                           # the page did not answer: old reads dropped, no more knocking
+    calls = []
+    own, n = AS.own_pages(src2, q2, st, 1000.0 + AS.BV_EVERY_S + AS.BV_KEEP_S + 30, read=lambda link: calls.append(link))
+    assert calls == [] and own == {} and n == 0                                              # cooling off
+    own, n = AS.own_pages(src2, q2, st, st["stop"] + 1, read=read, pages=6)
+    assert n == 3 and "1" in own                                                            # and back
+    assert AS.own_pages({**src2, "bvOff": True}, q2, {}, 1000.0, read=read) == ({}, 0)        # cfg bovadaDirect: false travels in the source
+    assert FB.source([], [], t, watch=[], bv_off=True)["bvOff"] is True and "bvOff" not in FB.source([], [], t, watch=[])
+    # the fast pass end to end: the scan's piece carries the pair at Bovada's own price
+    store = {"pre/fastsrcAt": "t1", "pre/fastsrc": json.dumps(src)}
+    class Ref:
+        def __init__(self, path): self.path = path
+        def get(self): return store.get(self.path)
+        def update(self, d): store.update({f"{self.path}/{k}": v for k, v in d.items()})
+    class Bk:
+        ok = {"novig": True}
+        def take(self, v, ids, other, eid): return (0.495, 250)
+    lp, keep_books, keep_get = FB.Loop("/nonexistent", log=lambda *_: None, who="test"), FB.books, BV.get
+    lp._ref = Ref
+    FB.books = lambda src, now, skip=(), log=print: Bk()
+    hits = []
+    def fake_get(path, params="lang=en", timeout=10):
+        hits.append(path)
+        return (200, [{"events": [{"displayGroups": [{"markets": [{"outcomes": [
+            {"id": "1", "price": {"decimal": "1.870", "american": "-115", "handicap": "10.5"}},
+            {"id": "2", "price": {"decimal": "2.105", "american": "+110", "handicap": "10.5"}}]}]}]}]}], 900, 0.4)
+    try:
+        BV.get, BV.GAP = fake_get, 0
+        res = lp.step()
+        got = FB.unz(store["pre/arbfast"])
+        assert [c["k"] for c in got["arbs"]] == ["b"] and got["arbs"][0]["legs"][1]["own"] is True, [c["k"] for c in got["arbs"]]
+        assert len(hits) == 2 and "Bovada 2 page(s) read" in res[3], res
+        lp.step()
+        assert len(hits) == 2                                                    # the next pass, seconds later: no page is due
+    finally:
+        FB.books, BV.get, BV.GAP = keep_books, keep_get, 1.0
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):

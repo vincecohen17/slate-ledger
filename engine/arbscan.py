@@ -118,15 +118,64 @@ def watch(game_docs, prop_docs, now_iso, near=NEAR, max_rows=MAX_ROWS):
     return out[:max_rows]
 
 
-def candidates(src, q, now_iso, bar=0.01):
+BV_EVERY_S = 55        # a watched game's Bovada page is read at most this often
+BV_PAGES = 6           # pages a pass (a second apart): ~10 s of a pass, about 10 reads a minute over a busy board
+BV_KEEP_S = 150        # a page's prices price pairs this long; older, the pair falls back to the last full pull's Bovada price
+BV_COOL_S = 600        # a page that does not answer: no more reads for this long (some runners may be refused, as Novig refuses some)
+
+
+def own_pages(src, q, st, now_ts, read=None, pages=BV_PAGES):
+    """Bovada's own prices for the watched pairs whose other leg is Bovada: reads the game pages that are due, the page holding
+    the pair closest to an arb first, and returns ({Bovada outcome id: its outcome on the page | None when the page no longer
+    lists it}, pages read). st is the caller's state between passes ({"pages": {link: [time, outcomes]}, "stop": time}).
+    Only pairs whose exchange side has a fresh price this pass make a page wanted. Unofficial, no sign-in, GETs only (bovada.py)"""
+    if (src or {}).get("bvOff"):
+        return {}, 0
+    pg = st.setdefault("pages", {})
+    want = {}                                   # page -> (how close its best pair is to an arb, the Bovada ids we hold on it)
+    for r in (src or {}).get("rows") or []:
+        w, v = r.get("w") or {}, (q or {}).get(r.get("k"))
+        bs = (w.get("oid") or {}).get("bsid")
+        if w.get("ob") != "bovada" or not bs or not w.get("ovl"):
+            continue
+        near, ids = want.get(w["ovl"], (-9.0, set()))
+        ids.add(str(bs))
+        if isinstance(v, dict) and v.get("c") is not None:
+            near = max(near, 1 - v["c"] - w["oc"])
+        want[w["ovl"]] = (near, ids)
+    n = 0
+    if now_ts >= st.get("stop", 0):
+        if read is None:
+            import bovada
+            read = bovada.read
+        due = sorted((p for p, (near, _) in want.items() if near > -9.0 and now_ts - pg.get(p, [0])[0] >= BV_EVERY_S), key=lambda p: -want[p][0])
+        for p in due[:pages]:
+            outs = read(p)
+            if not outs:                        # refused, timed out or empty: stop asking for a while, keep what is still fresh
+                st["stop"] = now_ts + BV_COOL_S
+                break
+            pg[p] = [now_ts, outs]
+            n += 1
+    own = {}
+    for p in [p for p in pg if p not in want or now_ts - pg[p][0] > BV_KEEP_S]:
+        del pg[p]
+    for p, (t, outs) in pg.items():
+        for bs in want[p][1]:
+            own[bs] = outs.get(bs)
+    return own, n
+
+
+def candidates(src, q, now_iso, bar=0.01, own=None):
     """watch rows whose freshly read exchange price plus the other venue's price now leaves `bar` or more, best first. When the
     other venue is an exchange whose side was re-read in the same pass, its fresh price is used (both: True) and the pair is
-    listed once"""
+    listed once. own = own_pages' result: a Bovada other leg whose page was read is priced at Bovada's own price (leg own: True),
+    which can end a pair the last pull still shows or open one it does not"""
     out, done, rows = [], set(), {r["k"]: r for r in (src or {}).get("rows") or []}
     for r in rows.values():
         w, v = r.get("w"), (q or {}).get(r["k"])
         if not w or not isinstance(v, dict) or v.get("c") is None:
             continue
+        mine = False                # the other leg is Bovada and its page was read this pass or just before (own_pages)
         ok = w.get("ok")
         if ok and ok in (q or {}):
             v2 = q[ok]
@@ -137,6 +186,15 @@ def candidates(src, q, now_iso, bar=0.01):
             oc, oam, both = v2["c"], v2.get("am"), True
         else:
             oc, oam, both, v2 = w["oc"], w["oam"], False, {}
+            bs = str((w.get("oid") or {}).get("bsid") or "")
+            if own and w["ob"] == "bovada" and bs in own:
+                o = own[bs]
+                if not o or not o.get("dec") or o["dec"] <= 1:                 # Bovada no longer lists the side
+                    continue
+                if o.get("pt") is not None and w.get("p2") is not None and abs(abs(o["pt"]) - abs(w["p2"])) > 0.01:
+                    continue                                                    # its line moved: not this bet any more
+                oc, mine = round(1 / o["dec"], 6), True
+                oam = _am_int(oc)
         tot = v["c"] + oc
         profit = 1 / tot - 1 if tot > 0 else 0
         if profit < bar:
@@ -153,7 +211,7 @@ def candidates(src, q, now_iso, bar=0.01):
                 "am": oam if oam is not None else _am_int(oc), "dec": round(1 / oc, 4), "vl": w.get("ovl"), **spec,
                 **({"fair": round(1 - r["f"], 4)} if r.get("f") is not None else {}),
                 **({"exch": True, **ids2} if w["ob"] in direct.VENUES else {"bsid": ids2["bsid"]} if ids2.get("bsid") else {}),
-                **({"avail": v2["av"]} if v2.get("av") is not None else {})}
+                **({"avail": v2["av"]} if v2.get("av") is not None else {}), **({"own": True} if mine else {})}
         avs = [x for x in ([v.get("av"), v2.get("av")] if both else [v.get("av")]) if x is not None]
         out.append({"k": r["k"], "kind": "arb", "at": now_iso, "profit": round(profit, 6), "av": min(avs) if avs else None, "both": both,
                     "gameId": w["g"], "league": w["lg"], "sport": w["sp"],

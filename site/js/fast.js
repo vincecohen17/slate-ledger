@@ -55,12 +55,12 @@ export function scanOpps(af, opps, now = Date.now(), maxAgeMs = 120000) {
     if (!(Date.parse(a.commence) > now) || have.has(pairSig(a)) || (a.legs || []).length !== 2 || a.legs.some((l) => !(l.dec > 1))) continue;
     const c = a.legs.map((l) => 1 / l.dec), S = c[0] + c[1];
     if (S >= 0.9995) continue;
-    const fresh = (l, i) => !!l.exch && (a.both || i === 0);
+    const fresh = (l, i) => !!l.own || (!!l.exch && (a.both || i === 0));     // own: Bovada's price read off its own page that pass (Dec 23)
     const caps = a.legs.map((l, i) => (l.avail != null ? l.avail / c[i] : null)).filter((x) => x != null);
     const mp = caps.length ? Math.min(...caps) : null;
     const old = a.legs.filter((l, i) => !fresh(l, i));
     out.push({ ...a, key: null, scan: true, confirmed: true, profit: +(1 / S - 1).toFixed(4), stakes: c.map((x) => +(x / S).toFixed(4)),
-      legs: a.legs.map((l, i) => ({ ...l, age: fresh(l, i) ? 0 : null, ...(fresh(l, i) ? { direct: true } : {}) })),
+      legs: a.legs.map((l, i) => ({ ...l, age: fresh(l, i) ? 0 : null, ...(fresh(l, i) && l.exch ? { direct: true } : {}) })),
       ...(mp != null ? { maxPay: +mp.toFixed(2), maxStake: +(mp * S).toFixed(2), maxProfit: +(mp * (1 - S)).toFixed(2), thin: mp * S < 50 } : {}),
       why: old.length ? [`${old.map((l) => l.name).join(" and ")}'s price is from the last full pull: check it in the app before placing either side`] : [] });
   }

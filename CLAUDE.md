@@ -866,8 +866,18 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   before the feed: alert title "(minute scan, Bovada live)", text "Bovada read from its own page just now.", hit leg own: true,
   ages "live", state bv {ok, fail} and the log line "Bovada's page read N, not readable M". Page not readable from a runner, or no
   id on the leg: the feed re-check as before. cfg bovadaDirect: false turns it off. Unknown: whether Bovada refuses some runners
-  (as Novig does) or throttles steady use. Not built: the full run's arb re-check (oppverify) on the page, and reading the watched
-  games' pages every pass so a Bovada move that MAKES an arb is seen before the feed shows it (~10 calls a minute).
+  (as Novig does) or throttles steady use. Not built: the full run's arb re-check (oppverify) on the page.
+  Every pass (later that night; Vince: "Yes build the bovada read"): arbscan.own_pages(src, q, state, now) reads the game pages
+  of watched pairs whose other leg is Bovada (the page holding the pair closest to an arb first; only pairs whose exchange side
+  has a fresh price; a page at most every BV_EVERY_S 55 s, BV_PAGES 6 a pass, prices kept BV_KEEP_S 150 s; a page that does not
+  answer stops all reads for BV_COOL_S 10 min) and fastbooks.Loop.step hands the result to arbscan.candidates(own=): the pair is
+  priced at Bovada's price that minute (leg own: true), dropped when Bovada moved away, dropped its side or moved its line, and
+  listed when only Bovada's new price makes it an arb. Log: "; Bovada N page(s) read, M sides at its own price". cfg
+  bovadaDirect: false rides in the source as bvOff (the box has no data repo). Site fast.js scanOpps treats an own leg as fresh
+  (no "check it in the app first" line). Limits: only watched rows (within 3c of an arb at the last full run, 300 rows) are
+  priced this way, and the page is read from wherever the pass runs (GitHub runners until the box is set up again).
+  Vince was shown a Bovada terms notice mentioning bots the same evening (cause unknown; these reads carry no account, cookie
+  or sign-in and come from other addresses than his phone). If Bovada objects or blocks, turn bovadaDirect off.
 - Live prices from the exchanges and live slip links (Dec 22): run.live overlays the exchanges' own books on in-play lines for the
   game open on the site, games with open bets, or every live game when there are LIVE_DIRECT_MAX 5 or fewer (direct.load /
   overlay with live=True: started games included, Novig read game by game; log "live direct: N sides on k games..."); live game

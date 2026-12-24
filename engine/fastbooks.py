@@ -41,7 +41,7 @@ def _eid(link):
     return int(t) if t.isdigit() else None
 
 
-def source(edges, opps, now_iso=None, watch=None):
+def source(edges, opps, now_iso=None, watch=None, bv_off=False):
     """the rows to re-read; with now_iso, edges on games that have started are left out (their books are live). watch = arbscan.watch
     rows: exchange sides that are close to an arb with another venue, re-read so the minute scan can see one open (row["w"])"""
     rows = []
@@ -76,7 +76,8 @@ def source(edges, opps, now_iso=None, watch=None):
         add(x["k"], x)
         if len(rows) > n:
             rows[-1]["w"] = x["w"]
-    return {"rows": rows, "eids": sorted({r["eid"] for r in rows if r.get("eid")})}
+    # bvOff: cfg bovadaDirect false, carried here because the always-on box has no data repo to read the setting from
+    return {"rows": rows, "eids": sorted({r["eid"] for r in rows if r.get("eid")}), **({"bvOff": True} if bv_off else {})}
 
 
 def books(src, now, skip=(), log=print):
@@ -147,6 +148,7 @@ class Loop:
         self.data_dir, self.log, self.who = data_dir, log, who
         self.src, self.src_at, self.cool = None, None, {}
         self.arbs = []
+        self.bv = {}                    # Bovada game pages read for the minute scan (arbscan.own_pages state)
 
     def _ref(self, path):
         import rt
@@ -200,7 +202,12 @@ class Loop:
         q = price(src, bk)
         iso = now.isoformat().replace("+00:00", "Z")
         import arbscan
-        self.arbs = arbscan.candidates(src, q, now.strftime("%Y-%m-%dT%H:%M:%SZ"))[:30]      # watched rows that cross now (minute scan)
+        own, n_bv = {}, 0
+        try:                            # Bovada's own page for the watched games (Dec 23): its price this minute, not the last pull's
+            own, n_bv = arbscan.own_pages(src, q, self.bv, time.time())
+        except Exception as e:
+            self.log(f"fast books: Bovada pages not read ({type(e).__name__})")
+        self.arbs = arbscan.candidates(src, q, now.strftime("%Y-%m-%dT%H:%M:%SZ"), own=own)[:30]      # watched rows that cross now (minute scan)
         # its own small piece: the watcher reads it every minute to re-check and alert (arbscan.run_watch)
         scan = {"arbfast": rt.z({"at": iso, "by": self.who, "n": len([1 for r in src["rows"] if r.get("w")]), "arbs": self.arbs}),
                 "arbfastAt": f"{self.who}|{iso}"}
@@ -214,13 +221,20 @@ class Loop:
         nw = len([1 for r in rows if r.get("w")])
         if nw:
             detail += f"; minute scan {nw} watched, {len(self.arbs)} crossing" + (" (scan only)" if scan_only else "")
+            if n_bv or own:
+                detail += f"; Bovada {n_bv} page(s) read, {len(own)} sides at its own price"
         return len([1 for x in q.values() if x]), len([1 for x in q.values() if not x]), round(time.time() - t0, 1), detail
 
 
 def publish_source(edges, opps, data_dir, now_iso, log=print, watch=None):
     """the full run's part: what the fast passes should re-read (written only when it changed)"""
     import rt
-    src = source(edges, opps, now_iso, watch=watch)
+    try:
+        import alerts
+        bv_off = (alerts._cfg(data_dir) or {}).get("bovadaDirect") is False
+    except Exception:
+        bv_off = False
+    src = source(edges, opps, now_iso, watch=watch, bv_off=bv_off)
     fn = os.path.join(data_dir, "latest", "fastsrc_state.json")
     h = rt._h(json.dumps(src, sort_keys=True))
     try:

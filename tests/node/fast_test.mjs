@@ -90,6 +90,10 @@ console.log("fast tests passed");
   assert.match(o.why[0], /Bovada/);
   assert.deepEqual(scanOpps({ ...fastArbs, at: "2026-12-23T00:55:00Z" }, board, now), []);        // a read 7 minutes old: nothing shown
   assert.deepEqual(scanOpps(null, board, now), []);
+  // Dec 23: the fast pass read Bovada's own page for this pair (leg own: true), so there is nothing to check first
+  const mine = arb("o"); mine.player = "Own Page"; mine.legs[1].own = true;
+  const g2 = scanOpps({ ...fastArbs, arbs: [mine] }, board, now);
+  assert.equal(g2.length, 1); assert.equal(g2[0].legs[1].age, 0); assert.equal(g2[0].legs[1].own, true); assert.deepEqual(g2[0].why, []);
 }
 // an arb the watcher re-checked and alerted (pre/arbsent) is shown first with its re-check, in place of the board's unverified copy,
 // while the scan still sees it crossing (or for its first 90 seconds); once the scan stops seeing it, it leaves
