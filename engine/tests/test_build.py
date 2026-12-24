@@ -1278,7 +1278,8 @@ def test_arb_sweep():
     assert not due("basketball_nba", 8, 40, 14)            # swept 14 minutes ago
     assert not due("basketball_nba", 8, 10, 9999)          # a full pull 10 minutes ago covers it
     assert not due("basketball_nba", 2.5, 40, 40)          # inside 3 h the normal clock is already 10-15 minutes
-    assert not due("basketball_nba", 25, 300, 300)         # past 24 h
+    assert due("basketball_nba", 25, 300, 300)             # Dec 24: the sweep reaches 36 h now (the next day's slate overnight)
+    assert not due("basketball_nba", 37, 300, 300)         # past 36 h: the board has no props to merge into yet
     assert not due("basketball_ncaab", 8, 300, 300)        # leagues with almost no arbs on the record are left out
     now = datetime(2026, 12, 23, 9, 30, tzinfo=timezone.utc)            # 1:30 AM Pacific, Dec 23
     st = {"sweep": {"day": "2026-12-22", "used": 34000}}
@@ -2139,6 +2140,40 @@ def test_fast_pass_reads_bovada_pages_for_watched_games():
         assert len(hits) == 2                                                    # the next pass, seconds later: no page is due
     finally:
         FB.books, BV.get, BV.GAP = keep_books, keep_get, 1.0
+
+
+def test_overnight_scan_covers_the_next_slate_and_a_refused_watcher_moves_on():
+    """Dec 24, 12:11 AM (Vince: "12-6 am has the most arb ... no notifs since like 5 hrs ago"). Two causes found. (1) The minute
+    scan and the arb sweep looked 24 h ahead; with no NBA on Dec 24 the Christmas games (33+ h out) were not watched at all on the
+    night their props were up. Both now reach 36 h, as far as the board pulls props. (2) Two watcher jobs in a row (10:20 PM -
+    midnight) read 0 of ~144 Novig prices: a watcher whose runner Novig refuses scanned without it for its whole 50 minutes. Such
+    a watcher now hands over to a new one in its first minutes (a few times at most), and the pass line says why a venue read 0."""
+    import arbscan as AS
+    import run as R
+    import fastbooks as FB
+    assert AS.AHEAD_H == 36 and C.ARB_SWEEP_HRS == (3, 36)
+    def quote(book, kind, over, under):
+        return {"book": book, "name": book.title(), "kind": kind, "venue": True, "stale": False,
+                "prices": {"Over": {"cost": over, "am": 100, "nid": "a"}, "Under": {"cost": under, "am": 100, "nid": "b"}}}
+    def doc(gid, start):
+        return {"id": gid, "league": "NBA", "sport": "basketball_nba", "home": "H", "away": "A", "commence": start, "market": "player_points",
+                "rows": [{"player": "P " + gid, "point": 10.5, "outcomes": ["Over", "Under"], "fair": {"Over": 0.52, "Under": 0.48},
+                          "quotes": [quote("novig", "exchange", 0.535, 0.50), quote("bovada", "book", 0.56, 0.475)]}]}
+    w = AS.watch([], [doc("xmas", "2026-12-25T17:00:00Z"), doc("far", "2026-12-25T21:00:00Z")], "2026-12-24T08:00:00Z")      # 33 h and 37 h out
+    assert {x["w"]["g"] for x in w} == {"xmas"}, {x["w"]["g"] for x in w}
+    assert R._due_sweep("basketball_nba", 33, 999, 999) and not R._due_sweep("basketball_nba", 37, 999, 999)
+    assert not R._due_sweep("basketball_nba", 2, 999, 999) and not R._due_sweep("basketball_nba", 33, 999, 5)
+    # the hand-over rule
+    now = 1_000_000.0
+    assert R._reroll_due(451, 60, [], now) and R._reroll_due(451, R.REROLL_S, [now - 600], now)
+    assert not R._reroll_due(451, R.REROLL_S + 1, [], now)                       # past its first minutes: the job stays
+    assert not R._reroll_due(429, 60, [], now) and not R._reroll_due(None, 60, [], now) and not R._reroll_due("timeout", 60, [], now)
+    assert not R._reroll_due(451, 60, [now - 600, now - 1200], now)                # already moved twice lately: stay, scan without Novig
+    assert R._reroll_due(451, 60, [now - R.REROLL_WINDOW_S - 1, now - R.REROLL_WINDOW_S - 60], now)        # old moves don't count
+    # the pass line names the reason a venue read nothing
+    assert FB.tally({"kalshi": [5, 5], "novig": [0, 144], "prophetx": [0, 0]}, {"novig": "451 on markets"}) == "kalshi 5/5, novig 0/144 (451 on markets)"
+    assert FB.tally({"kalshi": [5, 5], "novig": [140, 144]}, {"novig": "451 on markets"}) == "kalshi 5/5, novig 140/144"
+    assert FB.tally({"novig": [0, 3]}, {}) == "novig 0/3"
 
 
 if __name__ == "__main__":

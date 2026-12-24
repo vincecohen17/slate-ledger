@@ -853,6 +853,12 @@ def watch():
             _arb_minute()
         except Exception as e:
             log(f"watch: minute scan failed ({type(e).__name__}: {str(e)[:80]})")
+        # a runner Novig refuses (451) would scan without Novig for the whole job: in its first minutes, move to another runner
+        try:
+            if _novig_reroll(t0):
+                break
+        except Exception as e:
+            log(f"watch: hand-over check failed ({type(e).__name__}: {str(e)[:80]})")
         # steam: a sharp move with Vince's venues still at the old price, caught within STEAM_EVERY_MIN
         if time.time() - last_steam >= (KEY_DOWN_ASK_MIN if _key_down() else C.STEAM_EVERY_MIN) * 60 - 5:
             last_steam = time.time()
@@ -944,6 +950,38 @@ _STEAM_API = None
 
 
 _FAST = [None, 0]
+
+
+REROLL_S, REROLL_MAX, REROLL_WINDOW_S = 240, 2, 45 * 60
+
+
+def _reroll_due(code, job_age_s, rolls, now_ts):
+    """Dec 24: should a watcher whose runner Novig refuses hand over to a new one? 451 = refused for where the machine is, so
+    every Novig read of the job fails and its minute scan runs without Novig for 50 minutes (two jobs in a row the night of
+    Dec 23). Only in the job's first REROLL_S seconds, and at most REROLL_MAX times in REROLL_WINDOW_S (rolls = the times of
+    earlier hand-overs), so a night when many runners are refused does not turn into a loop of restarts"""
+    recent = [t for t in (rolls or []) if now_ts - t < REROLL_WINDOW_S]
+    return code == 451 and job_age_s <= REROLL_S and len(recent) < REROLL_MAX
+
+
+def _novig_reroll(t0):
+    """the watcher's check after a fast pass: True = handed over to a new watcher (the caller ends this one)"""
+    import novig
+    code = (novig.STATE.get("last") or {}).get("code") if novig.STATE.get("stop") else None
+    if code != 451 or _FAST[0] is None or time.time() - t0 > REROLL_S:
+        return False
+    try:
+        rolls = json.loads(_FAST[0]._ref("pre/watchRoll").get() or "[]")
+    except Exception:
+        rolls = []
+    now = time.time()
+    if not _reroll_due(code, now - t0, rolls, now):
+        return False
+    if not _dispatch_watch(chain=True):
+        return False
+    _FAST[0]._ref("pre").update({"watchRoll": json.dumps([t for t in rolls if now - t < REROLL_WINDOW_S] + [round(now)])})
+    log("watch: Novig refuses this runner (451); handed over to a new watcher so the minute scan gets Novig back")
+    return True
 
 
 def _fast_pass():

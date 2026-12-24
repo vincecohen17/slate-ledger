@@ -271,7 +271,7 @@ EVENT_BOOKS = ["pinnacle", "betfair_ex_eu", "novig", "prophetx", "kalshi", "poly
 ARB_SKIP = ("fliff",)
 ARB_SWEEP_BOOKS = [k for k in EVENT_BOOKS if k in ("bovada", "novig", "prophetx", "kalshi", "polymarket_us", "draftkings", "fanduel")]
 ARB_SWEEP_SPORTS = ("basketball_nba", "americanfootball_nfl", "icehockey_nhl")
-ARB_SWEEP_HRS = (3, 24)
+ARB_SWEEP_HRS = (3, 36)        # to 36 h since Dec 24 (as far as full pulls carry props): the next slate's props overnight, also across an off day
 ARB_SWEEP_MIN = 15
 ARB_SWEEP_DAY_MAX = 35_000     # credits a Pacific day (refresh_state sweep {day, used})
 

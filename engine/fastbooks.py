@@ -141,6 +141,11 @@ def unz(s):
     return json.loads(zlib.decompress(base64.b64decode(s[2:])) if s.startswith("z:") else s)
 
 
+def tally(by, why=None):
+    """"kalshi 5/5, novig 0/144 (451 on markets)": priced / asked a venue, with the reason beside one that read nothing"""
+    return ", ".join(f"{v} {a}/{b}" + (f" ({why[v]})" if not a and (why or {}).get(v) else "") for v, (a, b) in by.items() if b)
+
+
 class Loop:
     """state between passes: the cached source, venues cooling off, what was last sent"""
 
@@ -217,7 +222,10 @@ class Loop:
             "fastAt": f"{self.who}|{iso}"})
         rows = src["rows"]
         by = {v: [len([1 for r in rows if r["v"] == v and r["k"] in q]), len([1 for r in rows if r["v"] == v])] for v in VENUES}
-        detail = ", ".join(f"{v} {a}/{b}" for v, (a, b) in by.items() if b)
+        why = {}
+        if by.get("novig", [0, 0])[1] and not by["novig"][0] and (novig.STATE.get("last") or novig.STATE.get("stop")):
+            why["novig"] = novig.why()
+        detail = tally(by, why)
         nw = len([1 for r in rows if r.get("w")])
         if nw:
             detail += f"; minute scan {nw} watched, {len(self.arbs)} crossing" + (" (scan only)" if scan_only else "")

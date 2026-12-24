@@ -878,6 +878,16 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   priced this way, and the page is read from wherever the pass runs (GitHub runners until the box is set up again).
   Vince was shown a Bovada terms notice mentioning bots the same evening (cause unknown; these reads carry no account, cookie
   or sign-in and come from other addresses than his phone). If Bovada objects or blocks, turn bovadaDirect off.
+- Quiet night before an off day (Dec 24, 12:11 AM; Vince: "12-6 am has the most arb ... no notifs since like 5 hrs ago"). Everything
+  was running (board runs, the watcher, the scan every minute, Bovada pages read with no refusal; last alerts 7:03-7:15 PM on the
+  late NBA games). Two causes. (1) arbscan.AHEAD_H and config.ARB_SWEEP_HRS looked 24 h ahead: with no NBA on Dec 24, the Christmas
+  games sat 33+ h out and their props (where the overnight arbs form) were not watched or swept at all; the 300 watched rows were
+  one NFL game and a bowl. Both reach 36 h now, as far as full pulls carry props (the sweep spent 3.4k of its 35k credits on
+  Dec 23). (2) Two watcher jobs in a row (06:19-08:05Z) read 0 of ~144 Novig prices in every scan pass; the log did not say why
+  (451 is the guess, from Dec 22). fastbooks.tally now puts the reason beside a venue that read nothing ("novig 0/144 (451 on
+  markets)"), and run._reroll_due / _novig_reroll: a watcher whose Novig read is refused with 451 in its first REROLL_S 240 s
+  hands over to a new watcher (another runner), at most REROLL_MAX 2 times in 45 min (times kept in RTDB pre/watchRoll); log
+  "watch: Novig refuses this runner (451); handed over ...". Any other status changes nothing: read it in the log first.
 - Live prices from the exchanges and live slip links (Dec 22): run.live overlays the exchanges' own books on in-play lines for the
   game open on the site, games with open bets, or every live game when there are LIVE_DIRECT_MAX 5 or fewer (direct.load /
   overlay with live=True: started games included, Novig read game by game; log "live direct: N sides on k games..."); live game

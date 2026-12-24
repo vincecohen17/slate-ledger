@@ -18,7 +18,7 @@ import direct
 
 NEAR = 0.03             # watch a row when exchange side + best opposite side is under $1.03
 MAX_ROWS = 300
-AHEAD_H = 24
+AHEAD_H = 36           # Dec 24: was 24; on a night before an off day the next slate (Christmas) sat 33+ h out and was not watched
 PROXY = {"draftkings", "fanduel"}       # DK Predictions / FanDuel Predicts prices are borrowed from their sportsbooks (opps.PROXY)
 CHECKS_A_PASS = 4
 DAY_MAX = 1500          # feed credits a Pacific day for re-checks (2 each for a prop: its market and the alternate one)
