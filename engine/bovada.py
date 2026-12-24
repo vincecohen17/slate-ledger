@@ -85,7 +85,8 @@ def compare(ev, outs, now=None):
     feed's outcome ids the book lists, how many prices agree (within 0.005 decimal), and for the ones that moved, how old the
     feed's quote was (minutes; its market's last_update)"""
     now = now or datetime.now(timezone.utc)
-    rep = {"feed": 0, "matched": 0, "same": 0, "moved": 0, "gone": 0, "props": 0, "propsMoved": 0, "movedAge": [], "sameAge": []}
+    rep = {"feed": 0, "matched": 0, "same": 0, "moved": 0, "gone": 0, "props": 0, "propsMoved": 0, "ptSame": 0, "ptDiff": 0, "ptNone": 0,
+           "movedAge": [], "sameAge": []}
     for bm in (ev or {}).get("bookmakers") or []:
         if bm.get("key") != "bovada":
             continue
@@ -106,6 +107,8 @@ def compare(ev, outs, now=None):
                     continue
                 rep["matched"] += 1
                 rep["props"] += prop
+                if o.get("point") is not None:          # does the book's own number for this id agree with the feed's (sign included)
+                    rep["ptNone" if b.get("pt") is None else "ptSame" if abs(b["pt"] - o["point"]) < 0.01 else "ptDiff"] += 1
                 if abs(b["dec"] - o["price"]) <= 0.005:
                     rep["same"] += 1
                     if age is not None:
@@ -139,7 +142,7 @@ def probe(data_dir, log=print, max_events=4):
         if ev.get("sport_key") == "basketball_nba" and path_of(link) and (ev.get("commence_time") or "") > now.strftime("%Y-%m-%dT%H:%M:%SZ"):
             evs.append((ev.get("commence_time"), ev, link))
     evs.sort(key=lambda x: x[0])
-    tot = {"feed": 0, "matched": 0, "same": 0, "moved": 0, "gone": 0, "props": 0, "propsMoved": 0}
+    tot = {"feed": 0, "matched": 0, "same": 0, "moved": 0, "gone": 0, "props": 0, "propsMoved": 0, "ptSame": 0, "ptDiff": 0, "ptNone": 0}
     moved_age, same_age = [], []
     for _, ev, link in evs[:max_events]:
         status, doc, size, secs = get(path_of(link))
@@ -167,7 +170,7 @@ def probe(data_dir, log=print, max_events=4):
         log("bovada probe: no upcoming NBA game with a Bovada page link in latest/raw")
     elif rep["ok"]:
         log(f"bovada probe: {rep['ok']} game(s) read; feed quotes {tot['feed']}, found by id {tot['matched']}, same price {tot['same']}, "
-            f"another price {tot['moved']} (props {tot['propsMoved']} of {tot['props']}); feed age of the moved ones, median {_med(moved_age)} min, "
+            f"another price {tot['moved']} (props {tot['propsMoved']} of {tot['props']}); line numbers same {tot['ptSame']}, different {tot['ptDiff']}, none {tot['ptNone']}; feed age of the moved ones, median {_med(moved_age)} min, "
             f"of the unchanged {_med(same_age)} min")
     else:
         log("bovada probe: not readable from this runner")

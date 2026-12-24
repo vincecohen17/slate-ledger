@@ -1946,6 +1946,7 @@ def test_bovada_own_prices_against_the_feed():
     r = BV.compare(ev, {**outs, "7": {"dec": 2.0}}, datetime(2026, 12, 24, 1, 0, tzinfo=timezone.utc))
     assert (r["feed"], r["matched"], r["same"], r["moved"], r["gone"], r["props"], r["propsMoved"]) == (4, 3, 2, 1, 1, 2, 1), r
     assert r["movedAge"] == [27.0] and sorted(r["sameAge"]) == [1.0, 27.0]
+    assert (r["ptSame"], r["ptDiff"], r["ptNone"]) == (2, 0, 0), r          # the two Caleb Martin sides: Bovada's handicap = the feed's point
     assert BV.compare({}, outs)["feed"] == 0 and BV._med([3, 1, 2]) == 2 and BV._med([]) is None and BV._med([1, 2]) == 1.5
 
 
