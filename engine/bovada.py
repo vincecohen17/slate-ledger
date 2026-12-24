@@ -9,6 +9,7 @@ the book itself with no matching: the game page (bookmaker link) and each outcom
 
   path_of(link)       the JSON path for a game page link
   outcomes(doc)       {outcome id: {dec, am, pt, desc}} from whatever the event JSON holds (found by shape, not by position)
+  read(link, cache)   a game page's prices by outcome id (None = not readable from here): what the minute scan's re-check uses
   compare(ev, outs)   the feed's Bovada quotes for an event against the book's own: matched / same / moved, how old the moved were
   probe(data_dir)     mode bovprobe: can a run reach it at all, what comes back, and how far the feed is behind right now
 """
@@ -78,6 +79,21 @@ def outcomes(doc):
                 walk(v)
     walk(doc)
     return out
+
+
+def read(link, cache=None):
+    """a game page's priced outcomes by id, or None when it can't be read from here (not a game page, refused, no prices).
+    cache: a dict kept for one pass, so several legs on one game cost one call"""
+    path = path_of(link)
+    if not path:
+        return None
+    if cache is not None and path in cache:
+        return cache[path]
+    status, doc, _, _ = get(path)
+    outs = (outcomes(doc) or None) if status == 200 and doc is not None else None
+    if cache is not None:
+        cache[path] = outs
+    return outs
 
 
 def compare(ev, outs, now=None):

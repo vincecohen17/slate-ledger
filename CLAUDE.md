@@ -852,6 +852,22 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   config.ARB_SKIP ("fliff",): opps._side_quotes and arbscan.watch never take it as a leg, ARB_SWEEP_BOOKS no longer pulls it
   (3 of the day's 16 recorded scan alerts had a Fliff leg). As of 23:51Z Dec 23 the box still had not been set up again: the
   watcher's once-a-minute fallback is what runs the scan.
+- Bovada read from its own page (Dec 23, night; Vince: "How can we speed up bovada read? ... Read page directly is ok if it works";
+  the 3% alert bar stays, the goal is the 3-4 best arbs a day, ideally 5%+). `engine/bovada.py`: unofficial, no sign-in, GETs only, a
+  second apart. A game page's JSON is HOST + /services/sports/event/coupon/events/A/description/<the path after /sports/ in the
+  feed's Bovada link>?lang=en; outcomes(doc) finds every priced outcome by shape {id, price{decimal, american, handicap}}; the id
+  is the feed's outcome sid. Mode bovprobe (its own workflow lane -> latest/exch/bovada_probe.json, counts only in the log), two
+  runs on two GitHub runners: 200 in 0.4-0.9 s, ~1,800 priced outcomes a game, 99.5% of the feed's Bovada quotes found by id, and
+  21% / 38% of the prices we held were not Bovada's any more (median feed age of the moved ones 17-29 min; that is our pull's age
+  plus the feed's). Bovada's handicap is absent on about a third of outcomes (ladder ones) and differed from the feed's point on
+  8% (not looked into: moved lines or signs). Wired so far: build keeps the id (quote "bs" -> price entry bsid), arbscan.watch
+  carries it for a Bovada other leg (w.oid.bsid, game page w.ovl), candidates put bsid on the leg, and run_watch re-checks that
+  leg with bovada.read + arbscan.recheck_own (one call a game a pass, no credit; same id at another number = the line moved)
+  before the feed: alert title "(minute scan, Bovada live)", text "Bovada read from its own page just now.", hit leg own: true,
+  ages "live", state bv {ok, fail} and the log line "Bovada's page read N, not readable M". Page not readable from a runner, or no
+  id on the leg: the feed re-check as before. cfg bovadaDirect: false turns it off. Unknown: whether Bovada refuses some runners
+  (as Novig does) or throttles steady use. Not built: the full run's arb re-check (oppverify) on the page, and reading the watched
+  games' pages every pass so a Bovada move that MAKES an arb is seen before the feed shows it (~10 calls a minute).
 - Live prices from the exchanges and live slip links (Dec 22): run.live overlays the exchanges' own books on in-play lines for the
   game open on the site, games with open bets, or every live game when there are LIVE_DIRECT_MAX 5 or fewer (direct.load /
   overlay with live=True: started games included, Novig read game by game; log "live direct: N sides on k games..."); live game

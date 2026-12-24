@@ -1950,6 +1950,112 @@ def test_bovada_own_prices_against_the_feed():
     assert BV.compare({}, outs)["feed"] == 0 and BV._med([3, 1, 2]) == 2 and BV._med([]) is None and BV._med([1, 2]) == 1.5
 
 
+def test_minute_scan_checks_bovada_on_its_own_page():
+    """Dec 23 (Vince: "How can we speed up bovada read?"; the 3% bar stays). The probe showed a run can read Bovada's game page
+    (0.4-0.9 s, 99% of the feed's quotes found by Bovada's own outcome id) and that 21-38% of the feed's Bovada prices we held
+    were not Bovada's price any more. So the quote keeps Bovada's outcome id, the scan's pair carries it with the game page, and
+    the re-check before an alert reads Bovada itself: no credit, no feed age. The feed re-check stays as the fallback."""
+    import arbscan as AS
+    import bovada as BV
+    import tempfile
+    from datetime import datetime, timezone
+    # 1. the quote keeps Bovada's own outcome id
+    bms = [{"key": "bovada", "title": "Bovada", "markets": [{"key": "player_points", "last_update": "2026-12-24T00:00:00Z", "outcomes": [
+        {"name": "Over", "description": "Dan Gafford", "price": 1.80, "point": 10.5, "sid": "111"},
+        {"name": "Under", "description": "Dan Gafford", "price": 2.105, "point": 10.5, "sid": 222}]}]}]
+    L = build._collect(bms, "player_points", lambda o: ((o["description"], o["point"]), o["name"], o["point"]))
+    q = list(L.values())[0]["quotes"]["bovada"]
+    assert q["bs"] == {"Over": "111", "Under": "222"}, q.get("bs")
+    line = {}
+    build._finish_line(line, list(list(L.values())[0]["quotes"].values()), ["Over", "Under"])
+    assert line["quotes"][0]["prices"]["Under"]["bsid"] == "222" and line["quotes"][0]["prices"]["Over"]["bsid"] == "111"
+    # 2. the scan's pair carries it, with the game page
+    def quote(book, kind, over, under, **ids):
+        pr = {"Over": {"cost": over, "am": 100, **({"nid": ids["nid"]} if ids.get("nid") else {}), **({"bsid": ids["bo"]} if ids.get("bo") else {})},
+              "Under": {"cost": under, "am": 100, **({"nid": ids["onid"]} if ids.get("onid") else {}), **({"bsid": ids["bu"]} if ids.get("bu") else {})}}
+        return {"book": book, "name": book.title(), "kind": kind, "venue": True, "stale": False, "prices": pr}
+    page = "https://www.bovada.lv/sports/basketball/nba/dallas-mavericks-golden-state-warriors-202612232240"
+    row = {"player": "Dan Gafford", "point": 10.5, "outcomes": ["Over", "Under"], "fair": {"Over": 0.52, "Under": 0.48},
+           "quotes": [quote("novig", "exchange", 0.535, 0.50, nid="n-over", onid="n-under"), quote("bovada", "book", 0.56, 0.475, bo="111", bu="222")]}
+    doc = {"id": "g1", "league": "NBA", "sport": "basketball_nba", "home": "Warriors", "away": "Mavericks", "commence": "2026-12-24T06:40:00Z",
+           "market": "player_points", "rows": [row], "links": {"bovada": page}}
+    w = AS.watch([], [doc], "2026-12-24T01:00:00Z")
+    assert len(w) == 1 and w[0]["w"]["oid"] == {"bsid": "222"} and w[0]["w"]["ovl"] == page, w
+    import fastbooks as FB
+    src = FB.source([], [], "2026-12-24T01:00:00Z", watch=w)
+    c = AS.candidates(src, {w[0]["k"]: {"c": 0.495, "am": 102, "av": 180}}, "2026-12-24T01:01:00Z", bar=0.01)
+    leg = c[0]["legs"][1]
+    assert leg["book"] == "bovada" and leg["bsid"] == "222" and leg["vl"] == page and "exch" not in leg, leg
+    # 3. the re-check against Bovada's own prices
+    outs = {"222": {"dec": 2.105, "am": "+110", "pt": 10.5, "desc": "Under"}}
+    v = AS.recheck_own(c[0], outs, 0.02)
+    assert v["ok"] and v["src"] == "own" and v["age"] == 0 and abs(v["oc"] - 1 / 2.105) < 1e-4 and AS.reason(v) == "held", v
+    v = AS.recheck_own(c[0], {"222": {"dec": 1.87, "pt": 10.5}}, 0.02)
+    assert not v["ok"] and AS.reason(v) == "moved" and "Bovada moved to 53.5c" in v["why"], v
+    v = AS.recheck_own(c[0], {"222": {"dec": 2.4, "pt": 11.5}}, 0.02)            # same id, another number: not the bet any more
+    assert not v["ok"] and AS.reason(v) == "moved" and "line" in v["why"], v
+    assert AS.recheck_own(c[0], {"222": {"dec": 2.105, "pt": None}}, 0.02)["ok"]    # no number on the page (a ladder outcome): the id is the bet
+    v = AS.recheck_own(c[0], {"999": {"dec": 2.0}}, 0.02)
+    assert not v["ok"] and AS.reason(v) == "gone", v
+    # 4. bovada.read: one call a game page a pass, None when the page does not answer
+    calls = []
+    real_get, real_post = BV.get, None
+    def fake_get(path, params="lang=en", timeout=10):
+        calls.append(path)
+        return (200, [{"events": [{"displayGroups": [{"markets": [{"outcomes": [
+            {"id": "222", "description": "Under", "price": {"decimal": fake_get.dec, "american": "+110", "handicap": "10.5"}}]}]}]}]}], 1000, 0.5)
+    fake_get.dec = "2.105"
+    import alerts as AL
+    sent = []
+    real_post = AL._post
+    try:
+        BV.get = fake_get
+        cache = {}
+        assert BV.read(page, cache) == {"222": {"dec": 2.105, "am": "+110", "pt": 10.5, "desc": "Under"}} and BV.read(page, cache) and len(calls) == 1
+        assert BV.read("https://www.bovada.lv/sports/basketball", cache) is None and BV.read(None, cache) is None and len(calls) == 1
+        BV.get = lambda *a, **k: (403, None, 0, 0.1)
+        assert BV.read(page, {}) is None
+        # 5. the watcher: a pair with a Bovada id is checked on Bovada's page, the feed is not asked, and the alert says so
+        BV.get = fake_get
+        AL._post = lambda cfg, title, text, **kw: sent.append((title, text, kw))
+        class Api:
+            used_run, calls = 0, []
+            def event_odds(self, sport, gid, markets, regions=None, bookmakers=None):
+                Api.calls.append(gid)
+                self.used_run += 2
+                return {"bookmakers": [{"key": "bovada", "markets": [{"key": "player_points", "last_update": "2026-12-24T01:00:30Z", "outcomes": [
+                    {"name": "Under", "description": "Dan Gafford", "point": 10.5, "price": 2.105}]}]}]}
+        dd = tempfile.mkdtemp()
+        os.makedirs(os.path.join(dd, "config")), os.makedirs(os.path.join(dd, "latest"))
+        json.dump({"topic": "t", "minArb": 0.02}, open(os.path.join(dd, "config", "alerts.json"), "w"))
+        t1 = datetime(2026, 12, 24, 1, 1, 30, tzinfo=timezone.utc)
+        assert AS.run_watch(dd, t1, [dict(c[0])], Api()) == 1 and Api.calls == [] and len(sent) == 1
+        title, body, _ = sent[0]
+        assert title.endswith("(minute scan, Bovada live)"), title
+        assert "Bovada read from its own page just now. Place the sportsbook leg first." in body, body
+        st = json.load(open(os.path.join(dd, "latest", "arbscan_state.json")))
+        assert st["ages"] == {"live": 1} and st.get("used", 0) == 0 and st["res"] == {"held": 1}, st
+        assert AS.hits(st, t1)[0]["legs"][1]["bookAge"] == 0 and AS.hits(st, t1)[0]["legs"][1]["own"] is True
+        # Bovada has moved: no alert, no credit, counted as moved
+        fake_get.dec = "1.87"
+        assert AS.run_watch(dd, t1, [{**c[0], "k": "k2"}], Api()) == 0 and Api.calls == [] and len(sent) == 1
+        assert json.load(open(os.path.join(dd, "latest", "arbscan_state.json")))["res"] == {"held": 1, "moved": 1}
+        # the page does not answer from this runner: the feed re-check, as before
+        BV.get = lambda *a, **k: (403, None, 0, 0.1)
+        assert AS.run_watch(dd, t1, [{**c[0], "k": "k3"}], Api()) == 1 and Api.calls == ["g1"] and len(sent) == 2
+        assert sent[1][0].endswith("(minute scan, Bovada 1m)"), sent[1][0]
+        st = json.load(open(os.path.join(dd, "latest", "arbscan_state.json")))
+        assert st["ages"] == {"live": 1, "fresh": 1} and st["bv"] == {"ok": 2, "fail": 1}, (st["ages"], st.get("bv"))
+        # cfg bovadaDirect: false turns the page read off
+        json.dump({"topic": "t", "minArb": 0.02, "bovadaDirect": False}, open(os.path.join(dd, "config", "alerts.json"), "w"))
+        BV.get = fake_get
+        fake_get.dec = "2.105"
+        n = len(calls)
+        assert AS.run_watch(dd, t1, [{**c[0], "k": "k4"}], Api()) == 1 and len(calls) == n and Api.calls == ["g1", "g1"]
+    finally:
+        BV.get, AL._post = real_get, real_post
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):

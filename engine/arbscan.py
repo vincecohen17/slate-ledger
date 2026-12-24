@@ -92,7 +92,9 @@ def watch(game_docs, prop_docs, now_iso, near=NEAR, max_rows=MAX_ROWS):
                     continue
                 q2, p2 = best
                 own = lambda side: None if "h2h" in (mk or "") else (pt if side == d.get("home") else -pt) if "spreads" in (mk or "") and pt is not None else pt
-                oid = {k: p2[k] for k in ("kt", "nid", "lid", "pm") if p2.get(k)} if q2["book"] in direct.VENUES else {}
+                # the other leg's own ids: an exchange's for its direct read, Bovada's outcome id for a read of its game page
+                oid = ({k: p2[k] for k in ("kt", "nid", "lid", "pm") if p2.get(k)} if q2["book"] in direct.VENUES else
+                       {"bsid": p2["bsid"]} if p2.get("bsid") else {})
                 who = player or (team if "team_totals" in (mk or "") else "") or ""
                 stem = "|".join(["w", d["id"], mk or "", "" if pt is None else f"{pt:g}", who])
                 out.append({"k": f"{stem}|{o}|{v}",
@@ -150,7 +152,8 @@ def candidates(src, q, now_iso, bar=0.01):
         leg2 = {"book": w["ob"], "name": w["on"], "label": w["olab"], "side": w["o2"], "point": w.get("p2"), "cost": oc,
                 "am": oam if oam is not None else _am_int(oc), "dec": round(1 / oc, 4), "vl": w.get("ovl"), **spec,
                 **({"fair": round(1 - r["f"], 4)} if r.get("f") is not None else {}),
-                **({"exch": True, **ids2} if w["ob"] in direct.VENUES else {}), **({"avail": v2["av"]} if v2.get("av") is not None else {})}
+                **({"exch": True, **ids2} if w["ob"] in direct.VENUES else {"bsid": ids2["bsid"]} if ids2.get("bsid") else {}),
+                **({"avail": v2["av"]} if v2.get("av") is not None else {})}
         avs = [x for x in ([v.get("av"), v2.get("av")] if both else [v.get("av")]) if x is not None]
         out.append({"k": r["k"], "kind": "arb", "at": now_iso, "profit": round(profit, 6), "av": min(avs) if avs else None, "both": both,
                     "gameId": w["g"], "league": w["lg"], "sport": w["sp"],
@@ -201,6 +204,21 @@ def recheck(cand, payload, bar, now=None):
     oc = q["cost"]
     profit = 1 / (cand["legs"][0]["cost"] + oc) - 1
     return {"ok": profit >= bar, "profit": round(profit, 6), "oc": oc, "age": q.get("bookAge"),
+            "why": "" if profit >= bar else f"{name} moved to {oc * 100:.1f}c: {profit * 100:+.1f}% now"}
+
+
+def recheck_own(cand, outs, bar):
+    """the same question answered from the sportsbook's own page (bovada.read: prices by its outcome id) instead of the feed's
+    copy: no age, no credit. A page that shows the id at another number is a line that moved (not this bet any more)"""
+    b = cand["legs"][1]
+    o, name = (outs or {}).get(str(b.get("bsid"))), b["name"]
+    if not o or not o.get("dec") or o["dec"] <= 1:
+        return {"ok": False, "why": f"{name} no longer lists it", "src": "own"}
+    if o.get("pt") is not None and b.get("point") is not None and abs(abs(o["pt"]) - abs(b["point"])) > 0.01:
+        return {"ok": False, "why": f"{name} moved its line to {abs(o['pt']):g}", "src": "own"}
+    oc = round(1 / o["dec"], 6)
+    profit = 1 / (cand["legs"][0]["cost"] + oc) - 1
+    return {"ok": profit >= bar, "profit": round(profit, 6), "oc": oc, "age": 0, "src": "own",
             "why": "" if profit >= bar else f"{name} moved to {oc * 100:.1f}c: {profit * 100:+.1f}% now"}
 
 
@@ -330,8 +348,11 @@ def run_watch(data_dir, now, arbs, api, log=print, gw=None):
     live = [c for c in arbs if c.get("av") is None or c["av"] >= MIN_FILL] if cfg.get("topic") and cfg.get("minuteScan") is not False else []
     st.setdefault("seen", {})
     if st.get("resDay") != day:
-        st.update(resDay=day, res={}, ages={})
+        st.update(resDay=day, res={}, ages={}, bv={})
+    if st.get("resDay") == day and "bv" not in st:
+        st["bv"] = {}
     res, looked, ages = st.setdefault("res", {}), {}, st.setdefault("ages", {})
+    pages = {}                  # Bovada game pages read this pass (one call a game)
     def note(word):
         res[word] = res.get(word, 0) + 1
         looked[word] = looked.get(word, 0) + 1
@@ -359,11 +380,22 @@ def run_watch(data_dir, now, arbs, api, log=print, gw=None):
             if c.get("both"):                       # two exchanges, both just read from their own books: nothing for the feed to add
                 v = {"ok": True, "profit": c["profit"], "oc": b["cost"]}
             else:
-                used0 = api.used_run
-                pay = api.event_odds(c["sport"], c["gameId"], markets(c), bookmakers=[b["book"]])
-                st["used"] = st.get("used", 0) + (api.used_run - used0)
-                st["checked"] = st.get("checked", 0) + 1
-                v = recheck(c, pay, bar, now)
+                # Bovada's own game page first (Dec 23: the feed's copy of its props is minutes old; the page is now, and free).
+                # Not readable from this runner, or no id on the leg: the feed re-check, as before
+                outs = None
+                if b["book"] == "bovada" and b.get("bsid") and cfg.get("bovadaDirect") is not False:
+                    import bovada
+                    outs = bovada.read(b.get("vl"), pages)
+                    word = "ok" if outs else "fail"
+                    st.setdefault("bv", {})[word] = st.setdefault("bv", {}).get(word, 0) + 1
+                if outs:
+                    v = recheck_own(c, outs, bar)
+                else:
+                    used0 = api.used_run
+                    pay = api.event_odds(c["sport"], c["gameId"], markets(c), bookmakers=[b["book"]])
+                    st["used"] = st.get("used", 0) + (api.used_run - used0)
+                    st["checked"] = st.get("checked", 0) + 1
+                    v = recheck(c, pay, bar, now)
             note(reason(v))
             if not v["ok"]:             # look again in RETRY_MIN: by then a full run or the arb sweep has the venue's new price
                 st["seen"][c["k"]] = later
@@ -371,20 +403,21 @@ def run_watch(data_dir, now, arbs, api, log=print, gw=None):
             tot = a["cost"] + v["oc"]
             size = f"\n${c['av']:,.0f} on offer" + ("" if c.get("both") else f" at {a['name']}") if c.get("av") is not None else ""
             import oppverify
-            age = v.get("age")
+            age, own = v.get("age"), v.get("src") == "own"
             old = age is not None and age > oppverify.OLD_MIN
             if not c.get("both"):           # how old the sportsbook's price was in each alert sent today (the log line says it)
-                word = "old" if old else "fresh" if age is not None else "noage"
+                word = "live" if own else "old" if old else "fresh" if age is not None else "noage"
                 ages[word] = ages.get(word, 0) + 1
             how = (f"{a['name']} and {b['name']} both read from their own books in the last minute." if c.get("both") else
                    f"{a['name']} read from its own book in the last minute. "
-                   + (oppverify.age_line(b["name"], age) or f"{b['name']} re-checked just now.") + ("" if old else " Place the sportsbook leg first."))
+                   + (f"{b['name']} read from its own page just now." if own else
+                      oppverify.age_line(b["name"], age) or f"{b['name']} re-checked just now.") + ("" if old else " Place the sportsbook leg first."))
             # where the value sits at our fair: one side at 2%+ and the other not = that leg alone is the +EV bet, the pair the lock
             evs = [None if l.get("fair") is None else l["fair"] / cost - 1 for l, cost in ((a, a["cost"]), (b, v["oc"]))]
             good = [i for i, e in enumerate(evs) if e is not None and e >= 0.02]
             if len(good) == 1 and None not in evs:
                 how += f"\nValue at our fair is on {(a, b)[good[0]]['name']}'s side (EV {evs[good[0]] * 100:+.1f}%)."
-            tag = "" if c.get("both") else oppverify.age_tag(b["name"], age)
+            tag = "" if c.get("both") else f"{b['name']} live" if own else oppverify.age_tag(b["name"], age)
             alerts._post(cfg, f"ARB +{v['profit'] * 100:.1f}% (minute scan" + (f", {tag}" if tag else "") + ")",
                          f"{c['league']} {c['matchup']}\n{a['label']} {_am(a['cost'])} @ {a['name']} ({a['cost'] / tot * 100:.0f}%) | "
                          f"{b['label']} {_am(v['oc'])} @ {b['name']} ({v['oc'] / tot * 100:.0f}%){size}\n{how}",
@@ -394,7 +427,7 @@ def run_watch(data_dir, now, arbs, api, log=print, gw=None):
             # kept HIT_MIN minutes for the site (pre/arbsent): the pair with the other leg at the price just re-read
             st.setdefault("hits", []).append({**c, "profit": v["profit"], "verified": {"ok": True, "at": now_iso},
                                               "legs": [a, {**b, "cost": v["oc"], "dec": round(1 / v["oc"], 4), "am": _am_int(v["oc"]), "age": 0,
-                                                                     **({"bookAge": age} if age is not None else {})}]})
+                                                                     **({"bookAge": age} if age is not None else {}), **({"own": True} if own else {})}]})
             if c["k"] in st.get("open", {}):
                 st["open"][c["k"]]["sent"] = True
                 if age is not None:             # how old the sportsbook's price was when the alert went: the record can then
@@ -411,5 +444,6 @@ def run_watch(data_dir, now, arbs, api, log=print, gw=None):
     if looked:
         log(f"minute scan: {sum(looked.values())} looked at ({', '.join(f'{v} {k}' for k, v in sorted(looked.items()))}), {n} alert(s) sent; "
             f"today {st.get('checked', 0)} re-checked, {st.get('used', 0)} credits, {st.get('sent', 0)} sent"
-            + (f" (sportsbook price {ages.get('fresh', 0)} fresh, {ages.get('old', 0)} over {oppverify_old()} min old)" if ages else ""))
+            + (f" (sportsbook price {ages.get('live', 0)} from its own page, {ages.get('fresh', 0)} fresh in the feed, {ages.get('old', 0)} over {oppverify_old()} min old)" if ages else "")
+            + (f"; Bovada's page read {st['bv'].get('ok', 0)}, not readable {st['bv'].get('fail', 0)}" if st.get("bv") else ""))
     return n
