@@ -1211,7 +1211,7 @@ def test_novig_read_failure_is_logged():
     """a run whose Novig reads all fail used to say nothing (no "direct novig" line, a short balance count): the log now names
     the venue and the status code, never the response body"""
     import direct as D
-    import novig as NV
+    import novig as NV, time
     import acctsync as AS
     from datetime import datetime, timezone
     old = (NV.have_key, NV._get, dict(NV.STATE), D.POLY_DIRECT)
@@ -1244,7 +1244,7 @@ def test_novig_451_stops_the_run():
     """Dec 22: the missed Novig runs all answered 451 (Novig refuses the runner's location). Nothing later in that run can
     read, so one refusal ends Novig reads for the run: no game-by-game loop behind it, and the log counts real calls"""
     import direct as D
-    import novig as NV
+    import novig as NV, time
     from datetime import datetime, timezone
     old = (NV.have_key, NV._get, dict(NV.STATE), D.POLY_DIRECT)
     lines, net = [], []
@@ -1382,7 +1382,7 @@ def test_kalshi_direct_soonest_first():
     """Dec 22: the Kalshi read asked for tickers in alphabetical order inside a 20 s budget, so NBA filled it and no NHL prop and
     few NFL ones ever got Kalshi's own price (1,092 NHL quotes on the feed's 15-minute-old price). Soonest games go first now"""
     import direct as D
-    import novig as NV
+    import novig as NV, time
     from datetime import datetime, timezone
     asked = []
     old = (D.kalshi.get, NV.have_key, D.prophetx.mode, D.POLY_DIRECT)
@@ -1458,7 +1458,7 @@ def test_direct_live_prices():
     against a pre-game fair read as a huge edge, Dec 17), but the live run asks for exactly that: live=True reads a started game's
     exchange books and lays them over the feed's live quotes, ids kept so the slip link still works"""
     import direct as D
-    import novig as NV
+    import novig as NV, time
     from datetime import datetime, timezone
     asked = []
     mk = {"ticker": "KXNHL-LAKMIN-LAK", "status": "active", "yes_ask_dollars": "0.3000", "no_ask_dollars": "0.7200", "yes_ask_size_fp": "500", "yes_bid_size_fp": "400"}
@@ -2170,6 +2170,23 @@ def test_overnight_scan_covers_the_next_slate_and_a_refused_watcher_moves_on():
     assert not R._reroll_due(429, 60, [], now) and not R._reroll_due(None, 60, [], now) and not R._reroll_due("timeout", 60, [], now)
     assert not R._reroll_due(451, 60, [now - 600, now - 1200], now)                # already moved twice lately: stay, scan without Novig
     assert R._reroll_due(451, 60, [now - R.REROLL_WINDOW_S - 1, now - R.REROLL_WINDOW_S - 60], now)        # old moves don't count
+    # Dec 24 audit: _novig_reroll itself ran (time was not imported in run.py: NameError every pass of two watchers Novig refused)
+    import novig as NV, time
+    class _Ref:
+        def __init__(s, store, k): s.store, s.k = store, k
+        def get(s): return s.store.get(s.k)
+        def update(s, d): s.store.update({f"{s.k}/{a}": b for a, b in d.items()})
+    class _Loop:
+        store = {}
+        def _ref(s, k): return _Ref(s.store, k)
+    sv = (dict(NV.STATE), R._FAST[0], R._dispatch_watch, R.log)
+    try:
+        NV.STATE.update({"stop": True, "last": {"code": 451}})
+        R._FAST[0], R._dispatch_watch, R.log = _Loop(), (lambda chain=False: True), (lambda *a: None)
+        assert R._novig_reroll(time.time() - 30) is True and "pre/watchRoll" in _Loop.store
+        assert R._novig_reroll(time.time() - R.REROLL_S - 5) is False           # past its first minutes
+    finally:
+        NV.STATE.clear(); NV.STATE.update(sv[0]); R._FAST[0], R._dispatch_watch, R.log = sv[1], sv[2], sv[3]
     # the pass line names the reason a venue read nothing
     assert FB.tally({"kalshi": [5, 5], "novig": [0, 144], "prophetx": [0, 0]}, {"novig": "451 on markets"}) == "kalshi 5/5, novig 0/144 (451 on markets)"
     assert FB.tally({"kalshi": [5, 5], "novig": [140, 144]}, {"novig": "451 on markets"}) == "kalshi 5/5, novig 140/144"
