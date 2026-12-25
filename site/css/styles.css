@@ -901,6 +901,15 @@ table.st th[data-dir="a"]::after { content: " ▲"; font-size: 9px; } table.st t
 .pj-body { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .pj-body .pj-leg:first-child { border-top: 0; padding-top: 0; }
 .pj-gb { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; padding-top: 8px; border-top: 1px dashed var(--line); }
+/* the game page's My bets tab (Dec 25) and the links to it from the projected card */
+.pj-row.nov > summary { grid-template-columns: minmax(0, 1fr) auto; }
+.pj-tpg { grid-column: 1 / -1; min-width: 0; }
+.pj-th { align-items: center !important; }
+.pj-also { color: var(--fg); overflow-wrap: anywhere; }
+.pj-tl { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding-top: 6px; border-top: 1px dashed var(--line); }
+.pj-tl a, .pj-track a { color: var(--accent); text-decoration: none; }
+.pj-ga { color: inherit; text-decoration: none; }
+.pj-go { margin-left: auto; text-decoration: none; }
 /* the Range tile's histogram (Dec 24): how likely each total is, on the range bar's own scale */
 .pj-hist { position: relative; height: 48px; margin-top: 6px; }
 .pj-hist .c { position: absolute; top: 0; bottom: 0; cursor: pointer; min-width: 3px; }      /* the whole column is the tap target */

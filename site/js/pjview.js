@@ -2,7 +2,7 @@
 // A "unit" is one line on the card: a single open bet, or every bet on the same number folded into one (an arb, a
 // middle, a hedge: projected.js summary() links them). Each unit has a worst and a best result and the gap between
 // them, its swing; units are then grouped by the day they settle, by game, or listed by swing. picksOf turns the same
-// rows into one line per leg ("By pick").
+// rows into one line per leg ("By pick"), trackOf into one game's picks by player (the game page's My bets tab).
 
 export const RARE = 0.05;        // a linked group's result under this chance (a middle landing) is "also", not the swing
 
@@ -11,6 +11,19 @@ const firstOf = (xs) => xs.filter(Boolean).reduce((a, t) => (!a || t < a ? t : a
 const lastOf = (xs) => xs.filter(Boolean).reduce((a, t) => (t > a ? t : a), "");
 const risk = (r) => Math.max(0, -(r.lose || 0));
 
+// every bet on the same number as one unit: its results by region, a rare one (a middle landing) kept apart as "also"
+function groupOf(link, meta = () => ({})) {
+  const rs = link.rows, ms = rs.map((x) => meta(x.b) || {});
+  const reg = (link.regions || []).filter((g) => g.p > 0.0005);
+  const main = reg.filter((g) => g.p >= RARE), use = main.length ? main : reg;
+  const worst = use.length ? lo(use.map((g) => g.pay)) : 0, best = use.length ? hi(use.map((g) => g.pay)) : 0;
+  const staked = rs.reduce((s, x) => s + risk(x), 0);
+  return { kind: "group", key: `g|${rs.map((x) => x.b.id).join("+")}`, name: link.name, rows: rs, regions: reg, worst, best, swing: best - worst,
+    ev: reg.reduce((s, g) => s + g.p * g.pay, 0), p: null, staked, locked: worst >= -0.005 && best - worst <= Math.max(0.05, 0.02 * staked),
+    also: main.length ? reg.filter((g) => g.p < RARE && (g.pay > best + 0.005 || g.pay < worst - 0.005)) : [],
+    day: lastOf(ms.map((m) => m.day)), start: firstOf(ms.map((m) => m.start)), games: [...new Set(ms.flatMap((m) => m.games || []))] };
+}
+
 // rows: projected.js project() rows, after summary() set r.link on linked ones. meta(b) -> {day, start, games}.
 export function unitsOf(rows, meta = () => ({})) {
   const out = [], seen = new Set();
@@ -18,15 +31,7 @@ export function unitsOf(rows, meta = () => ({})) {
     if (r.link) {
       if (seen.has(r.link)) continue;
       seen.add(r.link);
-      const rs = r.link.rows, ms = rs.map((x) => meta(x.b) || {});
-      const reg = (r.link.regions || []).filter((g) => g.p > 0.0005);
-      const main = reg.filter((g) => g.p >= RARE), use = main.length ? main : reg;
-      const worst = use.length ? lo(use.map((g) => g.pay)) : 0, best = use.length ? hi(use.map((g) => g.pay)) : 0;
-      const staked = rs.reduce((s, x) => s + risk(x), 0);
-      out.push({ kind: "group", key: `g|${rs.map((x) => x.b.id).join("+")}`, name: r.link.name, rows: rs, regions: reg, worst, best, swing: best - worst,
-        ev: reg.reduce((s, g) => s + g.p * g.pay, 0), p: null, staked, locked: worst >= -0.005 && best - worst <= Math.max(0.05, 0.02 * staked),
-        also: main.length ? reg.filter((g) => g.p < RARE && (g.pay > best + 0.005 || g.pay < worst - 0.005)) : [],
-        day: lastOf(ms.map((m) => m.day)), start: firstOf(ms.map((m) => m.start)), games: [...new Set(ms.flatMap((m) => m.games || []))] });
+      out.push(groupOf(r.link, meta));
     } else {
       const m = meta(r.b) || {}, open = !r.push && r.p != null;
       const worst = open ? r.lose || 0 : 0, best = open ? r.win || 0 : 0;
@@ -66,6 +71,55 @@ export function picksOf(rows, startOf = () => "") {
   const out = [...m.values()];
   for (const k of out) { k.swing = k.best - k.worst; k.bets.sort((a, b) => b.swing - a.swing); }
   return out.sort((a, b) => b.swing - a.swing || b.n - a.n || a.name.localeCompare(b.name));
+}
+
+// "This game" (Dec 25): every pick of the open bets that sits in one game, for following it while it is on. Unlike
+// picksOf it keeps decided picks (won / lost / push) and says what each bet still needs. A bet already lost on another
+// leg has nothing riding on the pick: it is counted apart (deadN), and a pick with only such bets is "off". For an
+// open pick best / worst / swing are as in picksOf; a decided pick's bets are worth what they are worth now (swing 0).
+// Bets on the same number (r.link, set by projected.js summary(): call it on the rows first) are one "group" line.
+// Picks are grouped by player, the game's own lines (moneyline, spread, totals) first, then the most riding.
+const RANK = { open: 0, won: 1, push: 2, off: 3, lost: 4 };
+const stateOf = (x) => (x.p <= 0.0005 ? "lost" : pushedLeg(x) ? "push" : x.p >= 0.9995 ? "won" : "open");
+export function trackOf(rows, gameId) {
+  const m = new Map(), mine = [], linked = [], seen = new Set();
+  rows.forEach((r) => {
+    if (r.push || r.p == null) return;
+    const legs = (r.srcs || []).filter((x) => x.leg && x.p != null);
+    if (!legs.some((x) => (x.leg.gameId || "") === gameId)) return;
+    mine.push(r);
+    if (r.link) {                                    // an arb, a middle, a hedge: one line, as on the card
+      if (!seen.has(r.link)) { seen.add(r.link); const x = legs.find((y) => (y.leg.gameId || "") === gameId), u = groupOf(r.link);
+        linked.push({ ...u, key: `t|${u.key}`, leg: x.leg, src: x, gameId, state: "open", n: u.rows.length }); }
+      return;
+    }
+    legs.forEach((x, i) => {
+      if ((x.leg.gameId || "") !== gameId) return;
+      const key = pickKey(x.leg), st = stateOf(x);
+      if (!m.has(key)) m.set(key, { kind: "pick", key: `t|${key}`, name: x.leg.label || "", leg: x.leg, src: x, gameId, p: x.p, state: st,
+        n: 0, bets: [], dead: [], deadN: 0, best: 0, worst: 0, ev: 0, staked: 0, top: 0 });
+      const k = m.get(key);
+      const others = legs.filter((y, j) => j !== i).map((y) => ({ name: y.leg.label || "", p: y.p, state: stateOf(y), here: (y.leg.gameId || "") === gameId, gameId: y.leg.gameId || "" }));
+      if (others.some((y) => y.state === "lost")) { k.deadN++; k.dead.push({ row: r, others }); return; }
+      const q = legs.reduce((a, y, j) => (j === i || pushedLeg(y) ? a : a * y.p), 1);
+      const hit = st === "open" ? q * r.win + (1 - q) * r.lose : st === "lost" ? r.lose : r.ev || 0, miss = st === "open" ? r.lose : hit;
+      k.n++; k.bets.push({ row: r, q, hit, miss, swing: hit - miss, others });
+      k.best += hit; k.worst += miss; k.ev += st === "lost" ? r.lose : r.ev || 0; k.staked += risk(r); k.top += r.win;
+    });
+  });
+  const picks = [...m.values(), ...linked], count = { open: 0, won: 0, lost: 0, push: 0, off: 0 }, g = new Map();
+  for (const k of picks) {
+    if (k.kind === "pick") { k.swing = k.best - k.worst; k.bets.sort((a, b) => b.swing - a.swing); }
+    if (!k.n && k.state === "open") k.state = "off";
+    count[k.state]++;
+    const gk = k.leg.player ? nrm(k.leg.player) : "";
+    if (!g.has(gk)) g.set(gk, { key: gk, name: k.leg.player || "Game result", leg: k.leg, picks: [], swing: 0 });
+    const s = g.get(gk); s.picks.push(k); s.swing += k.swing;
+  }
+  const groups = [...g.values()].sort((a, b) => (a.key === "") - (b.key === "") ? (a.key === "" ? -1 : 1) : b.swing - a.swing || a.name.localeCompare(b.name));
+  for (const s of groups) s.picks.sort((a, b) => RANK[a.state] - RANK[b.state] || b.swing - a.swing || a.name.localeCompare(b.name));
+  const multi = (r) => new Set((r.srcs || []).filter((x) => x.leg).map((x) => x.leg.gameId || "")).size > 1;
+  return { groups, count, rows: mine, nBets: mine.length, across: mine.filter(multi).length, swing: picks.reduce((a, k) => Math.max(a, k.swing), 0) };
 }
 
 const byStart = (a, b) => (a.start && b.start ? a.start.localeCompare(b.start) : a.start ? -1 : b.start ? 1 : 0);

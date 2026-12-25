@@ -5,6 +5,7 @@ import { pickCard } from "./picks.js";
 import { renderMatchup } from "./matchup.js";
 import { renderGameLive } from "./live.js";
 import { marketTab } from "./market.js";
+import { gameTracker, betLegs } from "../projected.js";
 
 const open = new Set();
 let propMarket = null;
@@ -191,14 +192,28 @@ function props(g) {
     <div class="grid tight">${players.map(([p, rows]) => propCard(p, rows, propMarket, g.id)).join("")}</div>`;
 }
 
+// My bets (Dec 25): the open bets with a pick in this game, followed pick by pick (projected.js gameTracker)
+function myBets(id) {
+  const pend = [...S.bets.values()].filter((b) => b.status === "pending"), legs = pend.map((b) => betLegs(b));
+  const mine = legs.filter((ls) => ls.some((l) => l.gameId === id));
+  for (const ls of mine) for (const l of ls) if (l.player && l.gameId) loadProps(l.gameId);      // prop rows the projection reads, other games' legs too
+  return { n: new Set(mine.flatMap((ls) => ls.filter((l) => l.gameId === id).map((l) => [l.market, l.side, l.point, l.player, l.team].join("|")))).size,
+    html: () => gameTracker({ items: pend, gameId: id }) };
+}
+
 export function renderGame(el, id, tab) {
-  const g = S.games.get(id);
+  const g = S.games.get(id), mb = myBets(id);
+  if (!g && tab === "bets" && mb.n) {      // a bet's game that is not on the board (no odds feed): the tracker alone
+    const d = S.liveGames.get(id);
+    el.innerHTML = `<a class="back" href="#/ledger/bets">← Open bets</a><h2 style="margin:10px 0">${esc(d?.away && d?.home ? `${d.away} @ ${d.home}` : "Your picks in this game")}</h2>${mb.html()}`;
+    return;
+  }
   const isLive = (S.liveGames.has(id) && !S.liveGames.get(id).final) || (g && new Date(g.commence) < new Date() && Date.now() - new Date(g.commence) < 5 * 3600000);
   tab = tab || (isLive ? "live" : "matchup");
   if (!g) { el.innerHTML = `<div class="empty"><h3>Game not on the board</h3><a href="#/board">Back to the board</a></div>`; return; }
   loadProps(id);
   const picks = [...S.picks.values()].filter((p) => p.gameId === id);
-  const tabs = [...(isLive ? [["live", "● Live"]] : []), ["matchup", "Matchup"], ["overview", "Best bets"], ["lines", "Lines"], ["market", "Market"], ["props", "Props"], ...(picks.length ? [["pick", `Pick${picks.length > 1 ? "s" : ""}`]] : [])];
+  const tabs = [...(isLive ? [["live", "● Live"]] : []), ...(mb.n ? [["bets", "My bets"]] : []), ["matchup", "Matchup"], ["overview", "Best bets"], ["lines", "Lines"], ["market", "Market"], ["props", "Props"], ...(picks.length ? [["pick", `Pick${picks.length > 1 ? "s" : ""}`]] : [])];
   let h = `<a class="back" href="#/board">← Board</a>${hero(g)}
     <div class="bar">${tabs.map(([k, t]) => `<a class="chip ${k === tab ? "on" : ""}" href="#/game/${id}/${k}">${t}</a>`).join("")}
     <span class="spacer"></span><span class="tiny muted">Bars: edge vs sharp fair · <span class="pos">teal</span> = value, <span class="neg">orange</span> = overpriced</span></div>`;
@@ -209,6 +224,7 @@ export function renderGame(el, id, tab) {
   else if (tab === "pick") h += `<div class="grid">${picks.map(pickCard).join("")}</div>`;
   else if (tab === "overview") h += overview(gl);
   else if (tab === "market") h += marketTab(g);
+  else if (tab === "bets") h += mb.html() || `<div class="card muted">No open bet has a pick in this game. <a href="#/ledger/bets">All open bets</a></div>`;
   el.innerHTML = h;
   if (tab === "matchup") renderMatchup(el, g);
   if (tab === "live") renderGameLive(el, g);

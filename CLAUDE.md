@@ -691,6 +691,17 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   the bet is lost. A pick's worst / best are those sums, swing the gap, ev its bets' expected result now, top what they pay if everything lands; decided
   legs are not listed and a bet with a lost leg is left out. Sorted by swing. projected.js pickRow / pickHead draw them on the same swing bar (their own
   scale); a row opens to the leg's live progress and each bet with "rides on it". A parlay counts under each of its legs, so picks do not add up to the total.
+  My bets on the game page (Dec 25, Vince: "a view that makes it easy for me to track picks within a game I'm watching on that games page and
+  link it from proj profit screen"): game.js adds a "My bets" tab (#/game/<id>/bets, shown when an open bet has a leg in the game; it also opens for
+  a bet's game that is not on the board) drawn by projected.js gameTracker({items: every open bet, gameId}). pjview.js trackOf(rows, gameId) (rows
+  after summary() linked same-number bets) -> {groups, count, rows, nBets, across, swing}: every pick in the game once, across the bets it is in,
+  grouped by player with the game's own lines ("Game result") first, then the most riding. An open pick carries best / worst / swing as picksOf; a
+  decided pick stays listed (won "in", lost, push) with what its bets are worth now; a bet already lost on another leg has nothing riding (deadN,
+  a pick with only such bets is "off" = "not needed"); an arb / middle on one number is one "group" line (locked / no loss, its regions). Each
+  row shows where the pick stands on the closed line once the game is on (stat so far, the line, projected finish), the chance ring and the swing
+  bar; it opens to its bets, each with "also needs" (the other legs, with their chance or result and the game they are in). Tiles: projected,
+  worst to best and the pick tally over the bets with a pick here. Links: the card's By game headers ("Track picks ›", trackHref) and
+  "Follow in the game" under every opened bet and pick (trackLinks; money cards only, not the units cards). Tests: pjview_test "pjview track ok".
   Order (Dec 22, Vince): the card lists bets by their earliest leg's start (pjmath.js firstStart / byFirstStart: the soonest leg, a leg with
   no start taking its game's; bets with no known start last), and each row shows that time; it had sorted on the bet's own start.
 - Polymarket US on the direct books, the fast loop and the shadow orders (Dec 17, evening). Its gateway (gateway.polymarket.us, no key; a probe

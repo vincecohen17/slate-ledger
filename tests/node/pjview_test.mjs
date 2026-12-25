@@ -1,6 +1,6 @@
 // node tests/node/pjview_test.mjs : the projected-profit card's views (units, swing, sections). Invented bets only.
 import assert from "node:assert/strict";
-import { unitsOf, sections, barOf, scaleOf, picksOf } from "../../site/js/pjview.js";
+import { unitsOf, sections, barOf, scaleOf, picksOf, trackOf } from "../../site/js/pjview.js";
 import { lastStart } from "../../site/js/pjmath.js";
 
 const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) < tol, `${a} vs ${b}`);
@@ -139,4 +139,62 @@ console.log("pjview ok");
   // the swing bar takes a pick like any other line
   const Mx = scaleOf(P), bb = barOf(mx, Mx); assert.ok(bb.l < 50 && bb.r > 50 && bb.e > bb.l && bb.e < bb.r);
   console.log("pjview picks ok");
+}
+
+// This game (Dec 25): every pick of the open bets that sits in one game, decided ones too, grouped by player (game
+// lines first). A bet already lost on another leg has nothing riding and is counted apart.
+{
+  const leg = (player, side, point, market = "player_points", gameId = "g1", team) => ({ gameId, market, side, point, player, team, label: `${player || team || side} ${player || team ? side + " " : ""}${point ?? ""}`.trim() });
+  const L = { aPts: leg("Alder", "Over", 9.5), aBlk: leg("Alder", "Under", 2.5, "player_blocks"), gri: leg("Birch", "Under", 2.5, "player_threes"),
+    ml: { gameId: "g1", market: "h2h", side: "Home", label: "Home ML" }, tot: { gameId: "g1", market: "totals", side: "Over", point: 220.5, label: "Over 220.5" },
+    rams: { gameId: "g2", market: "h2h", side: "Road", label: "Road ML" }, love: leg("Cedar", "Over", 224.5, "player_pass_yds", "g1") };
+  const bet = (id, win, lose, legs) => { const p = legs.reduce((a, x) => a * (x.src === "final" && x.p === 0.5 ? 1 : x.p), 1);
+    return { b: { id, label: `Bet ${id}` }, p, win, lose, ev: p * win + (1 - p) * lose, srcs: legs }; };
+  const o = (l, p, src = "live") => ({ leg: l, p, src });
+  const s1 = bet("s1", 24, -40, [o(L.aBlk, 0.6)]);                                         // a single
+  const par = bet("par", 150, -10, [o(L.ml, 0.5), o(L.aPts, 0.4), o(L.rams, 0.5, "now")]);    // needs another game too
+  const two = bet("two", 57, -20, [o(L.ml, 0.5), o(L.rams, 0.5, "now")]);
+  const gs = bet("gs", 30, -45, [o(L.gri, 0.7)]), gp = bet("gp", 60, -10, [o(L.gri, 0.7), o(L.love, 1, "final")]);
+  const dead = bet("dead", 80, -10, [o(L.tot, 0.55), o(L.rams, 0, "final")]);             // lost on the other game already
+  const lostHere = bet("lh", 40, -10, [o(L.love, 1, "final"), o({ ...L.aPts, side: "Under", label: "Alder Under 9.5" }, 0, "final")]);
+  const away = bet("away", 9, -10, [o(L.rams, 0.5, "now")]);
+  const T = trackOf([s1, par, two, gs, gp, dead, lostHere, away, { b: { id: "n" }, p: 0.5, win: 1, lose: -1, ev: 0, srcs: [{ src: "when logged" }] }], "g1");
+  assert.equal(T.nBets, 7); assert.equal(T.across, 3);                                     // bets with a pick here; of them, ones that need another game too
+  assert.deepEqual(T.count, { open: 4, won: 1, lost: 1, push: 0, off: 1 });
+  assert.deepEqual(T.groups.map((g) => g.name), ["Game result", "Birch", "Alder", "Cedar"]);      // game lines first, then most riding
+  const game = T.groups[0], ml = game.picks[0];
+  assert.deepEqual(game.picks.map((x) => x.name), ["Home ML", "Over 220.5"]);
+  assert.equal(ml.state, "open"); assert.equal(ml.n, 2);
+  // Home win: parlay then needs Alder 0.4 x Road 0.5 = 0.2 -> 0.2*150 - 0.8*10 = 22; two-leg needs Road 0.5 -> 0.5*57 - 0.5*20 = 18.5
+  near(ml.best, 22 + 18.5); near(ml.worst, -30); near(ml.swing, 70.5); near(ml.staked, 30);
+  assert.deepEqual(ml.bets.map((x) => x.row.b.id), ["two", "par"]);                          // 38.5 rides in the two-leg, 32 in the parlay
+  assert.deepEqual(ml.bets[1].others.map((x) => [x.name, x.state, x.here]), [["Alder Over 9.5", "open", true], ["Road ML", "open", false]]);
+  const tot = game.picks[1];
+  assert.equal(tot.state, "off"); assert.equal(tot.n, 0); assert.equal(tot.deadN, 1); near(tot.swing, 0);      // its only bet is already lost
+  const gr = T.groups[1].picks[0];
+  assert.equal(gr.n, 2); near(gr.best, 30 + 60); near(gr.worst, -55); near(gr.swing, 145);   // the same pick at two apps is one line
+  const ks = T.groups[2];
+  assert.deepEqual(ks.picks.map((x) => [x.name, x.state]), [["Alder Under 2.5", "open"], ["Alder Over 9.5", "open"], ["Alder Under 9.5", "lost"]]);
+  near(ks.picks[0].swing, 64); near(ks.picks[1].swing, 0.25 * 150 - 0.75 * 10 + 10);
+  near(ks.picks[2].ev, -10); near(ks.picks[2].swing, 0); assert.equal(ks.picks[2].n, 1);    // a lost pick: its bets are gone
+  const lv = T.groups[3].picks[0];
+  assert.equal(lv.state, "won"); assert.equal(lv.n, 1); near(lv.ev, gp.ev); near(lv.swing, 0);      // already in: the bet lives on (the bet it shared with a lost leg does not count)
+  assert.equal(lv.deadN, 1);
+  near(T.swing, T.groups.flatMap((g) => g.picks).reduce((a, x) => Math.max(a, x.swing), 0));
+  assert.ok(T.groups.every((g) => g.picks.every((x) => x.best >= x.worst - 1e-9)));
+  // two bets on the same number (an arb or a middle: projected.js summary() links them) are one line under the player
+  const hv = (side, point) => ({ gameId: "g1", market: "player_rush_yds", side, point, player: "Elm", label: `Elm ${side} ${point}` });
+  const a1 = bet("a1", 51, -50.5, [o(hv("Over", 20.5), 0.5)]), a2 = bet("a2", 52, -49.5, [o(hv("Under", 21.5), 0.52)]);
+  const link = { name: "Elm rush yds", rows: [a1, a2], regions: [{ label: "20 or fewer", p: 0.48, pay: 1.5 }, { label: "21", p: 0.02, pay: 103 }, { label: "22+", p: 0.5, pay: 1.47 }] };
+  a1.link = link; a2.link = link;
+  const TL = trackOf([a1, a2, s1], "g1");
+  assert.equal(TL.nBets, 3); assert.deepEqual(TL.count, { open: 2, won: 0, lost: 0, push: 0, off: 0 });
+  assert.deepEqual(TL.groups.map((g) => [g.name, g.picks.length]), [["Alder", 1], ["Elm", 1]]);      // the locked pair has almost nothing riding
+  const hg = TL.groups[1].picks[0];
+  assert.equal(hg.kind, "group"); assert.equal(hg.name, "Elm rush yds"); assert.equal(hg.rows.length, 2); assert.equal(hg.locked, true);
+  near(hg.worst, 1.47); near(hg.best, 1.5); near(hg.swing, 0.03); assert.equal(hg.also.length, 1); assert.equal(hg.state, "open");
+  assert.equal(hg.leg.player, "Elm"); assert.ok(hg.src && hg.key.startsWith("t|g|"));
+  near(TL.swing, 64);
+  const none = trackOf([away], "g1"); assert.equal(none.nBets, 0); assert.deepEqual(none.groups, []);
+  console.log("pjview track ok");
 }
