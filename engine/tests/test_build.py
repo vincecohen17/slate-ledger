@@ -708,6 +708,22 @@ def test_bovada_trace_places_an_outcome_on_the_page():
     assert [m["market"]["id"] for m in like] == ["m1", "m2"] and like[0]["parent"]["description"] == "QB Props" and len(like[0]["outcomes"]) == 2
 
 
+def test_policy_dec25_rules():
+    # Dec 25 (Vince, from the methods report): a pick'em edge the model is against is held (model against, pick'em: -8.5%,
+    # t -2.8, 383 games), and taking on the exchanges needs 5% (takes at 3-5%: -5%, 854 games; 5-10%: +25%, t 2.3)
+    import policy as P
+    pk = {"edge": 0.06, "pickem": True, "player": "A", "side": "Under", "book": "prizepicks", "supBand": "below"}
+    assert P.reason(pk) == "Pick'em line the model is against"
+    assert P.reason(dict(pk, supBand="between")) is None and P.reason(dict(pk, supBand=None)) is None      # no model number: not held
+    assert P.reason(dict(pk, pickem=False, book="bovada")) is None                 # a sportsbook prop at 5%+ keeps its own rules
+    tk = {"edge": 0.04, "player": "A", "side": "Over", "book": "novig", "supBand": "between"}
+    assert P.reason(tk) == "Exchange take under 5%"
+    assert P.reason(dict(tk, book="kalshi")) == "Exchange take under 5%" and P.reason(dict(tk, book="polymarket_us")) == "Exchange take under 5%"
+    assert P.reason(dict(tk, edge=0.05)) is None and P.reason(dict(tk, book="bovada")) is None             # 5%+, or a sportsbook the model backs
+    assert P.reason(dict(tk, book="prophetx")) == "Taking at ProphetX"             # the older rule still names it first
+    assert P.reason({"edge": 0.04, "book": "novig", "main": True}) == "Exchange take under 5%"             # a game line at an exchange
+
+
 def test_nfl_qb_carries_from_own_starts():
     import model_nfl
     m = object.__new__(model_nfl.NFL)

@@ -147,6 +147,12 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   Nov 20 fair studies (not shipped, both below 2 SE out of sample): refitting the consensus book weights on closing
   prices vs results (45k props, 2.6k lines, Nov 15-20 holdout) gained nothing (props +0.04 mnats, t 0.2); an over
   shift on main-line-derived fairs (alts -0.14, pick'em -0.06 logit) gained 2.6 / 0.4 mnats out of sample (t 1.6 / 0.8).
+- Edge policy, Dec 25 (Vince, from the methods report): two more fixed rules in policy.reason. "Exchange take under 5%": a non-pick'em
+  edge at Novig, Kalshi or Polymarket US under 5% is off whether or not the model backs it (methods take bySize, Oct 28 - Dec 25: 3-5%
+  -5.1%, t -1.6, 854 games; 5-10% +25%, t 2.3). "Pick'em line the model is against": a pick'em edge with supBand below (model_under
+  pick'em -8.5%, t -2.8, 383 games, against +7.7% where the model backs it); no model number = not held. Runbook picks.md 6c carries the
+  pick-side rules from the same report (no game-line picks above likely until a game-line method is adopted, props first, live pick'em
+  legs 55%+ each).
 - Game-lines study (Dec 16, Vince: "a working game lines method"). What the record says: (1) the close is efficient: no bias in
   18 sport x market cells at the close (6.8k market-games) and every sport's model loses to it (skill t -2 to -8; NHL closest,
   t -0.8), so no pick-a-side model exists yet; (2) taking game-line price edges loses (-11%, t -1.7, 516 games; alt sides

@@ -14,11 +14,18 @@ Evidence (edge card, Oct 28 - Nov 20, 145k flagged edges, ROI clustered by game)
   * the game-line model points the wrong way when it disagrees with the market (its side -12% to -17% at 5+ pts), so it is
     no reason to keep a game-line edge (build.edges also stops ranking game lines by it).
 
+Dec 25 (Vince, from the methods report, Oct 28 - Dec 25, clustered by game):
+  * a pick'em edge the model is against (support below 0: the model sits under the price) -8.5% (t -2.8, 383 games),
+    against +7.7% (t 3.2) where the model backs it: held.
+  * taking on the exchanges (Novig, Kalshi, Polymarket US; ProphetX was already off) pays only at 5%+: 3-5% -5.1%
+    (t -1.6, 854 games), 5-10% +25% (t 2.3, 293 games). So an exchange take needs 5%, model backing or not.
+
 e["muted"] = the reason and e["policy"] = True. Muted edges stay on the page in their own section."""
 
 FLOOR = 0.03            # nothing under 3%
 CORE = 0.05             # 3-5% needs model backing (props) or a pick'em line
 NO_TAKE = {"fliff": "Fliff", "fanduel": "FanDuel Predicts", "prophetx": "ProphetX"}
+EXCH_TAKE = ("novig", "kalshi", "polymarket_us")        # taking here needs CORE (Dec 25)
 
 
 def game_line(e):
@@ -45,6 +52,10 @@ def reason(e):
         return "NCAAF outside main game lines"
     if not pk and e.get("book") in NO_TAKE:
         return f"Taking at {NO_TAKE[e['book']]}"
+    if edge < CORE and not pk and e.get("book") in EXCH_TAKE:
+        return "Exchange take under 5%"
+    if pk and e.get("supBand") == "below":
+        return "Pick'em line the model is against"
     if edge < CORE and not pk and not backed(e):
         return "3-5% without model backing"
     if edge < CORE and pk and e.get("side") in ("Over", "Yes"):

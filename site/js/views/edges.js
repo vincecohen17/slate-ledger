@@ -192,7 +192,7 @@ export function renderEdges(el, slug) {
   const HELD = {
     skip: ["The record says skip", "Real price gaps, but in a cell that has lost to the close by 2+ standard errors, counted by game (each card says which). Not alerted."],
     losing: ["Losing so far", `These kinds have won less than their fair said by 2+ standard errors over 100+ graded edges (${[...new Set(losing.map((e) => e.muted))].join(", ")}), so they're left out of alerts and picks. They come back on their own if the record turns.`],
-    ruled: ["Off by rule", `Kept off the list, alerts and picks by the Nov 20 rules: nothing under 3%; 3-5% only for props the model backs and pick'em lines; no alt lines priced by our model, alternate game lines or one-sided fairs; no taking at Fliff, FanDuel Predicts or ProphetX; NCAAF main game lines only. Still graded, so the record can bring a rule back. Here now: ${[...new Set(ruled.map((e) => e.muted))].join(", ")}.`],
+    ruled: ["Off by rule", `Kept off the list, alerts and picks by the Nov 20 rules: nothing under 3%; 3-5% only for props the model backs and pick'em lines; no alt lines priced by our model, alternate game lines or one-sided fairs; no taking at Fliff, FanDuel Predicts or ProphetX; NCAAF main game lines only. Added Dec 25: taking at Novig, Kalshi or Polymarket needs 5%, and a pick'em line our model is against is held. Still graded, so the record can bring a rule back. Here now: ${[...new Set(ruled.map((e) => e.muted))].join(", ")}.`],
   };
   let body;
   if (F.view === "moved") {
