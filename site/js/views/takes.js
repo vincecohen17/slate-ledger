@@ -6,13 +6,16 @@ import { S, loadProps, propsFor } from "../store.js";
 import { esc, bookLogo, money, kUsd, $$, odds, oddsP, ago } from "../util.js";
 import { edgeCard, fold } from "./common.js";
 import { findLine, findProp } from "../projected.js";
+import { takeView, PRICES, costOf, evOf, worth } from "../takeview.js";
 
 const EXCH = { novig: "Novig", prophetx: "ProphetX", kalshi: "Kalshi", polymarket_us: "Polymarket US" };
-const TF = { venue: "All", league: "All", min: 0.02, sort: "dollars", kind: "All", hideLosing: false };
-const isLine = (e) => !/^(player|batter|pitcher)_/.test(e.market || "");
-const cost = (e) => e.cost ?? (e.am > 0 ? 100 / (e.am + 100) : -e.am / (-e.am + 100));
-const evOf = (e) => e.ev ?? e.edge / cost(e);
-const worth = (e) => (e.avail != null ? evOf(e) * Math.min(e.avail, 1000) : null);     // expected $ at the size on offer (capped at $1k)
+// Filters (Dec 25, Vince: "sort primarily by edge % and add filters for price so I can find reasonable 5% edges easily"):
+// the list opens on 5%+ edges at -400 to +400, biggest edge first; the math is in takeview.js. Kept for the session.
+const TF = { venue: "All", league: "All", min: 0.05, sort: "edge", kind: "All", price: "mid", hideLosing: false };
+try { Object.assign(TF, JSON.parse(sessionStorage.getItem("sl.take") || "{}")); } catch { /* no storage: defaults */ }
+const keep = () => { try { sessionStorage.setItem("sl.take", JSON.stringify(TF)); } catch { /* fine */ } };
+const cost = costOf;
+const SORTS = [["edge", "Edge %"], ["ev", "EV %"], ["dollars", "$ expected"]];
 
 export function takeItems() {
   const now = Date.now() + 2 * 60000;
@@ -25,29 +28,24 @@ export function takeItems() {
 export function takesHtml() {
   const all = takeItems();
   const leagues = ["All", ...new Set(all.map((e) => e.league))];
-  let items = all.filter((e) => (TF.venue === "All" || e.book === TF.venue) && (TF.league === "All" || e.league === TF.league) &&
-    evOf(e) >= TF.min && (TF.kind === "All" || (TF.kind === "Lines" ? isLine(e) : !isLine(e))) && !(TF.hideLosing && e.muted && !e.policy));
-  items = items.sort(TF.sort === "ev" ? (a, b) => evOf(b) - evOf(a)
-    : (a, b) => (worth(b) ?? -1) - (worth(a) ?? -1) || evOf(b) - evOf(a));
-  const chip = (k, v, label, extra = "") => `<button class="chip ${TF[k] === v ? "on" : ""}" data-tk="${k}" data-v="${esc(String(v))}">${extra}${esc(label)}</button>`;
+  if (!leagues.includes(TF.league)) TF.league = "All";
+  const { items, hidden } = takeView(all, TF);
+  const sel = (key, opts, name) => `<label class="ed-sel"><span>${name}</span><select data-tk="${key}">${opts.map(([v, l]) => `<option value="${esc(String(v))}" ${String(TF[key]) === String(v) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
   const sized = items.filter((e) => e.avail != null), tot = sized.reduce((s, e) => s + worth(e), 0);
   const head = (e) => {
     const w = worth(e);
     return `<div class="row tiny" style="justify-content:space-between;gap:6px;margin:0 2px 4px">
-      <span><b class="pos">+${(evOf(e) * 100).toFixed(1)}% EV</b> taking it now</span>
+      <span><b class="pos">+${(e.edge * 100).toFixed(1)} pts edge</b> · +${(evOf(e) * 100).toFixed(1)}% EV</span>
       <span class="muted">${e.avail != null ? `${kUsd(e.avail)} on offer · ≈ <b class="${w > 0 ? "pos" : ""}">${money(w)}</b> expected${e.avail > 1000 ? " on $1k" : ""}` : `size unknown: check the app`}</span></div>
       ${e.muted ? `<div class="tiny warn" style="margin:0 2px 4px">Our record: ${esc(e.muted)}${e.policy ? " (off by rule)" : " (this kind has lost to its fair)"}</div>` : ""}
       <details class="tk-math" data-tkm="${esc(keyOf(e))}"><summary class="tiny">Show the math</summary><div class="tk-mb tiny muted">Loading every book's price…</div></details>`;
   };
-  return `    <div class="bar">${chip("venue", "All", "All venues")}${Object.entries(EXCH).map(([k, n]) => chip("venue", k, n, bookLogo(k, n, 14))).join("")}</div>
-    <div class="bar" style="margin-top:0">${leagues.map((l) => chip("league", l, l)).join("")}<span class="spacer"></span>${["All", "Lines", "Props"].map((k) => chip("kind", k, k)).join("")}</div>
-    <div class="bar" style="margin-top:0">${[0.01, 0.02, 0.03, 0.05].map((m) => chip("min", m, `${m * 100}%+ EV`)).join("")}<span class="spacer"></span>
-      ${chip("sort", "dollars", "Most $ expected")}${chip("sort", "ev", "Highest EV %")}<span class="spacer"></span>
-      <button class="chip ${TF.hideLosing ? "on" : ""}" data-tkhide="1">Hide kinds our record says lose</button></div>
-    <div class="tiny muted" style="margin:4px 2px 10px">${items.length} open${sized.length ? ` · ${sized.length} with a known size, worth ≈ ${money(tot)} if you took them all` : ""}</div>
+  return `    <div class="ed-filters six">${sel("sort", SORTS, "Sort")}${sel("min", [0.02, 0.03, 0.05, 0.08].map((m) => [m, `${m * 100}%+ edge`]), "Edge")}${sel("price", PRICES.map((p) => [p.key, p.label]), "Price")}${sel("venue", [["All", "All venues"], ...Object.entries(EXCH)], "Venue")}${sel("league", leagues.map((l) => [l, l]), "League")}${sel("kind", [["All", "All types"], ["Lines", "Game lines"], ["Props", "Props"]], "Type")}</div>
+    <div class="bar" style="margin-top:0"><button class="chip ${TF.hideLosing ? "on" : ""}" data-tkhide="1">Hide kinds our record says lose</button></div>
+    <div class="tiny muted" style="margin:4px 2px 10px">${items.length} open${hidden ? ` · ${hidden} more outside these filters` : ""}${sized.length ? ` · ${sized.length} with a known size, worth ≈ ${money(tot)} if you took them all` : ""}</div>
     ${items.length ? `<div class="grid tight">${items.slice(0, 120).map((e) => `<div>${head(e)}${edgeCard(e)}</div>`).join("")}</div>`
-      : `<div class="empty"><h3>Nothing over the bar right now</h3>Lower the minimum EV or check back after the next pull. Orders that beat the sharp number get taken fast, usually within minutes of a line move.</div>`}
-    ${fold("take-how", "How taking these has done, and how this tab works", `${recordHtml()}<p class="note" style="margin:10px 0 0">Resting orders on the person-to-person exchanges, where other bettors set the prices, that beat the sharp no-vig fair right now. Take one and you're buying from someone who priced it wrong. Ranked by what it's worth at the size actually on offer (capped at $1k). The fair comes from the sharp books and the market consensus, not our model. Prices include fees, and Polymarket's size comes from its order book for the top ones. Each card's Log button records the take at that price.</p>`)}`;
+      : `<div class="empty"><h3>Nothing at this edge and price right now</h3>${hidden ? `${hidden} order${hidden > 1 ? "s" : ""} sit outside these filters: lower the edge or widen the price. ` : ""}Orders that beat the sharp number get taken fast, usually within minutes of a line move.</div>`}
+    ${fold("take-how", "How taking these has done, and how this tab works", `${recordHtml()}<p class="note" style="margin:10px 0 0">Resting orders on the person-to-person exchanges, where other bettors set the prices, that beat the sharp no-vig fair right now. Take one and you're buying from someone who priced it wrong. Edge is the fair chance minus the all-in price, in points; EV is that edge as a return on each $1; expected $ counts the size on offer (capped at $1k). The price filter works on the all-in price. The fair comes from the sharp books and the market consensus, not our model. Prices include fees, and Polymarket's size comes from its order book for the top ones. Each card's Log button records the take at that price.</p>`)}`;
 }
 
 // ---- "Show the math" (Dec 14, Vince): every book's price on this exact bet, its own no-vig split, the weight it carries in
@@ -130,6 +128,6 @@ function recordHtml() {
 export function bindTakes(el, rerender) {
   BYKEY.clear(); takeItems().forEach((e) => BYKEY.set(keyOf(e), e));
   $$("details.tk-math", el).forEach((d) => d.addEventListener("toggle", () => { if (d.open) fillMath(d); }));
-  $$("[data-tk]", el).forEach((b) => b.onclick = () => { const k = b.dataset.tk, v = b.dataset.v; TF[k] = k === "min" ? +v : v; rerender(); });
-  $$("[data-tkhide]", el).forEach((b) => b.onclick = () => { TF.hideLosing = !TF.hideLosing; rerender(); });
+  $$("select[data-tk]", el).forEach((x) => x.onchange = () => { const k = x.dataset.tk; TF[k] = k === "min" ? +x.value : x.value; keep(); rerender(); });
+  $$("[data-tkhide]", el).forEach((b) => b.onclick = () => { TF.hideLosing = !TF.hideLosing; keep(); rerender(); });
 }

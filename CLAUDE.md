@@ -97,6 +97,12 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
 - Take orders (Edges > "Take orders" tab, `site/js/views/takes.js`, Dec 14): resting orders on the person-to-person exchanges
   (Novig, ProphetX, Kalshi, Polymarket US) that beat the sharp no-vig fair now, from S.edges (no model / estimated fairs, fairWeight 2+,
   edge under 25 pts), ranked by expected $ at the size on offer (capped $1k) or EV %; muted kinds stay listed with the record's reason; "Show the math" on each card loads the game's rows and lays out every book's price, vig, own no-vig split and weight in the fair (quotes carry w / nv / vig / wx from build._finish_line), the weighted average, any fairadj shift, the venue's all-in cost, edge, EV and expected $. Its record (Dec 15): methods.py "take" (exchange rows of the edge card, market-priced, kind line/prop, edge 2-25%, fw 2+ where logged) and "take_kept" (not muted; edge card rows carry fw / av / mu from Dec 15) with byVenue / bySize / byKind, shown at the top of the tab and on the Methods board. Dec 15 first read: 1,097 games ROI -2.0% (t -1.0); Novig / ProphetX about even, Kalshi -16%, game lines -13% (t -2.0), 5%+ +8% (t 0.8).
+- Take tab sort and price filters (Dec 25, Vince: "sort primarily by edge % and add filters for price so I can find reasonable 5% edges easily"):
+  `site/js/takeview.js` (no imports; node tests/node/takes_test.mjs) takeView(all, f) -> {items, hidden}: sort edge (points, default) | ev | dollars,
+  minimum on edge points (2 / 3 / 5 / 8%, default 5%), price bands on the all-in cost (PRICES: any, -400 to +400 (default), -200 to +200, favorites
+  -150 or shorter, underdogs +100 to +400, longshots past +400), venue, league, type. views/takes.js draws them as one row of dropdowns
+  (.ed-filters.six, 3 across on a phone), keeps the choice for the session (sessionStorage sl.take), heads each card "+x pts edge · +y% EV"
+  and says how many orders sit outside the filters.
 - Maker orders (`engine/makers.py`, Nov 17 -> rep.makers, Edges > "Make orders" tab `views/makers.js`, Methods board key
   "maker" src "paper"): limit orders on Kalshi / Polymarket US / Novig / ProphetX, every market-priced two-way market (game
   lines incl. alternates / periods / team totals with fairSource sharp, props with a sharp fair or 3+ books; no model or

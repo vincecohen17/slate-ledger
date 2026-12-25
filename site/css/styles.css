@@ -868,7 +868,8 @@ table.st th[data-dir="a"]::after { content: " ▲"; font-size: 9px; } table.st t
 .ed-sel span { font-size: 10px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .ed-sel select { width: 100%; min-width: 0; padding: 6px 4px; font-size: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--fg); }
 .ed-more { display: block; width: 100%; margin: 10px 0 4px; }
-@media (max-width: 520px) { .ed-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.ed-filters.six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (max-width: 520px) { .ed-filters, .ed-filters.six { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 /* Promos: the email review list */
 .fd-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: center; border-top: 1px solid var(--line); padding-top: 8px; }
 @media (max-width: 420px) { .fd-row { grid-template-columns: 22px minmax(0, 1fr); } .fd-row > :last-child { grid-column: 2; justify-self: start; } }
