@@ -1,6 +1,6 @@
 import { marketMoves, marketDriven, whyRecord, steamItems, steamList } from "./market.js";
 import { S, testAlert, saveOppCheck, saveSettings } from "../store.js";
-import { esc, bookLogo, am, pct, prob, fmtTime, money, centsTag, toast, kUsd, $$, odds } from "../util.js";
+import { esc, bookLogo, am, pct, prob, fmtTime, fmtWhen, money, centsTag, toast, kUsd, $$, odds } from "../util.js";
 import { edgeCard, bindLog, fold, openBtn } from "./common.js";
 import { arbSheet } from "../arbs.js";
 import { fundStake } from "../arbfund.js";
@@ -41,7 +41,8 @@ function oppCard(o) {
   const vleg = valueLeg(o.legs);
   const first = o.legs.length === 2 && o.legs.filter((l) => l.exch).length === 1 ? o.legs.findIndex((l) => !l.exch) : -1;
   return `<div class="card op-card ${o.suspect ? "op-sus" : ""}">
-    <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap">${head}<span class="tiny muted">${esc(o.league)} · ${esc(o.matchup)} · ${fmtTime(o.commence)}</span></div>
+    <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap">${head}<span class="tiny muted">${esc(o.league)} · ${esc(o.matchup)}</span></div>
+    <div class="tiny op-when"><b>${esc(fmtWhen(o.commence))}</b></div>
     ${o.suspect ? `<div class="tiny neg" style="margin-top:4px">Too good to be true? A leg is far from the sharp fair: check the venue's rules (void on DNP, overtime) and that the price is live before placing either side.</div>` : ""}
     <div class="col" style="gap:6px;margin-top:8px">${o.legs.map((l, i) => `<div class="op-leg">${bookLogo(l.book, l.name, 22)}<span class="col" style="gap:0;min-width:0"><b class="op-lab">${esc(l.label)}</b><span class="tiny muted">${first === i ? `<span class="pill s" title="Sportsbook prices change without notice and the exchange side usually holds for a moment: place this leg first, then take the other at the best price there">place first</span> ` : ""}${esc(l.name)}${l.fair != null ? ` · fair ${prob(l.fair)}` : ""}${legEv(l) != null ? ` · <span class="${legEv(l) >= 0.005 ? "pos" : legEv(l) <= -0.005 ? "neg" : ""}" title="This leg by itself at our fair: what it returns per dollar if you bet only this side">EV ${pct(legEv(l))}</span>` : ""}${vleg === i ? ` <span class="pill pos" title="At our fair the value of this pair sits on this side. Betting only this leg keeps that edge and takes the risk; betting both locks the smaller, certain profit.">value side</span>` : ""}${l.age != null ? ` · <span class="op-age ${legAge(o, l) > 5 ? "neg" : ""}" data-a="${l.age}" data-at="${esc(o.at || "")}" title="how long ago we pulled this price (keeps counting while the page is open)">${ageTxt(legAge(o, l))}</span>` : ""}</span>
         <span class="tiny op-hold">${l.holdTo != null ? `works to <b class="num">${odds(l.holdTo)}</b>${centsTag(l.holdTo, l.book) ? ` (${centsTag(l.holdTo, l.book)})` : ""}` : ""}${availPill(l, st[i])}</span></span>
