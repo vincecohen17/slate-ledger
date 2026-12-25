@@ -927,7 +927,9 @@ def _settled_finals(gids):
             _PICK_READ.update({g: time.time() for g in ask})
         return set(gids) - set(waiting())
     except Exception as e:
-        log(f"watch: pick status not read ({type(e).__name__})")
+        # Dec 25 audit: every watcher logged "RuntimeError" here (Dec 24-25, each new watcher's first final), so the
+        # rebuild it guards was asked for games already graded; the message says which call fails (no keys or bodies in it)
+        log(f"watch: pick status not read ({type(e).__name__}: {str(e)[:120]})")
         return set()
 
 
