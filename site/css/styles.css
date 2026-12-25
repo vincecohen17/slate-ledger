@@ -900,3 +900,8 @@ table.st th[data-dir="a"]::after { content: " ▲"; font-size: 9px; } table.st t
 .pj-body { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .pj-body .pj-leg:first-child { border-top: 0; padding-top: 0; }
 .pj-gb { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; padding-top: 8px; border-top: 1px dashed var(--line); }
+/* the Range tile's histogram (Dec 24): how likely each total is, on the range bar's own scale */
+.pj-hist { position: relative; height: 48px; margin-top: 6px; }
+.pj-hist i { position: absolute; bottom: 0; box-sizing: border-box; border-right: 1px solid var(--panel-2); border-radius: 2px 2px 0 0; min-width: 2px; }
+.pj-hist i.n { background: var(--neg); opacity: .85; } .pj-hist i.p { background: var(--pos); opacity: .85; }
+.pj-hist + .pj-range { margin-top: 3px; }

@@ -643,6 +643,10 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   one list by swing = best minus worst) and the swing bar (barOf / scaleOf: zero in the middle, one scale for the card). Each unit is a closed
   <details class="pj-row"> (open rows kept in OPEN_ROW) whose body is the old ticket (legs, live progress, hedge, the math); section headers give bets,
   staked, projected, worst and best (sums of the rows', so a middle landing is not in them while the Range tile on top still counts it).
+  Range histogram (Dec 24, Vince: "visually show the distribution of possible outcomes and how likely they are"): summary() returns dist (the
+  convolved total, [[amount, chance]]); pjview.js histOf(dist, worst, best, 30) bins it on the range bar's own scale with an edge at zero (each bar all
+  loss or all gain) and quantOf gives the 25% / 75% points; the Range tile draws the bars over the red-to-green bar (.pj-hist; each bar's title is its
+  span and chance) with a line "Half the time it ends between A and B; most often C to D (p)". Not drawn when the result is locked.
   Order (Dec 22, Vince): the card lists bets by their earliest leg's start (pjmath.js firstStart / byFirstStart: the soonest leg, a leg with
   no start taking its game's; bets with no known start last), and each row shows that time; it had sorted on the bet's own start.
 - Polymarket US on the direct books, the fast loop and the shadow orders (Dec 17, evening). Its gateway (gateway.polymarket.us, no key; a probe

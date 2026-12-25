@@ -59,3 +59,31 @@ export function barOf(u, M) {
   const at = (x) => Math.max(0, Math.min(100, 50 + (x / (M || 1)) * 50));
   return { l: at(u.worst), r: at(u.best), e: at(u.ev) };
 }
+
+// The spread of the total result, for the Range tile: dist [[amount, chance]] -> n bars from lo (worst) to hi (best).
+// An edge sits at zero, so each bar is all loss or all gain. Bars carry l / w (percent of the track, the same scale as
+// the range bar under them) and h (height, the tallest = 1).
+export function histOf(dist, lo, hi, n = 30) {
+  const span = hi - lo;
+  if (!(span > 0.005) || !dist.length) return [];
+  const kNeg = hi <= 0 ? n : lo >= 0 ? 0 : Math.max(1, Math.min(n - 1, Math.round((n * -lo) / span))), kPos = n - kNeg;
+  const cut = Math.max(lo, Math.min(hi, 0)), edges = [];
+  for (let i = 0; i < kNeg; i++) edges.push(lo + ((cut - lo) * i) / kNeg);
+  for (let i = 0; i <= kPos; i++) edges.push(kPos ? cut + ((hi - cut) * i) / kPos : cut);
+  const bins = edges.slice(0, -1).map((x0, i) => ({ x0, x1: edges[i + 1], p: 0 }));
+  for (const [x, p] of dist) {
+    let i = bins.findIndex((b) => x >= b.x0 - 1e-9 && x < b.x1 - 1e-9);
+    if (i < 0) i = x < lo ? 0 : bins.length - 1;
+    bins[i].p += p;
+  }
+  const top = bins.reduce((a, b) => Math.max(a, b.p), 0) || 1;
+  return bins.map((b) => ({ ...b, l: ((b.x0 - lo) / span) * 100, w: ((b.x1 - b.x0) / span) * 100, h: b.p / top }));
+}
+
+// the amount the total stays at or under with chance q (dist need not be sorted)
+export function quantOf(dist, q) {
+  const xs = [...dist].sort((a, b) => a[0] - b[0]), all = xs.reduce((s, [, p]) => s + p, 0);
+  let c = 0;
+  for (const [x, p] of xs) { c += p; if (c >= q * all - 1e-12) return x; }
+  return xs.length ? xs.at(-1)[0] : 0;
+}
