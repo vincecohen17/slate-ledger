@@ -872,3 +872,31 @@ table.st th[data-dir="a"]::after { content: " ▲"; font-size: 9px; } table.st t
 /* Promos: the email review list */
 .fd-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: center; border-top: 1px solid var(--line); padding-top: 8px; }
 @media (max-width: 420px) { .fd-row { grid-template-columns: 22px minmax(0, 1fr); } .fd-row > :last-child { grid-column: 2; justify-self: start; } }
+
+/* projected-profit card views (Dec 24): Day / Game / Swing buttons, section headers, one line per bet with a swing bar */
+.pj-views { display: flex; gap: 6px; flex-wrap: wrap; }
+.pj-sec { display: flex; flex-direction: column; gap: 2px; padding: 10px 2px 0; border-top: 1px solid var(--line); margin-top: 4px; }
+.pj-views + .col > .pj-sec:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+.pj-sec .h { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.pj-sec .h b { font-size: 14px; }
+.pj-row { border: 1px solid var(--line); border-left: 4px solid var(--muted); border-radius: 10px; background: var(--panel); min-width: 0; }
+.pj-row.tk-pos { border-left-color: var(--pos); } .pj-row.tk-neg { border-left-color: var(--neg); } .pj-row.tk-mid { border-left-color: var(--accent); }
+.pj-row > summary { list-style: none; cursor: pointer; padding: 8px 10px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; }
+.pj-row > summary::-webkit-details-marker { display: none; }
+.pj-row[open] > summary { border-bottom: 1px dashed var(--line); }
+.pj-rn { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pj-row .pj-rc { flex-direction: row; gap: 4px; align-items: center; }
+.pj-row .pj-ring { width: 36px; height: 36px; }
+.pj-two { display: inline-flex; flex-direction: column; gap: 2px; }
+.pj-sw { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(36px, 1fr) auto auto; gap: 8px; align-items: center; font-size: 12px; min-width: 0; }
+.pj-sw.one { grid-template-columns: minmax(0, 1fr); }
+.pj-rev { color: var(--muted); white-space: nowrap; }
+.pj-swb { position: relative; height: 8px; border-radius: 4px; background: var(--panel-3); min-width: 0; }
+.pj-swb i { position: absolute; top: 0; bottom: 0; }
+.pj-swb i.n { background: var(--neg); opacity: .75; border-radius: 4px 0 0 4px; }
+.pj-swb i.p { background: var(--pos); opacity: .75; border-radius: 0 4px 4px 0; }
+.pj-swb i.z { left: 50%; width: 1px; top: -3px; bottom: -3px; background: var(--muted); }
+.pj-swb b { position: absolute; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--fg); border: 1px solid var(--panel); }
+.pj-body { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pj-body .pj-leg:first-child { border-top: 0; padding-top: 0; }
+.pj-gb { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; padding-top: 8px; border-top: 1px dashed var(--line); }

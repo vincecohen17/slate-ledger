@@ -44,6 +44,13 @@ export function firstStart(b, startOf = () => null) {
   return ts.reduce((a, t) => (t < a ? t : a));
 }
 
+// when a bet ends: its latest leg's start (the day it settles on); "" when nothing is known
+export function lastStart(b, startOf = () => null) {
+  const ts = (b.legs || []).map((l) => l.commence || startOf(l.gameId)).filter(Boolean);
+  if (!ts.length) return b.commence || startOf(b.gameId) || "";
+  return ts.reduce((a, t) => (t > a ? t : a));
+}
+
 // sort order for the projected-profit card: earliest first start first, bets with no known start last
 export function byFirstStart(startOf = () => null) {
   return (a, b) => {
