@@ -438,6 +438,7 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   Freshness is our pull time (refresh_state lines/events), not the book's last_update: a market older than 1.5 refresh
   cycles (min 45 min) is left out; each leg has age, exch (price moves with size) and holdTo (worst price that still works).
   free: a middle with no loss either way; ranked first, always alerted (priority 5).
+  Arb cards and Today's arb rows say when the game is, date included (util fmtWhen: "Tomorrow, Fri Dec 25 · 1:30 PM · in 19 h"; Dec 24, Vince).
   Size: odds calls ask the feed for includeBetLimits, so every exchange quote (Kalshi, Polymarket US, Novig, ProphetX) carries
   avail (dollars on offer at that price) on prices, best, edges, opps legs and pickslive venues. Opps get maxPay / maxStake /
   maxProfit (what both legs fill at their prices) and thin (under $50 in all): arbs prefer a pair with real size, thin ones

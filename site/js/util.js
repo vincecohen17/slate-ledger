@@ -5,6 +5,15 @@ export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 export const fmtTime = (iso) => new Date(iso).toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" });
+// when a game is, date included: "Today, Thu Dec 24 · 5:15 PM · in 40 min" / "Tomorrow, Fri Dec 25 · 1:30 PM · in 19 h" / "Sat Dec 26 · 1:30 PM · in 2 days"
+export const fmtWhen = (iso, now = Date.now()) => {
+  if (!iso || isNaN(new Date(iso))) return "";
+  const d = new Date(iso), key = (t) => new Date(t).toLocaleDateString("en-CA", { timeZone: TZ });
+  const date = d.toLocaleDateString("en-US", { timeZone: TZ, weekday: "short", month: "short", day: "numeric" }).replace(",", "");
+  const word = key(d) === key(now) ? "Today, " : key(d) === key(now + 86400000) ? "Tomorrow, " : "";
+  const m = Math.round((d - now) / 60000), inTxt = m <= 0 ? "started" : m < 90 ? `in ${m} min` : m < 36 * 60 ? `in ${Math.round(m / 60)} h` : `in ${Math.round(m / 1440)} days`;
+  return `${word}${date} · ${fmtTime(iso)} · ${inTxt}`;
+};
 export const fmtDay = (iso) => new Date(iso).toLocaleDateString("en-US", { timeZone: TZ, weekday: "long", month: "short", day: "numeric" });
 export const fmtShortDay = (iso) => new Date(iso).toLocaleDateString("en-US", { timeZone: TZ, month: "short", day: "numeric" });
 export const todayPT = () => new Date().toLocaleDateString("en-CA", { timeZone: TZ });

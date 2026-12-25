@@ -915,3 +915,4 @@ table.st th[data-dir="a"]::after { content: " ▲"; font-size: 9px; } table.st t
 .pjh-r .bar i { position: absolute; left: 0; top: 0; bottom: 0; }
 .pjh-r .bar i.n { background: var(--neg); } .pjh-r .bar i.p { background: var(--pos); }
 .pj-hist + .pj-range { margin-top: 3px; }
+.op-when { margin-top: 4px; color: var(--muted); } .op-when b { color: var(--fg); font-weight: 600; }
