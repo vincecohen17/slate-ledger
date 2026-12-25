@@ -526,7 +526,16 @@ const VIEWS = [["day", "By day"], ["game", "By game"], ["swing", "Biggest swing"
 let VIEW = "day";
 try { const v = sessionStorage.getItem("sl.pjview"); if (VIEWS.some(([k]) => k === v)) VIEW = v; } catch { /* no storage here: the default view */ }
 const OPEN_ROW = new Set();
+let SEL_BAR = null;          // the Range histogram's tapped bar (its index), kept across re-renders
 if (typeof document !== "undefined") {
+  document.addEventListener("click", (ev) => {              // tap a bar: its result and chance on the line under the bars (no re-render)
+    const c = ev.target?.closest?.("[data-pjh]");
+    if (!c) return;
+    const k = +c.dataset.pjh, box = c.closest(".pj-big"), out = box?.querySelector(".pj-hread");
+    SEL_BAR = SEL_BAR === k ? null : k;
+    box?.querySelectorAll("[data-pjh]").forEach((x) => x.classList.toggle("on", +x.dataset.pjh === SEL_BAR));
+    if (out) out.innerHTML = SEL_BAR == null ? out.dataset.d : c.dataset.r;      // data-r was built with esc() by the card
+  });
   document.addEventListener("toggle", (ev) => {
     const d = ev.target;
     if (d?.dataset?.pjm) { if (d.open) OPEN_MATH.add(d.dataset.pjm); else OPEN_MATH.delete(d.dataset.pjm); }
@@ -562,16 +571,26 @@ export function projectedCard({ items, title, fmt = money, units = false, settle
   const s = summary(rows, units ? 0 : settledToday);
   const dayEv = sDay ? sDay.ev : s.ev, upDay = sDay ? sDay.upDay : s.upDay, later = rows.length - todayRows.length;
   const day = settledToday + dayEv, locked = s.best - s.worst < 0.01;
+  // what settled today counts in the headline tiles (Dec 24): projected, chance to finish up, the range and its bars
+  const settled = units ? 0 : settledToday || 0, total = s.ev + settled, lo = s.worst + settled, hi = s.best + settled, hasSet = Math.abs(settled) > 0.005;
+  const distAll = s.dist.map(([x, pr]) => [x + settled, pr]);
   const startOf = (id) => (id && ((S.games.get(id) || {}).commence || (S.liveGames.get(id) || {}).commence)) || null;
   const order = byFirstStart(startOf);
   rows.sort((a, b) => order(a.b, b.b));          // by each bet's earliest leg, soonest first (Dec 22)
   // range bar: worst to best with the projection marked
-  const span = (s.best - s.worst) || 1, at = (x) => Math.max(0, Math.min(100, (x - s.worst) / span * 100));
+  const span = (hi - lo) || 1, at = (x) => Math.max(0, Math.min(100, (x - lo) / span * 100));
   // how likely each total is (Dec 24): bars over the range bar on the same worst-to-best scale, losses left of zero
-  const H = locked ? [] : histOf(s.dist, s.worst, s.best), topBar = H.reduce((a, b) => (b.p > (a?.p || 0) ? b : a), null);
-  const hist = H.length ? `<div class="pj-hist" role="img" aria-label="How likely each total result is, from the worst case to the best">${H.map((b) => (b.p > 0.00005
-    ? `<i class="${b.x1 <= 0.005 ? "n" : "p"}" style="left:${b.l.toFixed(2)}%;width:${b.w.toFixed(2)}%;height:${Math.max(5, b.h * 100).toFixed(0)}%" title="${esc(`${fmt(b.x0)} to ${fmt(b.x1)}: ${pctUp(b.p)}`)}"></i>` : "")).join("")}</div>` : "";
-  const histNote = H.length && topBar ? `<div class="s">Taller bar = more likely. Half the time it ends between <b class="num">${fmt(quantOf(s.dist, 0.25))}</b> and <b class="num">${fmt(quantOf(s.dist, 0.75))}</b>; most often ${fmt(topBar.x0)} to ${fmt(topBar.x1)} (${pctUp(topBar.p)}).</div>` : "";
+  const H = locked ? [] : histOf(distAll, lo, hi), topBar = H.reduce((a, b) => (b.p > (a?.p || 0) ? b : a), null);
+  const hLab = (b) => (b.n === 1 || Math.abs(b.hi - b.lo) < 0.005 ? fmt(b.lo) : `${fmt(b.lo)} to ${fmt(b.hi)}`);      // one result, or the bar's real span
+  const hRead = (b) => `<b class="num">${esc(hLab(b))}</b>: ${pctUp(b.p)} chance · ${pctUp(b.c)} to end here or lower`;
+  const shown = H.map((b, k) => ({ ...b, k })).filter((b) => b.p > 0.00005), sel = shown.find((b) => b.k === SEL_BAR);
+  const hist = H.length ? `<div class="pj-hist" role="group" aria-label="How likely each total result is, from the worst case to the best">${shown.map((b) =>
+    `<span class="c ${sel === b ? "on" : ""}" data-pjh="${b.k}" data-r="${esc(hRead(b))}" title="${esc(`${hLab(b)}: ${pctUp(b.p)}`)}" style="left:${b.l.toFixed(2)}%;width:${b.w.toFixed(2)}%"><i class="${b.x1 <= 0.005 ? "n" : "p"}" style="height:${Math.max(5, b.h * 100).toFixed(0)}%"></i></span>`).join("")}</div>` : "";
+  const exact = shown.length && shown.every((b) => b.n === 1);
+  const histNote = H.length && topBar ? `<div class="pj-hread tiny" aria-live="polite" data-d="Tap a bar for its result and chance.">${sel ? hRead(sel) : "Tap a bar for its result and chance."}</div>
+    <div class="s">Taller bar = more likely. Half the time it ends between <b class="num">${fmt(quantOf(distAll, 0.25))}</b> and <b class="num">${fmt(quantOf(distAll, 0.75))}</b>; most often ${esc(hLab(topBar))} (${pctUp(topBar.p)}).</div>
+    <details class="fold pj-math pj-hall" data-pjm="pj-hist-all" ${OPEN_MATH.has("pj-hist-all") ? "open" : ""}><summary><span>Every ${exact ? "result" : "bar"} and its chance</span><span class="tiny">${shown.length} ${exact ? "results" : "bars"}</span></summary>
+      <div class="fold-b">${shown.map((b) => `<div class="pjh-r"><span class="num">${esc(hLab(b))}</span><span class="bar"><i class="${b.x1 <= 0.005 ? "n" : "p"}" style="width:${Math.max(2, b.h * 100).toFixed(0)}%"></i></span><b class="num">${pctUp(b.p)}</b></div>`).join("")}</div></details>` : "";
   // the views: every bet (or linked group) one line, grouped by settle day / game, or listed by swing
   const now = today || todayPT();
   const meta = (b) => ({ day: (dayOf ? dayOf(b) : ptDay(lastStart(b, startOf))) || "", start: firstStart(b, startOf),
@@ -628,6 +647,7 @@ export function projectedCard({ items, title, fmt = money, units = false, settle
       name = sec.key === "*" ? "Across games" : g ? `${g.away} @ ${g.home}` : (sec.key && b0.matchup) || "Other";
       sub = st ? `${st.away?.score ?? ""}–${st.home?.score ?? ""} ${sitText(st, g?.league || b0.league)}` : sec.start ? `${dayName(ptDay(sec.start), now)} ${fmtTime(sec.start)}` : "";
     }
+    if (VIEW === "day" && sec.key === now && hasSet) sub = `${fmt(settled)} already settled`;
     return `<div class="pj-sec"><div class="h"><b>${esc(name)}</b>${sub ? `<span class="tiny muted">${esc(sub)}</span>` : ""}</div>
       <div class="tiny muted">${noun(sec.n)} · ${units ? fmt(sec.staked).replace(/^\+/, "") : money(sec.staked)} staked · projected <b class="num ${tone(sec.ev)}">${sg(sec.ev)}</b> · worst <b class="num ${tone(sec.worst)}">${sg(sec.worst)}</b> · best <b class="num ${tone(sec.best)}">${sg(sec.best)}</b></div></div>`;
   };
@@ -641,12 +661,13 @@ export function projectedCard({ items, title, fmt = money, units = false, settle
         return `<span class="${mins > 5 ? "neg" : ""}">updated ${mins < 1 ? "just now" : `${mins} min ago`}</span> · every minute`;
       })()}</span></div>
     <div class="pj-top">
-      <div class="pj-big"><div class="k">Projected</div><div class="v ${s.ev >= 0 ? "pos" : "neg"}">${fmt(s.ev)}</div><div class="s">on ${rows.length} open${!units ? ` · today ${fmt(day)}: ${fmt(settledToday)} settled + ${fmt(dayEv)} on ${todayRows.length} open today${later ? ` (${later} settle another day)` : ""}` : ""}</div></div>
-      <div class="pj-big"><div class="k">Chance to finish up</div><div class="v">${pctUp(s.up)}</div><div class="pj-meter"><i style="width:${(s.up * 100).toFixed(0)}%"></i></div>
-        ${!units && (Math.abs(settledToday) > 0.005 || later) ? `<div class="s">today: ${pctUp(upDay)} to end the day up</div>` : ""}</div>
-      <div class="pj-big wide"><div class="k">Range</div>${locked ? `<div class="v ${s.ev >= 0 ? "pos" : "neg"}" style="font-size:18px">${fmt(s.ev)} locked</div><div class="s">every open result pays the same</div>`
-        : `${hist}<div class="pj-range"><span class="z" style="left:${at(0)}%"></span><b style="left:${at(s.ev)}%"></b></div>
-        <div class="row tiny" style="justify-content:space-between"><span class="${s.worst >= 0 ? "pos" : "neg"}">${fmt(s.worst)} worst case</span><span class="pos">${fmt(s.best)} best case</span></div>${histNote}`}</div>
+      <div class="pj-big"><div class="k">Projected</div><div class="v ${total >= 0 ? "pos" : "neg"}">${fmt(total)}</div>
+        <div class="s">${hasSet ? `${fmt(settled)} settled today + ${fmt(s.ev)} on ${rows.length} open` : `on ${rows.length} open`}${!units && dayOf && later ? ` · today alone ${fmt(day)} (${todayRows.length} open today, ${later} settle another day)` : ""}</div></div>
+      <div class="pj-big"><div class="k">Chance to finish up</div><div class="v">${pctUp(s.upDay)}</div><div class="pj-meter"><i style="width:${(s.upDay * 100).toFixed(0)}%"></i></div>
+        ${!units && (hasSet || later) ? `<div class="s">${hasSet ? "counts what settled today" : ""}${hasSet && later ? " · " : ""}${later ? `today's bets alone: ${pctUp(upDay)}` : ""}</div>` : ""}</div>
+      <div class="pj-big wide"><div class="k">Range${hasSet ? ` <span class="tiny" style="text-transform:none;letter-spacing:0">· with ${fmt(settled)} settled today</span>` : ""}</div>${locked ? `<div class="v ${total >= 0 ? "pos" : "neg"}" style="font-size:18px">${fmt(total)} locked</div><div class="s">every open result pays the same</div>`
+        : `${hist}<div class="pj-range">${lo < 0 && hi > 0 ? `<span class="z" style="left:${at(0)}%"></span>` : ""}<b style="left:${at(total)}%"></b></div>
+        <div class="row tiny" style="justify-content:space-between"><span class="${lo >= 0 ? "pos" : "neg"}">${fmt(lo)} worst case</span><span class="${hi >= 0 ? "pos" : "neg"}">${fmt(hi)} best case</span></div>${histNote}`}</div>
     </div>
     <div class="pj-views" role="tablist" aria-label="How the open bets are grouped">${VIEWS.map(([k, t]) => `<button type="button" class="chip sm ${k === VIEW ? "on" : ""}" data-pjv="${k}" role="tab" aria-selected="${k === VIEW}">${t}</button>`).join("")}</div>
     <div class="col" style="gap:8px">${secs.map((sec) => `${secHead(sec)}${sec.units.map((u) => (u.kind === "group" ? groupRow(u) : betRow(u))).join("")}`).join("")}</div>

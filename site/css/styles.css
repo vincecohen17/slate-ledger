@@ -902,6 +902,16 @@ table.st th[data-dir="a"]::after { content: " ▲"; font-size: 9px; } table.st t
 .pj-gb { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; padding-top: 8px; border-top: 1px dashed var(--line); }
 /* the Range tile's histogram (Dec 24): how likely each total is, on the range bar's own scale */
 .pj-hist { position: relative; height: 48px; margin-top: 6px; }
-.pj-hist i { position: absolute; bottom: 0; box-sizing: border-box; border-right: 1px solid var(--panel-2); border-radius: 2px 2px 0 0; min-width: 2px; }
-.pj-hist i.n { background: var(--neg); opacity: .85; } .pj-hist i.p { background: var(--pos); opacity: .85; }
+.pj-hist .c { position: absolute; top: 0; bottom: 0; cursor: pointer; min-width: 3px; }      /* the whole column is the tap target */
+.pj-hist .c i { position: absolute; left: 0; right: 1px; bottom: 0; border-radius: 2px 2px 0 0; min-width: 2px; }
+.pj-hist i.n { background: var(--neg); opacity: .8; } .pj-hist i.p { background: var(--pos); opacity: .8; }
+.pj-hist .c.on { background: color-mix(in srgb, var(--fg) 12%, transparent); border-radius: 3px 3px 0 0; }
+.pj-hist .c.on i { opacity: 1; }
+.pj-hread { min-height: 16px; color: var(--muted); margin-top: 2px; } .pj-hread b { color: var(--fg); }
+.pj-hall { margin-top: 6px; }
+.pjh-r { display: grid; grid-template-columns: max-content minmax(30px, 1fr) 40px; gap: 8px; align-items: center; font-size: 12px; padding: 2px 0; }
+.pjh-r > b { text-align: right; } .pjh-r > .num { white-space: nowrap; font-size: 11.5px; }
+.pjh-r .bar { position: relative; height: 6px; border-radius: 3px; background: var(--panel-3); overflow: hidden; }
+.pjh-r .bar i { position: absolute; left: 0; top: 0; bottom: 0; }
+.pjh-r .bar i.n { background: var(--neg); } .pjh-r .bar i.p { background: var(--pos); }
 .pj-hist + .pj-range { margin-top: 3px; }
