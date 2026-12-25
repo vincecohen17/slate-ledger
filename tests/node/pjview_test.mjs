@@ -94,6 +94,13 @@ console.log("pjview ok");
   assert.equal(histOf([], -1, 1).length, 0);
   assert.ok(histOf([[1, 0.5], [3, 0.5]], 1, 3, 10).every((b) => b.x0 >= 0));      // all gain: every bar on the gain side
   assert.ok(histOf([[-3, 0.5], [-1, 0.5]], -3, -1, 10).every((b) => b.x1 <= 0));
+  // each bar knows what is inside it: how many distinct results, their real span, and the chance of ending there or lower
+  assert.equal(H[0].n, 1); near(H[0].lo, -30); near(H[0].hi, -30); near(H[0].c, 0.1);
+  near(H.at(-1).c, 1); assert.equal(H.at(-1).n, 1); near(H.at(-1).lo, 60);
+  const empty = H.find((b) => b.p === 0); assert.equal(empty.n, 0); assert.equal(empty.lo, null);
+  const wide = histOf([[1, 0.2], [2, 0.3], [9, 0.5]], 1, 9, 2);                    // two results share the first bar
+  assert.equal(wide[0].n, 2); near(wide[0].lo, 1); near(wide[0].hi, 2); near(wide[0].c, 0.5); near(wide[1].c, 1);
+  assert.ok(H.every((b, i) => i === 0 || b.c >= H[i - 1].c - 1e-12));
   near(quantOf(dist, 0.25), -10); near(quantOf(dist, 0.5), 0); near(quantOf(dist, 0.75), 5); near(quantOf(dist, 0.99), 60);
   assert.equal(quantOf([], 0.5), 0);
   console.log("pjview hist ok");

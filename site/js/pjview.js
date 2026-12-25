@@ -70,14 +70,18 @@ export function histOf(dist, lo, hi, n = 30) {
   const cut = Math.max(lo, Math.min(hi, 0)), edges = [];
   for (let i = 0; i < kNeg; i++) edges.push(lo + ((cut - lo) * i) / kNeg);
   for (let i = 0; i <= kPos; i++) edges.push(kPos ? cut + ((hi - cut) * i) / kPos : cut);
-  const bins = edges.slice(0, -1).map((x0, i) => ({ x0, x1: edges[i + 1], p: 0 }));
+  const bins = edges.slice(0, -1).map((x0, i) => ({ x0, x1: edges[i + 1], p: 0, n: 0, lo: null, hi: null }));
   for (const [x, p] of dist) {
+    if (!(p > 0)) continue;
     let i = bins.findIndex((b) => x >= b.x0 - 1e-9 && x < b.x1 - 1e-9);
     if (i < 0) i = x < lo ? 0 : bins.length - 1;
-    bins[i].p += p;
+    const b = bins[i];
+    b.p += p; b.n++;                                   // n: distinct results in the bar; lo / hi: their real span
+    b.lo = b.lo == null || x < b.lo ? x : b.lo; b.hi = b.hi == null || x > b.hi ? x : b.hi;
   }
-  const top = bins.reduce((a, b) => Math.max(a, b.p), 0) || 1;
-  return bins.map((b) => ({ ...b, l: ((b.x0 - lo) / span) * 100, w: ((b.x1 - b.x0) / span) * 100, h: b.p / top }));
+  const top = bins.reduce((a, b) => Math.max(a, b.p), 0) || 1, all = bins.reduce((a, b) => a + b.p, 0) || 1;
+  let c = 0;                                           // c: the chance of ending in this bar or a lower one
+  return bins.map((b) => { c += b.p; return { ...b, c: Math.min(1, c / all), l: ((b.x0 - lo) / span) * 100, w: ((b.x1 - b.x0) / span) * 100, h: b.p / top }; });
 }
 
 // the amount the total stays at or under with chance q (dist need not be sorted)

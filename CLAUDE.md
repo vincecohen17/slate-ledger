@@ -648,6 +648,12 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   convolved total, [[amount, chance]]); pjview.js histOf(dist, worst, best, 30) bins it on the range bar's own scale with an edge at zero (each bar all
   loss or all gain) and quantOf gives the 25% / 75% points; the Range tile draws the bars over the red-to-green bar (.pj-hist; each bar's title is its
   span and chance) with a line "Half the time it ends between A and B; most often C to D (p)". Not drawn when the result is locked.
+  Each bar is a full-height tap target (data-pjh; SEL_BAR kept across re-renders; the click handler rewrites the .pj-hread line without a re-render):
+  "<result or span>: p chance · c to end here or lower" (bars carry n / lo / hi = what is really inside, c = cumulative), and a fold "Every bar and its
+  chance" lists them all (open state under OPEN_MATH key pj-hist-all). Settled today (Dec 24, Vince: "include settled bets from the day in the projected
+  number, chance to finish up and range"): where the caller passes settledToday (Today, Ledger), the three tiles count it: Projected = settled + open
+  expected (the line under it splits the two), Chance to finish up = summary().upDay over every open bet, Range and its bars shifted by the settled amount
+  (zero tick only when the range straddles zero); By day's Today header says "$x already settled". Units cards (picks) and Live pass none.
   Order (Dec 22, Vince): the card lists bets by their earliest leg's start (pjmath.js firstStart / byFirstStart: the soonest leg, a leg with
   no start taking its game's; bets with no known start last), and each row shows that time; it had sorted on the bet's own start.
 - Polymarket US on the direct books, the fast loop and the shadow orders (Dec 17, evening). Its gateway (gateway.polymarket.us, no key; a probe
