@@ -59,7 +59,15 @@ def prophetx_fee(p):
     return 0.025 * p * (1 - p)
 
 
-FEES = {"kalshi": kalshi_fee, "polymarket": polymarket_fee, "novig": novig_fee, "prophetx": prophetx_fee}
+def pred2c_fee(p):
+    """DK Predictions and FanDuel Predicts: a flat 2 cents a $1 contract on top of the price the app shows, which is the
+    sister sportsbook's implied price. From Vince's own slips (Dec 17-25): FanDuel Predicts $0.96 on 48.08 contracts at 50c,
+    $0.74 on 36.76 at 66c, $0.45 on 23.93 at 19c, $0.43 on 21.75 at 21c; DK Predictions 54% cost 56c ($24.64 for 44),
+    87% cost 89c ($34.71 for 39), 36% cost 38c ($9.88 for 26). Not a p (1 - p) fee: the same 2c at every price."""
+    return 0.02
+
+
+FEES = {"kalshi": kalshi_fee, "polymarket": polymarket_fee, "novig": novig_fee, "prophetx": prophetx_fee, "pred2c": pred2c_fee}
 
 
 def all_in_prob(price_prob, fee_model=None):

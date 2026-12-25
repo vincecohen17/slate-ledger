@@ -213,6 +213,7 @@ export const PRED = new Set(["kalshi", "polymarket_us", "polymarket", "draftking
 export function predFee(venue, p) {
   if (venue === "kalshi") return 0.07 * p * (1 - p);            // on the whole order, no cent-a-contract ceiling (oddsmath.kalshi_fee)
   if (venue === "polymarket_us" || venue === "polymarket") return 0.11 * p * (1 - p);   // app takers under $10k a month (oddsmath.POLY_TAKER_K)
+  if (venue === "draftkings" || venue === "fanduel") return 0.02;   // DK Predictions / FanDuel Predicts: a flat 2 cents a contract (oddsmath.pred2c_fee)
   return 0;
 }
 // the ask in cents behind an all-in American price

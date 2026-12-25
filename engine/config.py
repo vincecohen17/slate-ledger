@@ -114,9 +114,10 @@ BOOKS = {
     "betonlineag":    {"name": "BetOnline",       "kind": "sharp",    "weight": 1.5},
     "circasports":    {"name": "Circa",           "kind": "sharp",    "weight": 3.0},
     # DK Predictions and FanDuel Predicts carry the same prices as the DraftKings and FanDuel books,
-    # so the book feeds are shown under the names of the products Vince can use.
-    "draftkings":     {"name": "DK Predictions",  "kind": "book",     "weight": 0.5, "venue": True, "twin": "DraftKings"},
-    "fanduel":        {"name": "FanDuel Predicts", "kind": "book",    "weight": 0.75, "venue": True, "twin": "FanDuel"},
+    # so the book feeds are shown under the names of the products Vince can use. Both apps add 2 cents a contract on top
+    # (oddsmath.pred2c_fee, from his slips, Dec 25): their costs, edges and arb legs are all-in.
+    "draftkings":     {"name": "DK Predictions",  "kind": "book",     "weight": 0.5, "venue": True, "twin": "DraftKings", "fee": "pred2c"},
+    "fanduel":        {"name": "FanDuel Predicts", "kind": "book",    "weight": 0.75, "venue": True, "twin": "FanDuel", "fee": "pred2c"},
     "fliff":          {"name": "Fliff",           "kind": "book",     "weight": 0.0, "venue": True},
     "courtside":      {"name": "Courtside",       "kind": "book",     "weight": 0.0, "venue": True},
     "bovada":         {"name": "Bovada",          "kind": "book",     "weight": 0.25, "venue": True},

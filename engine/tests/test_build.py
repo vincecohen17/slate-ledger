@@ -22,7 +22,7 @@ def test_game():
             bm("pinnacle", {"h2h": [{"name": "H", "price": 1.60}, {"name": "A", "price": 2.45}],
                             "spreads": [{"name": "H", "price": 1.92, "point": -4.5}, {"name": "A", "price": 1.92, "point": 4.5}],
                             "totals": [{"name": "Over", "price": 1.95, "point": 221.5}, {"name": "Under", "price": 1.89, "point": 221.5}]}),
-            bm("draftkings", {"h2h": [{"name": "H", "price": 1.55}, {"name": "A", "price": 2.70}]}),
+            bm("draftkings", {"h2h": [{"name": "H", "price": 1.55}, {"name": "A", "price": 2.95}]}),
             bm("kalshi", {"h2h": [{"name": "H", "price": 1.64}, {"name": "A", "price": 2.50}]}),
             bm("fanduel", {"h2h": [{"name": "H", "price": 1.50}, {"name": "A", "price": 2.40}]}, t="2026-10-27T19:00:00Z"),
           ]}
@@ -30,7 +30,14 @@ def test_game():
     ml = [l for l in g["lines"] if l["market"] == "h2h"][0]
     assert ml["fairSource"] == "sharp" and abs(sum(ml["fair"].values()) - 1) < 1e-3
     dk = [q for q in ml["quotes"] if q["book"] == "draftkings"][0]
-    assert dk["prices"]["A"]["edge"] > 0.02                 # +170 vs a ~+150 fair
+    assert dk["prices"]["A"]["edge"] > 0.02                 # +195 vs a ~+150 fair, after the app's fee
+    # DK Predictions and FanDuel Predicts add a flat 2 cents a contract to the sportsbook's price (Vince's slips, Dec 25:
+    # 54% cost 56c, 87% cost 89c; FanDuel $0.96 on 48.08 contracts): the venue cost is all-in, the quote in the fair is not
+    assert abs(dk["prices"]["A"]["cost"] - (1 / 2.95 + 0.02)) < 2e-4 and abs(dk["prices"]["H"]["cost"] - (1 / 1.55 + 0.02)) < 2e-4
+    assert dk["prices"]["A"]["am"] == 195 and dk["prices"]["A"]["allInAm"] < 195
+    fdq = [q for q in ml["quotes"] if q["book"] == "fanduel"][0]
+    assert abs(fdq["prices"]["A"]["cost"] - (1 / 2.40 + 0.02)) < 2e-4
+    assert abs(M.all_in_prob(0.5, "pred2c") - 0.52) < 1e-9 and abs(M.all_in_prob(0.19, "pred2c") - 0.21) < 1e-9
     fd = [q for q in ml["quotes"] if q["book"] == "fanduel"][0]
     assert fd["stale"]
     ks = [q for q in ml["quotes"] if q["book"] == "kalshi"][0]
