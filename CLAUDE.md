@@ -284,8 +284,9 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   Bet Lab price boxes (custom leg price, the venue's parlay odds) read any format via oddsFromInput and show the conversion.
 - In-play on every screen: the live run (run.live, full pulls) also runs opps.find(live=True) on in-play games (no
   commence filter, ages 0) -> live board "opps" (top 40, o.live). Edges shows "Live now" (S.live.edges + liveGames edges,
-  deduped, same filters) above the pre-game list, Arbs & middles a "Live now" section (LIVE pill, never alerted; the tab
-  count includes them). The Lab catalog swaps in-play games' pre-game lines/props for their live ones (labels "LIVE · ",
+  deduped, same filters) above the pre-game list. Arbs & middles: in-play pairs sit under a closed fold at the bottom of the tab (fold id arb-live,
+  "N in-play pairs hidden (usually a stale line)"), LIVE pill, never alerted and not in the tab count (Dec 24, Vince: live arbs are usually just a
+  stale line; they had been an open "Live now" section on top). The Lab catalog swaps in-play games' pre-game lines/props for their live ones (labels "LIVE · ",
   leg.live, state, now), lists open picks on games in play with live prices, and a "Live now" best-bets group (liveBets).
   Live screen: under each game card a "Log a live bet" row (views/live.js quickLog): ML and total at the best live price,
   More -> spread, team totals, a player-prop search (only the results box re-renders, so typing keeps focus) and
