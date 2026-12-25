@@ -1,7 +1,8 @@
 // The projected-profit card's views (Dec 24). No imports (Node-tested: tests/node/pjview_test.mjs).
 // A "unit" is one line on the card: a single open bet, or every bet on the same number folded into one (an arb, a
 // middle, a hedge: projected.js summary() links them). Each unit has a worst and a best result and the gap between
-// them, its swing; units are then grouped by the day they settle, by game, or listed by swing.
+// them, its swing; units are then grouped by the day they settle, by game, or listed by swing. picksOf turns the same
+// rows into one line per leg ("By pick").
 
 export const RARE = 0.05;        // a linked group's result under this chance (a middle landing) is "also", not the swing
 
@@ -35,6 +36,36 @@ export function unitsOf(rows, meta = () => ({})) {
     }
   }
   return out;
+}
+
+// "By pick" (Dec 25): every open leg once, across all the bets it sits in (a single, or one leg of a parlay). For each
+// bet, q = the chance its other open legs hit. If this pick hits the bet is worth q * win + (1 - q) * lose; if it
+// misses the bet is lost. best / worst are those two sums over its bets and swing the gap: what rides on the pick.
+// ev = those bets' expected result now, top = what they pay if everything in them hits. A parlay counts under each of
+// its legs, so picks do not add up to the card's total. rows: project() rows; startOf(gameId) -> ISO start.
+const nrm = (x) => String(x ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+const pushedLeg = (x) => x.src === "final" && x.p === 0.5;
+export const pickKey = (leg) => `${leg.gameId || ""}|${String(leg.market || "").replace(/_?alternate_?/, "")}|${nrm(leg.player || leg.team)}|${nrm(leg.side)}|${leg.point ?? ""}`;
+export function picksOf(rows, startOf = () => "") {
+  const m = new Map();
+  for (const r of rows) {
+    if (r.push || r.p == null) continue;
+    const legs = (r.srcs || []).filter((x) => x.leg && x.p != null);
+    if (!legs.length || legs.some((x) => x.p <= 0.0005)) continue;              // no legs known, or already lost
+    legs.forEach((x, i) => {
+      if (x.p >= 0.9995 || pushedLeg(x)) return;                                 // decided: nothing rides on it now
+      const q = legs.reduce((a, y, j) => (j === i || pushedLeg(y) ? a : a * y.p), 1);
+      const hit = q * r.win + (1 - q) * r.lose, key = pickKey(x.leg);
+      if (!m.has(key)) m.set(key, { kind: "pick", key: `p|${key}`, name: x.leg.label || "", leg: x.leg, src: x, gameId: x.leg.gameId || "", start: startOf(x.leg.gameId) || "",
+        p: x.p, n: 0, bets: [], best: 0, worst: 0, ev: 0, staked: 0, top: 0 });
+      const k = m.get(key);
+      k.n++; k.bets.push({ row: r, q, hit, miss: r.lose, swing: hit - r.lose });
+      k.best += hit; k.worst += r.lose; k.ev += r.ev || 0; k.staked += risk(r); k.top += r.win;
+    });
+  }
+  const out = [...m.values()];
+  for (const k of out) { k.swing = k.best - k.worst; k.bets.sort((a, b) => b.swing - a.swing); }
+  return out.sort((a, b) => b.swing - a.swing || b.n - a.n || a.name.localeCompare(b.name));
 }
 
 const byStart = (a, b) => (a.start && b.start ? a.start.localeCompare(b.start) : a.start ? -1 : b.start ? 1 : 0);

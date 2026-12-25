@@ -685,6 +685,12 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   number, chance to finish up and range"): where the caller passes settledToday (Today, Ledger), the three tiles count it: Projected = settled + open
   expected (the line under it splits the two), Chance to finish up = summary().upDay over every open bet, Range and its bars shifted by the settled amount
   (zero tick only when the range straddles zero); By day's Today header says "$x already settled". Units cards (picks) and Live pass none.
+  By pick (Dec 25, Vince: "a new view ... that shows the prop or pick and how much swing is on it and expected value from all picks it's in"):
+  a fourth button. pjview.js picksOf(rows, startOf) -> one line a leg (pickKey: game, market without alternate, player or team, side, point), with every
+  open bet it sits in. For each bet q = the chance its other open legs hit; if the pick hits the bet is worth q * win + (1 - q) * lose, if it misses
+  the bet is lost. A pick's worst / best are those sums, swing the gap, ev its bets' expected result now, top what they pay if everything lands; decided
+  legs are not listed and a bet with a lost leg is left out. Sorted by swing. projected.js pickRow / pickHead draw them on the same swing bar (their own
+  scale); a row opens to the leg's live progress and each bet with "rides on it". A parlay counts under each of its legs, so picks do not add up to the total.
   Order (Dec 22, Vince): the card lists bets by their earliest leg's start (pjmath.js firstStart / byFirstStart: the soonest leg, a leg with
   no start taking its game's; bets with no known start last), and each row shows that time; it had sorted on the bet's own start.
 - Polymarket US on the direct books, the fast loop and the shadow orders (Dec 17, evening). Its gateway (gateway.polymarket.us, no key; a probe

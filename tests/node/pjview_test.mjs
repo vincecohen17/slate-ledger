@@ -1,6 +1,6 @@
 // node tests/node/pjview_test.mjs : the projected-profit card's views (units, swing, sections). Invented bets only.
 import assert from "node:assert/strict";
-import { unitsOf, sections, barOf, scaleOf } from "../../site/js/pjview.js";
+import { unitsOf, sections, barOf, scaleOf, picksOf } from "../../site/js/pjview.js";
 import { lastStart } from "../../site/js/pjmath.js";
 
 const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) < tol, `${a} vs ${b}`);
@@ -104,4 +104,39 @@ console.log("pjview ok");
   near(quantOf(dist, 0.25), -10); near(quantOf(dist, 0.5), 0); near(quantOf(dist, 0.75), 5); near(quantOf(dist, 0.99), 60);
   assert.equal(quantOf([], 0.5), 0);
   console.log("pjview hist ok");
+}
+
+// By pick (Dec 25): every open leg once, with every bet it sits in. If it hits, those bets are worth what their other
+// legs still make them; if it misses, a parlay is dead. Swing = the gap between the two.
+{
+  const leg = (player, side, point, gameId = "g1", market = "player_points") => ({ gameId, market, side, point, player, label: `${player} ${side} ${point}` });
+  const L = { maxU: leg("Maxey", "Under", 25.5), sexU: leg("Sexton", "Under", 13.5), sexO: leg("Sexton", "Over", 13.5), gobO: leg("Gobert", "Over", 1.5, "g2", "player_assists"),
+    alt: leg("Maxey", "Under", 25.5, "g1", "player_points_alternate") };
+  const bet = (id, win, lose, legs) => { const p = legs.reduce((a, x) => a * (x.src === "final" && x.p === 0.5 ? 1 : x.p), 1);
+    return { b: { id, label: `Bet ${id}` }, p, win, lose, ev: p * win + (1 - p) * lose, srcs: legs }; };
+  const single = bet("s", 9, -10, [{ leg: L.maxU, p: 0.5, src: "board" }]);
+  const parlay = bet("p", 40, -10, [{ leg: L.alt, p: 0.5, src: "board" }, { leg: L.sexU, p: 0.6, src: "board" }]);      // the alternate key is the same pick
+  const three = bet("t", 90, -10, [{ leg: L.sexU, p: 0.6, src: "board" }, { leg: L.gobO, p: 1, src: "final" }, { leg: L.maxU, p: 0.5, src: "board" }]);
+  const other = bet("o", 12, -10, [{ leg: L.sexO, p: 0.4, src: "board" }]);
+  const dead = bet("d", 50, -10, [{ leg: L.gobO, p: 0, src: "final" }, { leg: L.sexU, p: 0.6, src: "board" }]);
+  const noLeg = { b: { id: "n" }, p: 0.5, win: 5, lose: -5, ev: 0, srcs: [{ src: "when logged" }] };
+  const pushed = { b: { id: "x" }, p: null, win: 0, lose: 0, ev: 0, push: true, srcs: [{ leg: L.maxU, p: 0.5, src: "final" }] };
+  const starts = { g1: "2026-01-01T22:00:00Z", g2: "2026-01-02T01:00:00Z" };
+  const P = picksOf([single, parlay, three, other, dead, noLeg, pushed], (id) => starts[id]);
+  assert.deepEqual(P.map((x) => x.name), ["Maxey Under 25.5", "Sexton Under 13.5", "Sexton Over 13.5"]);      // biggest swing first; decided legs are not picks
+  const mx = P[0];
+  assert.equal(mx.n, 3); near(mx.p, 0.5); assert.equal(mx.start, starts.g1); assert.equal(mx.gameId, "g1");
+  // hits: single wins 9; parlay then needs Sexton (0.6): 0.6*40 - 0.4*10 = 20; three-leg the same way: 0.6*90 - 0.4*10 = 50
+  near(mx.best, 9 + 20 + 50); near(mx.worst, -30); near(mx.swing, 109);
+  near(mx.ev, single.ev + parlay.ev + three.ev); near(mx.staked, 30); near(mx.top, 9 + 40 + 90);
+  assert.deepEqual(mx.bets.map((x) => x.row.b.id), ["t", "p", "s"]);                                         // the bet that moves most on it first
+  near(mx.bets[0].swing, 60); near(mx.bets[0].q, 0.6); near(mx.bets[2].q, 1);
+  const sx = P[1];
+  assert.equal(sx.n, 2); near(sx.best, (0.5 * 40 - 0.5 * 10) + (0.5 * 90 - 0.5 * 10)); near(sx.worst, -20);      // the dead parlay is not counted
+  assert.equal(P[2].n, 1); near(P[2].swing, 22);                                                              // the other side of a number is its own pick
+  assert.ok(P.every((x) => Number.isFinite(x.swing) && x.swing >= 0 && x.best >= x.worst));
+  assert.deepEqual(picksOf([], () => ""), []);
+  // the swing bar takes a pick like any other line
+  const Mx = scaleOf(P), bb = barOf(mx, Mx); assert.ok(bb.l < 50 && bb.r > 50 && bb.e > bb.l && bb.e < bb.r);
+  console.log("pjview picks ok");
 }

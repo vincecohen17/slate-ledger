@@ -7,7 +7,7 @@
 import { S } from "./store.js";
 import { esc, money, prob, am, fmtTime, mktName, bookLogo, headshot, teamLogo, odds, oddsTxt, oddsTxtP, TZ, todayPT } from "./util.js";
 import { betMath, byFirstStart, firstStart, lastStart } from "./pjmath.js";
-import { unitsOf, sections, barOf, scaleOf, histOf, quantOf } from "./pjview.js";
+import { unitsOf, sections, barOf, scaleOf, histOf, quantOf, picksOf } from "./pjview.js";
 import { settleProfit } from "./promo.js";
 import { sitText } from "./views/live.js";
 import { pOver, pOverRow } from "./dist.js";
@@ -520,9 +520,10 @@ const pctUp = (x) => (x > 0.995 && x < 0.99995 ? ">99%" : x < 0.005 && x > 0.000
 // price taken, its break-even, the fair when logged, where the chance now comes from (each leg of a parlay), and the
 // expected-value sum. Open state is kept across the card's minute-by-minute re-renders.
 const OPEN_MATH = new Set();
-// The card's views (Dec 24): by settle day, by game, or biggest swing first; each bet one line that opens. The view and
+// The card's views (Dec 24): by settle day, by game, or biggest swing first; each bet one line that opens. "By pick"
+// (Dec 25) turns it round: every open leg one line, with what rides on it across all the bets it is in. The view and
 // the open rows are kept across the card's minute-by-minute re-renders (the view for the session).
-const VIEWS = [["day", "By day"], ["game", "By game"], ["swing", "Biggest swing"]];
+const VIEWS = [["day", "By day"], ["game", "By game"], ["swing", "Biggest swing"], ["pick", "By pick"]];
 let VIEW = "day";
 try { const v = sessionStorage.getItem("sl.pjview"); if (VIEWS.some(([k]) => k === v)) VIEW = v; } catch { /* no storage here: the default view */ }
 const OPEN_ROW = new Set();
@@ -599,9 +600,9 @@ export function projectedCard({ items, title, fmt = money, units = false, settle
   const sg = (x) => { const t = fmt(x); return /^[+-]/.test(t) || !(x > 0.004) ? t : `+${t}`; };
   const tone = (x) => (x > 0.004 ? "pos" : x < -0.004 ? "neg" : "");
   const noun = (n) => `${n} ${units ? "pick" : "bet"}${n === 1 ? "" : "s"}`;
-  const bar = (u) => { const { l, r, e } = barOf(u, M), n1 = Math.min(r, 50), p0 = Math.max(l, 50);
+  const bar = (u, m = M) => { const { l, r, e } = barOf(u, m), n1 = Math.min(r, 50), p0 = Math.max(l, 50);
     return `<span class="pj-swb"><i class="n" style="left:${l.toFixed(1)}%;width:${Math.max(0, n1 - l).toFixed(1)}%"></i><i class="p" style="left:${p0.toFixed(1)}%;width:${Math.max(0, r - p0).toFixed(1)}%"></i><i class="z"></i><b style="left:${e.toFixed(1)}%"></b></span>`; };
-  const swing = (u) => `<span class="pj-sw"><span class="num ${tone(u.worst)}">${sg(u.worst)}</span>${bar(u)}<span class="num ${tone(u.best)}">${sg(u.best)}</span><span class="pj-rev">exp. <b class="num ${tone(u.ev)}">${sg(u.ev)}</b></span></span>`;
+  const swing = (u, m = M) => `<span class="pj-sw"><span class="num ${tone(u.worst)}">${sg(u.worst)}</span>${bar(u, m)}<span class="num ${tone(u.best)}">${sg(u.best)}</span><span class="pj-rev">exp. <b class="num ${tone(u.ev)}">${sg(u.ev)}</b></span></span>`;
   const dayTag = (u) => (VIEW === "swing" ? `<b>${esc(dayName(u.day, now))}</b> · ` : "");      // in the flat list each line says when it settles
   const when = (b, live) => (live ? ` · <span class="pill live">● live</span>` : gameState(b.gameId) ? "" : firstStart(b, startOf) ? ` · ${fmtTime(firstStart(b, startOf))}` : "");
   const payTxt = (b, r) => (units ? `${b.units}u to win ${fmt(r.win)}` : `${money(b.stake)} to win ${money(r.win)}`);
@@ -639,6 +640,29 @@ export function projectedCard({ items, title, fmt = money, units = false, settle
       <div class="pj-body"><div class="pj-lr">${u.regions.map((g) => `<span class="pj-lc"><span class="tiny muted">${esc(g.label)} · ${prob(g.p)}</span><b class="num ${g.pay >= 0 ? "pos" : "neg"}">${fmt(g.pay)}</b></span>`).join("")}</div>
         ${u.rows.map((r) => { const b = r.b, c = chance(r); return `<div class="pj-gb"><span class="pj-ven">${bookLogo(b.venue || "any", b.venueName || b.venue || "", 24)}</span>
           <span class="pj-rn"><b class="ellip">${esc(b.label || b.selection)}</b><span class="tiny muted ellip">${[b.am != null ? `<b class="num">${esc(oddsTxt(b.am))}</b>` : "", payTxt(b, r), b.venueName ? esc(b.venueName) : ""].filter(Boolean).join(" · ")}</span></span>${c.html}</div>${body(r)}`; }).join("")}</div></details>`; };
+  // By pick (Dec 25): one line a leg. Left = what the bets it is in lose if it misses, right = what they are worth if it
+  // hits (their other legs still have to land), the dot = their expected result now.
+  const picks = VIEW === "pick" ? picksOf(rows, startOf) : [], MP = scaleOf(picks);
+  const pickRow = (u) => { const lst = gameState(u.gameId), cls = u.p >= 0.6 ? "pos" : u.p <= 0.35 ? "neg" : "mid", live = /live/.test(u.src.src || "");
+    const pg = live ? progress(u.leg, u.src) : null, was = u.leg.fair ?? null;
+    return `<details class="pj-row tk-${cls}" data-pjr="${esc(u.key)}" ${OPEN_ROW.has(u.key) ? "open" : ""}><summary>
+        <span class="pj-ven">${legImg(u.leg, 28)}</span>
+        <span class="pj-rn"><b class="ellip">${esc(u.name)}</b>
+          <span class="tiny muted ellip">in ${noun(u.n)} · ${units ? fmt(u.staked).replace(/^\+/, "") : money(u.staked)} staked${live ? ` · <span class="pill live">● live</span>` : lst ? "" : u.start ? ` · ${esc(dayName(ptDay(u.start), now))} ${fmtTime(u.start)}` : ""}</span>
+          ${pg ? `<span class="tiny ellip">${esc(pg.text)}</span>` : ""}</span>
+        <span class="pj-rc" title="chance now${was != null ? ` (was ${prob(was)})` : ""}">${ring(u.p, was, cls)}</span>
+        ${swing(u, MP)}</summary>
+      <div class="pj-body"><div class="pj-legs"><div class="pj-leg">${legImg(u.leg, 26)}<div class="col" style="gap:3px;min-width:0">
+          ${lst ? `<span class="tiny muted">${lst.away?.score ?? ""}–${lst.home?.score ?? ""} ${esc(sitText(lst, u.leg.league))}</span>` : ""}${progressHtml(progress(u.leg, u.src))}</div></div></div>
+        <div class="tiny muted">If it misses these lose <b class="num neg">${sg(u.worst)}</b>. If it hits they are worth <b class="num ${tone(u.best)}">${sg(u.best)}</b> on average, and <b class="num pos">${sg(u.top)}</b> if every other leg lands too.</div>
+        ${u.bets.map((x) => { const r = x.row, b = r.b, others = r.srcs.filter((y) => y.leg).length - 1;
+          return `<div class="pj-gb"><span class="pj-ven">${bookLogo(b.venue || "any", b.venueName || b.venue || "", 24)}</span>
+            <span class="pj-rn"><b class="ellip">${esc(b.label || b.selection || "")}</b><span class="tiny muted ellip">${[b.am != null ? `<b class="num">${esc(oddsTxt(b.am))}</b>` : "", payTxt(b, r), b.venueName ? esc(b.venueName) : "",
+              others > 0 ? (x.q >= 0.9995 ? "its other legs are in" : `other ${others === 1 ? "leg" : `${others} legs`} ${prob(x.q)} to land`) : "on its own"].filter(Boolean).join(" · ")}</span></span>
+            <span class="pj-rc"><span class="tiny muted">rides on it</span><b class="num">${sg(x.swing).replace(/^\+/, "")}</b></span></div>`; }).join("")}</div></details>`; };
+  const pickHead = () => { const inBets = new Set(picks.flatMap((u) => u.bets.map((x) => x.row.b.id))).size, out = rows.length - inBets;
+    return `<div class="pj-sec"><div class="h"><b>Every pick, most riding on it first</b></div>
+      <div class="tiny muted">${picks.length} pick${picks.length === 1 ? "" : "s"} across ${noun(inBets)}${out > 0 ? ` · ${noun(out)} not listed (settled legs only, or no pick to follow)` : ""}. A parlay counts under each of its legs, so these do not add up to the total.</div></div>`; };
   const secHead = (sec) => {
     let name = "Biggest swing first", sub = "";
     if (VIEW === "day") name = dayName(sec.key, now);
@@ -670,7 +694,8 @@ export function projectedCard({ items, title, fmt = money, units = false, settle
         <div class="row tiny" style="justify-content:space-between"><span class="${lo >= 0 ? "pos" : "neg"}">${fmt(lo)} worst case</span><span class="${hi >= 0 ? "pos" : "neg"}">${fmt(hi)} best case</span></div>${histNote}`}</div>
     </div>
     <div class="pj-views" role="tablist" aria-label="How the open bets are grouped">${VIEWS.map(([k, t]) => `<button type="button" class="chip sm ${k === VIEW ? "on" : ""}" data-pjv="${k}" role="tab" aria-selected="${k === VIEW}">${t}</button>`).join("")}</div>
-    <div class="col" style="gap:8px">${secs.map((sec) => `${secHead(sec)}${sec.units.map((u) => (u.kind === "group" ? groupRow(u) : betRow(u))).join("")}`).join("")}</div>
-    <div class="tiny muted">Each line runs from what the bet loses to what it wins (the middle tick is zero, the dot the expected result); bars share one scale, so a longer bar is a bigger swing. Tap a line for its legs, live progress and the math. Bets on the same number are one line, and a middle landing (shown beside it) is left out of the section totals. The ring is the chance right now (its tick is where it started).</div>
+    <div class="col" style="gap:8px">${VIEW === "pick" ? `${pickHead()}${picks.map(pickRow).join("") || `<div class="tiny muted">No open pick to follow yet.</div>`}`
+      : secs.map((sec) => `${secHead(sec)}${sec.units.map((u) => (u.kind === "group" ? groupRow(u) : betRow(u))).join("")}`).join("")}</div>
+    <div class="tiny muted">${VIEW === "pick" ? "Each line is one pick across every bet it is in. It runs from what those bets lose if the pick misses to what they are worth if it hits (their other legs still have to land); the dot is their expected result now, and bars share one scale. Tap a pick for its live progress and the bets it sits in, each with how much rides on this pick. The ring is the pick's chance right now." : `Each line runs from what the bet loses to what it wins (the middle tick is zero, the dot the expected result); bars share one scale, so a longer bar is a bigger swing. Tap a line for its legs, live progress and the math. Bets on the same number are one line, and a middle landing (shown beside it) is left out of the section totals. The ring is the chance right now (its tick is where it started).`}</div>
   </div>`;
 }
