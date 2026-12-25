@@ -927,8 +927,10 @@ def _settled_finals(gids):
             _PICK_READ.update({g: time.time() for g in ask})
         return set(gids) - set(waiting())
     except Exception as e:
-        # Dec 25 audit: every watcher logged "RuntimeError" here (Dec 24-25, each new watcher's first final), so the
-        # rebuild it guards was asked for games already graded; the message says which call fails (no keys or bodies in it)
+        # the message says which call fails (no keys or bodies in it). Note (Dec 25 midday audit): the "RuntimeError: quota"
+        # and "started a rebuild run (grade finals)" lines at the top of every job's log come from the "Engine self-test"
+        # step (test_build's mocks), not from the watcher: read the "Pull, build, publish" step's lines only
+        # (the nightly Dec 25 audit took them for a real Firestore failure).
         log(f"watch: pick status not read ({type(e).__name__}: {str(e)[:120]})")
         return set()
 
