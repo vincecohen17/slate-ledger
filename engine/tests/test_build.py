@@ -1413,9 +1413,9 @@ def test_arb_sweep():
     assert not any(C.BOOKS[b].get("kind") == "dfs" for b in C.ARB_SWEEP_BOOKS)
     due = R._due_sweep
     assert due("basketball_nba", 8, 40, 16) and due("basketball_nba", 23.9, 200, 9999) and due("americanfootball_nfl", 5, 30, 20)
-    assert not due("basketball_nba", 8, 40, 14)            # swept 14 minutes ago
+    assert not due("basketball_nba", 8, 40, 9)             # swept 9 minutes ago (every 10 since Dec 25)
     assert not due("basketball_nba", 8, 10, 9999)          # a full pull 10 minutes ago covers it
-    assert not due("basketball_nba", 2.5, 40, 40)          # inside 3 h the normal clock is already 10-15 minutes
+    assert due("basketball_nba", 2.5, 40, 40) and not due("basketball_nba", 0.2, 40, 40)   # Dec 25: inside 3 h too, not in the last 15 min
     assert due("basketball_nba", 25, 300, 300)             # Dec 24: the sweep reaches 36 h now (the next day's slate overnight)
     assert not due("basketball_nba", 37, 300, 300)         # past 36 h: the board has no props to merge into yet
     assert not due("basketball_ncaab", 8, 300, 300)        # leagues with almost no arbs on the record are left out
@@ -2280,6 +2280,55 @@ def test_fast_pass_reads_bovada_pages_for_watched_games():
         FB.books, BV.get, BV.GAP = keep_books, keep_get, 1.0
 
 
+def test_sharp_books_refresh_between_full_pulls():
+    """Dec 25 (Vince: "updating pinnacle and sharp books more frequently and consistently so that we will have more accurate and
+    quick edges"). Between full pulls the fair for a game 3-36 h out was 45 min to 4 h old (props) and 30 min to 2 h (lines) while
+    his venues' prices were swept every 15 min, so a sharp move showed late and a venue's fresh price was judged against a stale
+    fair. Now: (1) the prop sweep carries the sharp books too (Pinnacle, BetOnline, LowVig: still 10 books = 1 unit a market),
+    every 10 minutes, inside 3 h as well; (2) a sharp lines sweep re-pulls h2h / spreads / totals from the sharp books and his
+    sportsbooks (under 10 books = 3 credits a sport) whenever a sport's lines are over 5 minutes old and its full pull is not
+    due, merged into the cached lines; its own day budget, and the full pull's clock, history and closes are untouched."""
+    import run as R
+    from datetime import datetime, timezone
+    assert {"pinnacle", "betonlineag", "lowvig"} <= set(C.ARB_SWEEP_BOOKS) and len(C.ARB_SWEEP_BOOKS) <= 10      # one unit a market
+    assert C.ARB_SWEEP_MIN == 10 and C.ARB_SWEEP_HRS == (0.25, 36)
+    assert R._due_sweep("basketball_nba", 20, 200, 11) and not R._due_sweep("basketball_nba", 20, 200, 9)
+    assert R._due_sweep("basketball_nba", 1.5, 12, 999) and not R._due_sweep("basketball_nba", 1.5, 8, 999)
+    # sharp lines sweep
+    assert {"pinnacle", "circasports", "betonlineag", "lowvig"} <= set(C.SHARP_LINES_BOOKS) and len(C.SHARP_LINES_BOOKS) <= 10
+    assert all(b in C.BOOKS for b in C.SHARP_LINES_BOOKS) and not any(C.BOOKS[b].get("kind") == "dfs" for b in C.SHARP_LINES_BOOKS)
+    due = R._due_sharp_lines
+    assert due(8, 20, 6) and due(30, 100, 9999) and due(0.5, 6, 9999)
+    assert not due(8, 20, 4)            # swept 4 minutes ago
+    assert not due(8, 3, 9999)          # a full pull 3 minutes ago covers it
+    assert not due(40, 300, 300)        # first game past 36 h: the slow clock is enough
+    now = datetime(2026, 12, 25, 15, 0, tzinfo=timezone.utc)            # 7 AM Pacific, Dec 25
+    st = {"sharpLines": {"day": "2026-12-24", "used": 7000}}
+    assert R._sl_room(st, now) == C.SHARP_LINES_DAY_MAX                  # a new Pacific day, a new budget
+    R._sl_spend(st, now, 300); assert st["sharpLines"] == {"day": "2026-12-25", "used": 300} and R._sl_room(st, now) == C.SHARP_LINES_DAY_MAX - 300
+    # merging a sweep into the cached lines: swept books' markets replaced, every other book and game kept, new games added
+    mk = lambda k, price: {"key": k, "outcomes": [{"name": "H", "price": price}, {"name": "A", "price": 2.0}]}
+    old = [{"id": "g1", "commence_time": "2026-12-25T20:00:00Z", "bookmakers": [
+              {"key": "pinnacle", "last_update": "2026-12-25T14:00:00Z", "markets": [mk("h2h", 1.80), mk("totals", 1.9)]},
+              {"key": "kalshi", "last_update": "2026-12-25T14:00:00Z", "markets": [mk("h2h", 1.85)]}]},
+           {"id": "g2", "commence_time": "2026-12-27T20:00:00Z", "bookmakers": [{"key": "pinnacle", "markets": [mk("h2h", 1.5)]}]}]
+    new = [{"id": "g1", "commence_time": "2026-12-25T20:00:00Z", "bookmakers": [
+              {"key": "pinnacle", "last_update": "2026-12-25T14:58:00Z", "markets": [mk("h2h", 1.70)]},
+              {"key": "bovada", "last_update": "2026-12-25T14:57:00Z", "markets": [mk("h2h", 1.74)]}]},
+           {"id": "g3", "commence_time": "2026-12-25T23:00:00Z", "bookmakers": [{"key": "pinnacle", "markets": [mk("h2h", 2.1)]}]}]
+    out = R._merge_lines(old, new)
+    by = {e["id"]: {b["key"]: b for b in e["bookmakers"]} for e in out}
+    assert set(by) == {"g1", "g2", "g3"}
+    pin = {m["key"]: m["outcomes"][0]["price"] for m in by["g1"]["pinnacle"]["markets"]}
+    assert pin == {"h2h": 1.70, "totals": 1.9} and by["g1"]["pinnacle"]["last_update"] == "2026-12-25T14:58:00Z"    # new price, its own time
+    # told which markets the sweep asked for, a swept book's market it no longer answers with is dropped, not kept looking fresh
+    by2 = {b["key"]: b for b in R._merge_lines(old, new, ["h2h", "spreads", "totals"])[0]["bookmakers"]}
+    assert [m["key"] for m in by2["pinnacle"]["markets"]] == ["h2h"] and by2["kalshi"]["markets"][0]["outcomes"][0]["price"] == 1.85
+    assert by["g1"]["kalshi"]["markets"][0]["outcomes"][0]["price"] == 1.85 and "bovada" in by["g1"]              # not swept: kept
+    assert by["g2"]["pinnacle"]["markets"][0]["outcomes"][0]["price"] == 1.5                                       # a game the sweep did not return
+    assert R._merge_lines(None, new) == new and R._merge_lines(old, []) == old and R._merge_lines(old, None) == old
+
+
 def test_overnight_scan_covers_the_next_slate_and_a_refused_watcher_moves_on():
     """Dec 24, 12:11 AM (Vince: "12-6 am has the most arb ... no notifs since like 5 hrs ago"). Two causes found. (1) The minute
     scan and the arb sweep looked 24 h ahead; with no NBA on Dec 24 the Christmas games (33+ h out) were not watched at all on the
@@ -2289,7 +2338,7 @@ def test_overnight_scan_covers_the_next_slate_and_a_refused_watcher_moves_on():
     import arbscan as AS
     import run as R
     import fastbooks as FB
-    assert AS.AHEAD_H == 36 and C.ARB_SWEEP_HRS == (3, 36)
+    assert AS.AHEAD_H == 36 and C.ARB_SWEEP_HRS[1] == 36
     def quote(book, kind, over, under):
         return {"book": book, "name": book.title(), "kind": kind, "venue": True, "stale": False,
                 "prices": {"Over": {"cost": over, "am": 100, "nid": "a"}, "Under": {"cost": under, "am": 100, "nid": "b"}}}
@@ -2300,7 +2349,7 @@ def test_overnight_scan_covers_the_next_slate_and_a_refused_watcher_moves_on():
     w = AS.watch([], [doc("xmas", "2026-12-25T17:00:00Z"), doc("far", "2026-12-25T21:00:00Z")], "2026-12-24T08:00:00Z")      # 33 h and 37 h out
     assert {x["w"]["g"] for x in w} == {"xmas"}, {x["w"]["g"] for x in w}
     assert R._due_sweep("basketball_nba", 33, 999, 999) and not R._due_sweep("basketball_nba", 37, 999, 999)
-    assert not R._due_sweep("basketball_nba", 2, 999, 999) and not R._due_sweep("basketball_nba", 33, 999, 5)
+    assert not R._due_sweep("basketball_nba", 0.1, 999, 999) and not R._due_sweep("basketball_nba", 33, 999, 5)
     # the hand-over rule
     now = 1_000_000.0
     assert R._reroll_due(451, 60, [], now) and R._reroll_due(451, R.REROLL_S, [now - 600], now)

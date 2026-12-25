@@ -1401,6 +1401,42 @@ def _due_sweep(sport, hrs, age, age_a):
     return sport in C.ARB_SWEEP_SPORTS and lo < hrs <= hi and min(age, age_a) > C.ARB_SWEEP_MIN
 
 
+def _due_sharp_lines(hrs, age, age_s):
+    """is a sharp lines sweep due for a sport? hrs = to its first game, age = minutes since its full lines pull, age_s = since
+    its last sweep. Only asked when the full pull is not due."""
+    return hrs <= C.SHARP_LINES_HRS and min(age, age_s) > C.SHARP_LINES_MIN
+
+
+def _sl_room(st, now):
+    """credits the sharp lines sweep may still spend this Pacific day"""
+    sw = st.get("sharpLines") or {}
+    return max(0, C.SHARP_LINES_DAY_MAX - (sw.get("used", 0) if sw.get("day") == _pt_day(now) else 0))
+
+
+def _sl_spend(st, now, credits):
+    sw = st.get("sharpLines") or {}
+    st["sharpLines"] = {"day": _pt_day(now), "used": (sw.get("used", 0) if sw.get("day") == _pt_day(now) else 0) + credits}
+
+
+def _merge_lines(old, new, markets=()):
+    """a sharp lines sweep laid over a sport's cached lines (lists of events): the swept books' markets replace their old ones,
+    every other book, market and game stays, games the cache did not have are added. markets = the market keys the sweep asked
+    for: a swept book that answered without one of them no longer offers it, so its old copy goes (it would look fresh)."""
+    if not old:
+        return new or old
+    if not new:
+        return old
+    fresh, out = {e["id"]: e for e in new}, []
+    for e in old:
+        n = fresh.pop(e["id"], None)
+        if n and markets:
+            swept = {b["key"] for b in n.get("bookmakers", [])}
+            e = dict(e, bookmakers=[dict(b, markets=[m for m in b.get("markets", []) if m["key"] not in markets]) if b["key"] in swept else b
+                                    for b in e.get("bookmakers", [])])
+        out.append(_merge_event(e, n) if n else e)
+    return out + list(fresh.values())
+
+
 def _pt_day(now):
     return (now - timedelta(hours=8)).strftime("%Y-%m-%d")
 
@@ -1648,12 +1684,36 @@ def auto():
             soon[s] = sorted(evs, key=lambda e: e["commence_time"])
             log(f"close fallback: {C.label(s)} had no events listed, {len(evs)} cached games start within {C.CLOSE_WINDOW_MIN} min")
     # game lines: one call per sport
+    sl_used = n_sl = 0
     for s, evs in soon.items():
         hrs = (datetime.fromisoformat(evs[0]["commence_time"].replace("Z", "+00:00")) - NOW).total_seconds() / 3600
         age = _age_min(st["lines"].get(s))
         close = paid and hrs * 60 <= C.CLOSE_WINDOW_MIN and age > C.CLOSE_STALE_MIN
         hot_due = hot_ok and s in hot_lines and age > _limit(C.HOT_STALE, max(0, hot_lines[s]))
         if not (close or hot_due or _due_lines(hrs, age, active or force, bg, P["min_lines_age"])):
+            # sharp lines sweep: the sharp books and his sportsbooks only, between full pulls (3 credits a sport)
+            if paid and not close_only and not s.endswith("_winner") and _sl_room(st, NOW) > sl_used and \
+                    st.get("usedToday", 0) < C.HOT_DAY_SHARE * _paced_cap(P, st, plan_key) and \
+                    _due_sharp_lines(hrs, age, _age_min(st.setdefault("linesS", {}).get(s))):
+                try:
+                    used0 = api.used_run
+                    fresh = api.odds(s, C.GAME_MARKETS, None, bookmakers=C.SHARP_LINES_BOOKS,
+                                     commenceTimeTo=iso(NOW + timedelta(hours=C.SHARP_LINES_HRS)))
+                    sl_used += api.used_run - used0
+                    try:
+                        prev = json.load(open(RAW(f"lines_{s}.json")))
+                    except Exception:
+                        prev = None
+                    if prev:                    # nothing cached yet: the full pull builds the board, not a sharp-only one
+                        cache_put(f"lines_{s}.json", _merge_lines(prev, fresh, C.GAME_MARKETS))
+                        n_sl += 1
+                    st["linesS"][s] = iso(NOW)
+                except BudgetExceeded as e:
+                    errors.append(f"budget stop ({e})")
+                    break
+                except (APIError, RuntimeError) as e:
+                    errors.append(f"sharp lines {s}: {e}")
+                    st["linesS"][s] = iso(NOW)
             continue
         try:
             data = api.odds(s, C.GAME_MARKETS, C.GAME_REGIONS, commenceTimeTo=horizon)
@@ -1667,6 +1727,9 @@ def auto():
         save_raw(s, "lines", data)
         st["lines"][s] = iso(NOW)
         pulled.append(f"{C.label(s)} lines")
+    if n_sl or sl_used:
+        _sl_spend(st, NOW, sl_used)
+        pulled.append(f"sharp lines {n_sl} sports ({sl_used} credits, {_sl_room(st, NOW)} left today)")
     # event markets (alternates, periods, every prop): paid plan only
     if P["props"]:
         queue = []

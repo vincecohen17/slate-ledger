@@ -97,6 +97,18 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
 - Take orders (Edges > "Take orders" tab, `site/js/views/takes.js`, Dec 14): resting orders on the person-to-person exchanges
   (Novig, ProphetX, Kalshi, Polymarket US) that beat the sharp no-vig fair now, from S.edges (no model / estimated fairs, fairWeight 2+,
   edge under 25 pts), ranked by expected $ at the size on offer (capped $1k) or EV %; muted kinds stay listed with the record's reason; "Show the math" on each card loads the game's rows and lays out every book's price, vig, own no-vig split and weight in the fair (quotes carry w / nv / vig / wx from build._finish_line), the weighted average, any fairadj shift, the venue's all-in cost, edge, EV and expected $. Its record (Dec 15): methods.py "take" (exchange rows of the edge card, market-priced, kind line/prop, edge 2-25%, fw 2+ where logged) and "take_kept" (not muted; edge card rows carry fw / av / mu from Dec 15) with byVenue / bySize / byKind, shown at the top of the tab and on the Methods board. Dec 15 first read: 1,097 games ROI -2.0% (t -1.0); Novig / ProphetX about even, Kalshi -16%, game lines -13% (t -2.0), 5%+ +8% (t 0.8).
+- Sharp books between full pulls (Dec 25, Vince: "updating pinnacle and sharp books more frequently and consistently"). Before: a game 3-36 h
+  out had its prop fair refreshed every 30 min to 4 h and its line fair every 15 min to 2 h (site open / closed clocks), while his venues' prices
+  were swept every 15 min, so a sharp move showed late and fresh venue prices were judged against an old fair. Now (1) the prop sweep
+  (config ARB_SWEEP_*) also names Pinnacle, BetOnline and LowVig (10 books, still 1 unit a market), runs every ARB_SWEEP_MIN 10 minutes and
+  from 15 minutes before the start out to 36 h (ARB_SWEEP_HRS (0.25, 36), was 3 h); (2) sharp lines sweep (config SHARP_LINES_*, run._due_sharp_lines
+  / _sl_room / _sl_spend / _merge_lines): in every auto run, a sport with a game inside 36 h whose full lines pull is not due and whose lines are
+  over 5 min old gets h2h / spreads / totals from Pinnacle, Circa, Betfair, Matchbook, LowVig, BetOnline, Bovada, DraftKings and FanDuel by name
+  (9 books = 3 credits a sport against 12), merged into latest/raw/lines_<sport>.json (a swept book's market it no longer answers with is
+  dropped); refresh_state linesS / sharpLines {day, used}, SHARP_LINES_DAY_MAX 8k credits a Pacific day, only under HOT_DAY_SHARE. No snapshot
+  is saved and st.lines is untouched, so closes, market histories and arb-leg ages are as before. Log: "sharp lines N sports (c credits, r left
+  today)". Not done: the run itself takes 10-16 minutes, which is now the floor on how fast a sharp move reaches the board; the steam
+  scanner (main lines, every 5 min inside 6 h) is still the only sub-run path, and props have none.
 - DK Predictions and FanDuel Predicts fee (Dec 25, from Vince's slips): both apps show the sister sportsbook's implied price and add a flat
   2 cents a $1 contract (FanDuel Predicts $0.96 on 48.08 contracts at 50c, $0.74 on 36.76 at 66c; DK Predictions 54% cost 56c, 87% cost 89c,
   36% cost 38c). oddsmath.pred2c_fee, config books draftkings / fanduel "fee": "pred2c": their costs, edges, arb and middle legs, re-checks and

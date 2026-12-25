@@ -270,11 +270,22 @@ EVENT_BOOKS = ["pinnacle", "betfair_ex_eu", "novig", "prophetx", "kalshi", "poly
 # full pulls take that far out. Leagues: where the arb record has them (NBA 38 a day at 3%+, NFL 5, NHL 1; college under 1).
 # Dec 23 (Vince): Fliff takes no single picks, so it is never an arb leg (finder, minute scan) and the sweep does not pull it.
 ARB_SKIP = ("fliff",)
-ARB_SWEEP_BOOKS = [k for k in EVENT_BOOKS if k in ("bovada", "novig", "prophetx", "kalshi", "polymarket_us", "draftkings", "fanduel")]
+# Dec 25 (Vince: "updating pinnacle and sharp books more frequently and consistently"): the sweep carries the sharp books that price
+# props too (Pinnacle, BetOnline, LowVig), so the fair moves with them between full pulls: 10 books, still 1 unit a market.
+ARB_SWEEP_BOOKS = [k for k in EVENT_BOOKS if k in ("bovada", "novig", "prophetx", "kalshi", "polymarket_us", "draftkings", "fanduel",
+                                                   "pinnacle", "betonlineag", "lowvig")]
 ARB_SWEEP_SPORTS = ("basketball_nba", "americanfootball_nfl", "icehockey_nhl")
-ARB_SWEEP_HRS = (3, 36)        # to 36 h since Dec 24 (as far as full pulls carry props): the next slate's props overnight, also across an off day
-ARB_SWEEP_MIN = 15
+ARB_SWEEP_HRS = (0.25, 36)     # to 36 h since Dec 24 (as far as full pulls carry props); from 15 min before the start since Dec 25 (was 3 h)
+ARB_SWEEP_MIN = 10             # Dec 25: was 15
 ARB_SWEEP_DAY_MAX = 35_000     # credits a Pacific day (refresh_state sweep {day, used})
+
+# Sharp lines sweep (Dec 25): game lines (h2h / spreads / totals) from the sharp books and his sportsbooks, by name (under 10 books
+# = 1 unit a market, 3 credits a sport against 12 for a full pull), for any sport with a game inside SHARP_LINES_HRS whose lines are
+# over SHARP_LINES_MIN old when its full pull is not due. Merged into the cached lines; the exchanges are read from their own books.
+SHARP_LINES_BOOKS = ["pinnacle", "circasports", "betfair_ex_eu", "matchbook", "lowvig", "betonlineag", "bovada", "draftkings", "fanduel"]
+SHARP_LINES_HRS = 36
+SHARP_LINES_MIN = 5
+SHARP_LINES_DAY_MAX = 8_000    # credits a Pacific day (refresh_state sharpLines {day, used})
 
 # Every market The Odds API offers per sport (event endpoint), from its betting-markets catalog.
 # Usage counts only the markets a game actually returns, so asking for everything costs nothing extra.
