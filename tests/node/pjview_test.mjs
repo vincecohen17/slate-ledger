@@ -77,3 +77,24 @@ assert.equal(lastStart({ legs: [{ commence: "2026-01-01T18:00:00Z" }, { gameId: 
 assert.equal(lastStart({ commence: "2026-01-03T00:00:00Z" }), "2026-01-03T00:00:00Z");
 assert.equal(lastStart({}), "");
 console.log("pjview ok");
+
+// the spread of the total result (the Range tile's histogram): bars from worst to best with an edge at zero
+{
+  const { histOf, quantOf } = await import("../../site/js/pjview.js");
+  const dist = [[-30, 0.1], [-10, 0.3], [0, 0.1], [5, 0.3], [20, 0.15], [60, 0.05]];
+  const H = histOf(dist, -30, 60, 30);
+  assert.equal(H.length, 30);
+  near(H.reduce((s, b) => s + b.p, 0), 1);
+  assert.ok(H.every((b) => b.x1 <= 1e-9 || b.x0 >= -1e-9), "no bar straddles zero");
+  near(H[0].l, 0); near(H.at(-1).l + H.at(-1).w, 100);
+  near(H.filter((b) => b.x1 <= 1e-9).reduce((s, b) => s + b.p, 0), 0.4);          // the losing side holds the losing chance
+  near(Math.max(...H.map((b) => b.h)), 1);                                        // the tallest bar is full height
+  near(H.at(-1).p, 0.05);                                                         // the best case lands in the last bar
+  assert.equal(histOf(dist, 5, 5).length, 0);                                     // a locked result: nothing to draw
+  assert.equal(histOf([], -1, 1).length, 0);
+  assert.ok(histOf([[1, 0.5], [3, 0.5]], 1, 3, 10).every((b) => b.x0 >= 0));      // all gain: every bar on the gain side
+  assert.ok(histOf([[-3, 0.5], [-1, 0.5]], -3, -1, 10).every((b) => b.x1 <= 0));
+  near(quantOf(dist, 0.25), -10); near(quantOf(dist, 0.5), 0); near(quantOf(dist, 0.75), 5); near(quantOf(dist, 0.99), 60);
+  assert.equal(quantOf([], 0.5), 0);
+  console.log("pjview hist ok");
+}
