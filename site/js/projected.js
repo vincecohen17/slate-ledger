@@ -5,8 +5,9 @@
 // (spreads and moneylines). An arb can't win both legs; a middle can. Each linked group gets one consistent set of
 // outcomes, so the range, the chance to finish up and the hedge math are exact.
 import { S } from "./store.js";
-import { esc, money, prob, am, fmtTime, mktName, bookLogo, headshot, teamLogo, odds, oddsTxt, oddsTxtP } from "./util.js";
-import { betMath, byFirstStart, firstStart } from "./pjmath.js";
+import { esc, money, prob, am, fmtTime, mktName, bookLogo, headshot, teamLogo, odds, oddsTxt, oddsTxtP, TZ, todayPT } from "./util.js";
+import { betMath, byFirstStart, firstStart, lastStart } from "./pjmath.js";
+import { unitsOf, sections, barOf, scaleOf } from "./pjview.js";
 import { settleProfit } from "./promo.js";
 import { sitText } from "./views/live.js";
 import { pOver, pOverRow } from "./dist.js";
@@ -519,7 +520,26 @@ const pctUp = (x) => (x > 0.995 && x < 0.99995 ? ">99%" : x < 0.005 && x > 0.000
 // price taken, its break-even, the fair when logged, where the chance now comes from (each leg of a parlay), and the
 // expected-value sum. Open state is kept across the card's minute-by-minute re-renders.
 const OPEN_MATH = new Set();
-if (typeof document !== "undefined") document.addEventListener("toggle", (ev) => { const d = ev.target; if (d?.dataset?.pjm) { if (d.open) OPEN_MATH.add(d.dataset.pjm); else OPEN_MATH.delete(d.dataset.pjm); } }, true);
+// The card's views (Dec 24): by settle day, by game, or biggest swing first; each bet one line that opens. The view and
+// the open rows are kept across the card's minute-by-minute re-renders (the view for the session).
+const VIEWS = [["day", "By day"], ["game", "By game"], ["swing", "Biggest swing"]];
+let VIEW = "day";
+try { const v = sessionStorage.getItem("sl.pjview"); if (VIEWS.some(([k]) => k === v)) VIEW = v; } catch { /* no storage here: the default view */ }
+const OPEN_ROW = new Set();
+if (typeof document !== "undefined") {
+  document.addEventListener("toggle", (ev) => {
+    const d = ev.target;
+    if (d?.dataset?.pjm) { if (d.open) OPEN_MATH.add(d.dataset.pjm); else OPEN_MATH.delete(d.dataset.pjm); }
+    if (d?.dataset?.pjr) { if (d.open) OPEN_ROW.add(d.dataset.pjr); else OPEN_ROW.delete(d.dataset.pjr); }
+  }, true);
+  document.addEventListener("click", (ev) => {
+    const t = ev.target?.closest?.("[data-pjv]");
+    if (!t || !VIEWS.some(([k]) => k === t.dataset.pjv)) return;
+    VIEW = t.dataset.pjv;
+    try { sessionStorage.setItem("sl.pjview", VIEW); } catch { /* the view still changes for this page */ }
+    window.dispatchEvent(new Event("hashchange"));          // the app re-renders the screen it is on
+  });
+}
 const fairTxt = (p) => p >= 0.9995 ? "100% (won)" : p <= 0.0005 ? "0% (lost)" : oddsTxtP(p);
 function mathFold(r, fmt) {
   if (r.push || r.p == null) return "";
@@ -530,6 +550,9 @@ function mathFold(r, fmt) {
   return `<details class="fold pj-math" data-pjm="${esc(id)}" ${OPEN_MATH.has(id) ? "open" : ""}><summary><span>Fair now <b class="num">${esc(fairTxt(r.p))}</b> <span class="tiny">· break-even ${(m.be * 100).toFixed(1)}%</span></span><span class="tiny">the math</span></summary>
     <div class="fold-b">${price}${m.rows.map((x) => `<div class="pjm-r"><span class="k">${esc(x.k)}</span><b class="num">${esc(x.v)}</b>${x.n ? `<span class="n">${esc(x.n)}</span>` : ""}</div>`).join("")}</div></details>`;
 }
+
+const ptDay = (iso) => (iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: TZ }) : "");
+const dayName = (d, today) => (!d ? "Date not known" : d === today ? "Today" : new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" }));
 
 export function projectedCard({ items, title, fmt = money, units = false, settledToday = 0, dayOf = null, today = null }) {
   const rows = items.map((b) => project(b, b.promoId ? S.promos.get(b.promoId) : null, units)).filter(Boolean);
@@ -544,6 +567,65 @@ export function projectedCard({ items, title, fmt = money, units = false, settle
   rows.sort((a, b) => order(a.b, b.b));          // by each bet's earliest leg, soonest first (Dec 22)
   // range bar: worst to best with the projection marked
   const span = (s.best - s.worst) || 1, at = (x) => Math.max(0, Math.min(100, (x - s.worst) / span * 100));
+  // the views: every bet (or linked group) one line, grouped by settle day / game, or listed by swing
+  const now = today || todayPT();
+  const meta = (b) => ({ day: (dayOf ? dayOf(b) : ptDay(lastStart(b, startOf))) || "", start: firstStart(b, startOf),
+    games: [...new Set(betLegs(b).map((l) => l.gameId).filter(Boolean))] });
+  const U = unitsOf(rows, meta), M = scaleOf(U), secs = sections(U, VIEW);
+  const sg = (x) => { const t = fmt(x); return /^[+-]/.test(t) || !(x > 0.004) ? t : `+${t}`; };
+  const tone = (x) => (x > 0.004 ? "pos" : x < -0.004 ? "neg" : "");
+  const noun = (n) => `${n} ${units ? "pick" : "bet"}${n === 1 ? "" : "s"}`;
+  const bar = (u) => { const { l, r, e } = barOf(u, M), n1 = Math.min(r, 50), p0 = Math.max(l, 50);
+    return `<span class="pj-swb"><i class="n" style="left:${l.toFixed(1)}%;width:${Math.max(0, n1 - l).toFixed(1)}%"></i><i class="p" style="left:${p0.toFixed(1)}%;width:${Math.max(0, r - p0).toFixed(1)}%"></i><i class="z"></i><b style="left:${e.toFixed(1)}%"></b></span>`; };
+  const swing = (u) => `<span class="pj-sw"><span class="num ${tone(u.worst)}">${sg(u.worst)}</span>${bar(u)}<span class="num ${tone(u.best)}">${sg(u.best)}</span><span class="pj-rev">exp. <b class="num ${tone(u.ev)}">${sg(u.ev)}</b></span></span>`;
+  const dayTag = (u) => (VIEW === "swing" ? `<b>${esc(dayName(u.day, now))}</b> · ` : "");      // in the flat list each line says when it settles
+  const when = (b, live) => (live ? ` · <span class="pill live">● live</span>` : gameState(b.gameId) ? "" : firstStart(b, startOf) ? ` · ${fmtTime(firstStart(b, startOf))}` : "");
+  const payTxt = (b, r) => (units ? `${b.units}u to win ${fmt(r.win)}` : `${money(b.stake)} to win ${money(r.win)}`);
+  // what a ticket showed before: each leg's live progress, the hedge for a parlay down to one leg, the math
+  const body = (r) => { const b = r.b, legs = r.srcs.filter((x) => x.leg), multi = legs.length > 1;
+    return `<div class="pj-legs">${legs.map((x) => {
+      const lst = gameState(x.leg.gameId);
+      return `<div class="pj-leg">${legImg(x.leg, 26)}<div class="col" style="gap:3px;min-width:0">
+        ${multi ? `<span class="small ellip">${esc(x.leg.label || "")}${lst ? ` <span class="tiny muted">· ${lst.away?.score ?? ""}–${lst.home?.score ?? ""} ${esc(sitText(lst, x.leg.league || b.league))}</span>` : ""}</span>`
+          : lst ? `<span class="tiny muted">${lst.away?.score ?? ""}–${lst.home?.score ?? ""} ${esc(sitText(lst, b.league))}</span>` : ""}
+        ${progressHtml(progress(x.leg, x))}</div></div>`;
+    }).join("")}</div>${!units && multi ? hedgeHtml(b, r, legs) : ""}${mathFold(r, fmt)}`; };
+  const chance = (r) => { const was = r.b.fairAtLog ?? r.b.fair, d = r.p != null && was != null ? r.p - was : null, cls = r.p == null ? "" : r.p >= 0.6 ? "pos" : r.p <= 0.35 ? "neg" : "mid";
+    return { cls, html: `<span class="pj-rc" title="chance now${was != null ? ` (was ${prob(was)})` : ""}">${r.push ? `<span class="pill">push</span>` : ring(r.p, was, cls)}
+      ${d != null && Math.abs(d) >= 0.03 ? `<span class="tiny ${d > 0 ? "pos" : "neg"}">${d > 0 ? "▲" : "▼"} ${Math.round(Math.abs(d) * 100)}</span>` : ""}</span>` }; };
+  const betRow = (u) => { const r = u.rows[0], b = r.b, legs = r.srcs.filter((x) => x.leg), multi = legs.length > 1, c = chance(r);
+    const live = r.srcs.some((x) => /live/.test(x.src)), pg = live && legs.length === 1 ? progress(legs[0].leg, legs[0]) : null;
+    return `<details class="pj-row ${c.cls ? `tk-${c.cls}` : ""}" data-pjr="${esc(u.key)}" ${OPEN_ROW.has(u.key) ? "open" : ""}><summary>
+        <span class="pj-ven">${bookLogo(b.venue || "any", b.venueName || b.venue || "", 28)}</span>
+        <span class="pj-rn"><b class="ellip">${multi ? `${legs.length}-leg parlay${b.label ? `: ${esc(b.label)}` : ""}` : esc(b.label || b.selection)}</b>
+          <span class="tiny muted ellip">${dayTag(u)}${[b.am != null ? `<b class="num">${esc(oddsTxt(b.am))}</b>` : "", b.venueName ? esc(b.venueName) : ""].filter(Boolean).join(" · ")}${when(b, live)}</span>
+          ${pg ? `<span class="tiny ellip">${esc(pg.text)}</span>` : ""}</span>
+        ${c.html}${swing(u)}</summary>
+      <div class="pj-body">${body(r)}</div></details>`; };
+  const groupRow = (u) => { const same = u.best - u.worst < 0.005, live = u.rows.some((r) => r.srcs.some((x) => /live/.test(x.src)));
+    const kind = u.locked ? `<span class="pill s">locked</span>` : u.worst >= -0.005 ? `<span class="pill s">no loss</span>` : `<span class="pill">not locked</span>`;
+    const also = u.also.map((g) => ` · <b class="num ${tone(g.pay)}">${sg(g.pay)}</b> if it lands ${esc(g.label)} (${g.p < 0.005 ? "<1%" : prob(g.p)})`).join("");
+    return `<details class="pj-row pj-grp ${u.worst >= -0.005 ? "tk-pos" : "tk-mid"}" data-pjr="${esc(u.key)}" ${OPEN_ROW.has(u.key) ? "open" : ""}><summary>
+        <span class="pj-ven pj-two">${u.rows.slice(0, 2).map((r) => bookLogo(r.b.venue || "any", r.b.venueName || r.b.venue || "", 20)).join("")}</span>
+        <span class="pj-rn"><b class="ellip">${esc(u.name)}</b>
+          <span class="tiny muted ellip">${dayTag(u)}${u.rows.length} ${units ? "picks" : "bets"} on the same number${when(u.rows[0].b, live)}</span></span>
+        <span class="pj-rc">${kind}</span>
+        ${u.locked ? `<span class="pj-sw one"><span><b class="num ${tone(u.worst)}">${sg(u.worst)}</b>${same ? " either way" : ` to <b class="num ${tone(u.best)}">${sg(u.best)}</b>`}<span class="muted">${also}</span></span></span>`
+          : `${swing(u)}${also ? `<span class="pj-sw one tiny muted"><span>also${also}</span></span>` : ""}`}</summary>
+      <div class="pj-body"><div class="pj-lr">${u.regions.map((g) => `<span class="pj-lc"><span class="tiny muted">${esc(g.label)} · ${prob(g.p)}</span><b class="num ${g.pay >= 0 ? "pos" : "neg"}">${fmt(g.pay)}</b></span>`).join("")}</div>
+        ${u.rows.map((r) => { const b = r.b, c = chance(r); return `<div class="pj-gb"><span class="pj-ven">${bookLogo(b.venue || "any", b.venueName || b.venue || "", 24)}</span>
+          <span class="pj-rn"><b class="ellip">${esc(b.label || b.selection)}</b><span class="tiny muted ellip">${[b.am != null ? `<b class="num">${esc(oddsTxt(b.am))}</b>` : "", payTxt(b, r), b.venueName ? esc(b.venueName) : ""].filter(Boolean).join(" · ")}</span></span>${c.html}</div>${body(r)}`; }).join("")}</div></details>`; };
+  const secHead = (sec) => {
+    let name = "Biggest swing first", sub = "";
+    if (VIEW === "day") name = dayName(sec.key, now);
+    else if (VIEW === "game") {
+      const g = sec.key && sec.key !== "*" ? S.games.get(sec.key) || S.liveGames.get(sec.key) : null, st = g ? gameState(sec.key) : null, b0 = sec.units[0]?.rows[0]?.b || {};
+      name = sec.key === "*" ? "Across games" : g ? `${g.away} @ ${g.home}` : (sec.key && b0.matchup) || "Other";
+      sub = st ? `${st.away?.score ?? ""}–${st.home?.score ?? ""} ${sitText(st, g?.league || b0.league)}` : sec.start ? `${dayName(ptDay(sec.start), now)} ${fmtTime(sec.start)}` : "";
+    }
+    return `<div class="pj-sec"><div class="h"><b>${esc(name)}</b>${sub ? `<span class="tiny muted">${esc(sub)}</span>` : ""}</div>
+      <div class="tiny muted">${noun(sec.n)} · ${units ? fmt(sec.staked).replace(/^\+/, "") : money(sec.staked)} staked · projected <b class="num ${tone(sec.ev)}">${sg(sec.ev)}</b> · worst <b class="num ${tone(sec.worst)}">${sg(sec.worst)}</b> · best <b class="num ${tone(sec.best)}">${sg(sec.best)}</b></div></div>`;
+  };
   return `<div class="card col pj" style="gap:12px">
     <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><b>${esc(title)}</b>
       <span class="tiny muted">${s.live ? `<span class="pill live">● ${s.live} in play</span> ` : ""}${(() => {
@@ -561,31 +643,8 @@ export function projectedCard({ items, title, fmt = money, units = false, settle
         : `<div class="pj-range"><span class="z" style="left:${at(0)}%"></span><b style="left:${at(s.ev)}%"></b></div>
         <div class="row tiny" style="justify-content:space-between"><span class="${s.worst >= 0 ? "pos" : "neg"}">${fmt(s.worst)} worst case</span><span class="pos">${fmt(s.best)} best case</span></div>`}</div>
     </div>
-    ${s.links.length ? `<div class="col" style="gap:6px">${s.links.map((L) => `<div class="pj-link"><b>${esc(L.name)}</b> <span class="tiny muted">· ${L.rows.length} bets on the same number, counted together · expected <b class="num ${L.regions.reduce((a2, g) => a2 + g.p * g.pay, 0) >= 0 ? "pos" : "neg"}">${fmt(L.regions.reduce((a2, g) => a2 + g.p * g.pay, 0))}</b> for the group</span>
-      <div class="pj-lr">${L.regions.filter((g) => g.p > 0.0005).map((g) => `<span class="pj-lc"><span class="tiny muted">${esc(g.label)} · ${prob(g.p)}</span><b class="num ${g.pay >= 0 ? "pos" : "neg"}">${fmt(g.pay)}</b></span>`).join("")}</div></div>`).join("")}</div>` : ""}
-    <div class="col" style="gap:8px">${rows.map((r) => {
-      const b = r.b, st = gameState(b.gameId), was = b.fairAtLog ?? b.fair, d = r.p != null && was != null ? r.p - was : null;
-      const legs = r.srcs.filter((x) => x.leg), multi = legs.length > 1;
-      const live = r.srcs.some((x) => /live/.test(x.src)), cls = r.p == null ? "" : r.p >= 0.6 ? "pos" : r.p <= 0.35 ? "neg" : "mid", tk = cls ? `tk-${cls}` : "";
-      const pay = units ? `${b.units}u to win ${fmt(r.win)}` : `${money(b.stake)} to win ${money(r.win)}`;
-      return `<div class="pj-tk ${tk}">
-        <div class="pj-hd">
-          <span class="pj-ven">${bookLogo(b.venue || "any", b.venueName || b.venue || "", 30)}</span>
-          <div class="col" style="gap:2px;min-width:0"><b class="ellip">${multi ? `${legs.length}-leg parlay` : esc(b.label || b.selection)}</b>
-            <span class="tiny muted ellip">${r.link ? `<span class="pill s" title="counted together with the other bets on ${esc(r.link.name)}">linked</span> ` : ""}${b.am != null ? `<b class="num">${odds(b.am)}</b> · ` : ""}${pay}${b.venueName ? ` · ${esc(b.venueName)}` : ""}${live ? ` · <span class="pill live">● live</span>` : st ? "" : firstStart(b, startOf) ? ` · ${fmtTime(firstStart(b, startOf))}` : ""}</span></div>
-          <div class="pj-rc" title="chance now${was != null ? ` (was ${prob(was)})` : ""}">${r.push ? `<span class="pill">push</span>` : ring(r.p, was, cls)}
-            ${d != null && Math.abs(d) >= 0.03 ? `<span class="tiny ${d > 0 ? "pos" : "neg"}">${d > 0 ? "▲" : "▼"} ${Math.round(Math.abs(d) * 100)}</span>` : ""}</div>
-          <div class="pj-ev"><span class="tiny muted">exp.</span><b class="num ${r.ev >= 0 ? "pos" : "neg"}">${fmt(r.ev)}</b></div>
-        </div>
-        <div class="pj-legs">${legs.map((x) => {
-          const lst = gameState(x.leg.gameId);
-          return `<div class="pj-leg">${legImg(x.leg, 26)}<div class="col" style="gap:3px;min-width:0">
-            ${multi ? `<span class="small ellip">${esc(x.leg.label || "")}${lst ? ` <span class="tiny muted">· ${lst.away?.score ?? ""}–${lst.home?.score ?? ""} ${esc(sitText(lst, x.leg.league || b.league))}</span>` : ""}</span>`
-              : lst ? `<span class="tiny muted">${lst.away?.score ?? ""}–${lst.home?.score ?? ""} ${esc(sitText(lst, b.league))}</span>` : ""}
-            ${progressHtml(progress(x.leg, x))}</div></div>`;
-        }).join("")}</div>${!units && multi ? hedgeHtml(b, r, legs) : ""}${mathFold(r, fmt)}
-      </div>`;
-    }).join("")}</div>
-    <div class="tiny muted">The ring is the chance right now (its tick is where it started); "Fair now" under each bet is that chance as a price, and opens the math. Player stats come from the live box score every minute; the dot on each bar is the projected finish, the line is what the bet needs.</div>
+    <div class="pj-views" role="tablist" aria-label="How the open bets are grouped">${VIEWS.map(([k, t]) => `<button type="button" class="chip sm ${k === VIEW ? "on" : ""}" data-pjv="${k}" role="tab" aria-selected="${k === VIEW}">${t}</button>`).join("")}</div>
+    <div class="col" style="gap:8px">${secs.map((sec) => `${secHead(sec)}${sec.units.map((u) => (u.kind === "group" ? groupRow(u) : betRow(u))).join("")}`).join("")}</div>
+    <div class="tiny muted">Each line runs from what the bet loses to what it wins (the middle tick is zero, the dot the expected result); bars share one scale, so a longer bar is a bigger swing. Tap a line for its legs, live progress and the math. Bets on the same number are one line, and a middle landing (shown beside it) is left out of the section totals. The ring is the chance right now (its tick is where it started).</div>
   </div>`;
 }

@@ -635,6 +635,14 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   break-even (risk ÷ (risk + win), so promos count), the fair when logged, the fair now with where it comes from (each leg of a parlay and
   their product), the expected-value sum and value now (expected ÷ money at risk). `site/js/pjmath.js` betMath / srcWords (no imports;
   node tests/node/pjmath_test.mjs) builds the rows, projected.js mathFold renders them (open state kept in OPEN_MATH across re-renders).
+  Views (Dec 24, Vince: "see what my most variable bets are ... split by day it settles on"; spec docs/superpowers/specs/2026-12-24-projected-card-views-design.md):
+  the card has three buttons, By day (default) | By game | Biggest swing (projected.js VIEW, kept in sessionStorage sl.pjview; a click re-renders through
+  a hashchange event). `site/js/pjview.js` (no imports; node tests/node/pjview_test.mjs) turns the projected rows into units (unitsOf: a bet, or every bet
+  on the same number folded into one line: locked / no loss / not locked; a result under 5% likely, a middle landing, is listed beside it as "also" and
+  left out of the swing), sections (by settle day = gameDay, else the Pacific day of pjmath lastStart; by game, multi-game bets under "Across games"; or
+  one list by swing = best minus worst) and the swing bar (barOf / scaleOf: zero in the middle, one scale for the card). Each unit is a closed
+  <details class="pj-row"> (open rows kept in OPEN_ROW) whose body is the old ticket (legs, live progress, hedge, the math); section headers give bets,
+  staked, projected, worst and best (sums of the rows', so a middle landing is not in them while the Range tile on top still counts it).
   Order (Dec 22, Vince): the card lists bets by their earliest leg's start (pjmath.js firstStart / byFirstStart: the soonest leg, a leg with
   no start taking its game's; bets with no known start last), and each row shows that time; it had sorted on the bet's own start.
 - Polymarket US on the direct books, the fast loop and the shadow orders (Dec 17, evening). Its gateway (gateway.polymarket.us, no key; a probe
