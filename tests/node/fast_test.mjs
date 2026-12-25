@@ -125,4 +125,15 @@ console.log("fast tests passed");
   assert.deepEqual(got.map((o) => !!o.confirmed), [true, false, false, true, false]);
   assert.equal(got[0].why.length, 1); assert.equal(got[0].moving, true);
 }
+// a passed re-check says where each sportsbook price came from: the book's own page, or the feed's copy (check it first)
+{
+  const { verNote } = await import("../../site/js/fast.js");
+  const legs = [{ name: "Novig", exch: true }, { name: "Bovada", exch: false }];
+  const own = verNote({ legs, verified: { ok: true, legs: [{}, { own: true }] } });
+  assert.deepEqual([own.own, own.feed], [["Bovada"], []]); assert.equal(own.text, "Bovada read from its own page");
+  const feed = verNote({ legs, verified: { ok: true, legs: [{}, { bookAge: 1 }] } });
+  assert.deepEqual(feed.feed, ["Bovada"]); assert.ok(feed.text.includes("feed's copy") && feed.text.includes("check it in the app first"));
+  assert.equal(verNote({ legs: [legs[0], legs[0]], verified: { ok: true, legs: [{}, {}] } }).text, "");       // two exchanges: nothing to add
+  assert.equal(verNote({ legs, verified: { ok: false, legs: [] } }).text, ""); assert.equal(verNote(null).text, "");
+}
 console.log("fast scan ok");

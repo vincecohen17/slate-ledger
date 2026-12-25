@@ -8,7 +8,7 @@ import { makersHtml, bindMakers } from "./makers.js";
 import { takesHtml, bindTakes, takeItems } from "./takes.js";
 import { teasersHtml } from "./teasers.js";
 import { tabOf, slugOf } from "../nav.js";
-import { legEv, valueLeg } from "../fast.js";
+import { legEv, valueLeg, verNote } from "../fast.js";
 
 const F = { league: "All", type: "All", min: 0.015, venue: "All", logic: "All", tab: "opps" };
 // each tab has its own link (#/bet/arbs, #/bet/edges, ...) so a phone alert or a bookmark lands on it

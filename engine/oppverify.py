@@ -30,6 +30,7 @@ RECHECK_MIN = 8           # a key verified this recently keeps its stamp
 MIN_ARB, MIN_MIDDLE = 0.01, 0.02      # only what could alert (alerts.py minArb / minMiddle defaults) is worth a credit
 VERIFY_MIN_ARB = 0.003    # an arb still has to lock at least this much at the re-pulled prices
 # reasons a fresh re-pull answers; the others (proxy venue, suspect, thin, bad check-in record, moving market) stay
+BV_PAGES = 12             # Bovada game pages read per run (one a game, a second apart; no credits)
 FRESH_WHY = ("seen on one pull so far", "our prices are ", "hasn't updated this price", "Polymarket US size not read")
 
 
@@ -176,6 +177,56 @@ def _poly_first(o, gw, now):
     return {"profit": round(p, 4), "at": now.isoformat(), "ok": False, "why": why, "legs": legs, "src": "book"}
 
 
+def _own_quote(l, outs):
+    """(quote, why) for a Bovada leg at the price on Bovada's own page, found by its outcome id. No quote = the page no
+    longer shows this bet: the id is gone, or it sits at another number (the line moved)"""
+    name = l.get("name") or "Bovada"
+    x = (outs or {}).get(str(l.get("bsid")))
+    if not x or not x.get("dec") or x["dec"] <= 1:
+        return None, f"{name} no longer lists it (read from its own page)"
+    if x.get("pt") is not None and l.get("point") is not None and abs(abs(x["pt"]) - abs(l["point"])) > 0.01:
+        return None, f"{name} moved its line to {abs(x['pt']):g} (read from its own page)"
+    cost = M.all_in_prob(M.implied_from_decimal(x["dec"]), (C.BOOKS.get(l["book"]) or {}).get("fee"))
+    return {"book": l["book"], "cost": round(cost, 4), "am": M.american_from_prob(cost), "avail": None, "bookAge": 0, "own": True}, ""
+
+
+def _bovada_first(o, read, cache, now, tally):
+    """a pair with a Bovada leg, before any feed credit (Dec 25): the feed's copy of a Bovada price can be minutes behind
+    Bovada while its time says just read, so the leg is priced from Bovada's own game page (bovada.read, by the outcome id
+    the leg carries). Returns (own, verdict): own = {leg index: quote from the page}; verdict = a failed check when the pair
+    no longer pays with Bovada at its real price (no credit, no re-check slot), else None (go on: the other legs still get
+    their re-check, with Bovada's price taken from `own`). A page that can't be read gives ({}, None): the feed as before"""
+    import bovada
+    own = {}
+    for i, l in enumerate(o["legs"]):
+        if l.get("book") != "bovada" or not l.get("bsid") or not l.get("vl"):
+            continue
+        path = bovada.path_of(l["vl"])
+        if not path or (path not in cache and len(cache) >= BV_PAGES):
+            continue
+        outs = read(l["vl"], cache)
+        if path not in cache:
+            cache[path] = outs
+        if outs is None:
+            tally["unread"] = tally.get("unread", 0) + 1
+            continue
+        q, why = _own_quote(l, outs)
+        tally["boardN"] = tally.get("boardN", 0) + 1
+        if q is None or abs(q["cost"] - 1 / l["dec"]) > 0.005:
+            tally["boardOff"] = tally.get("boardOff", 0) + 1
+        if q is None:
+            return {}, {"at": now.isoformat(), "ok": False, "why": why, "legs": [], "src": "page"}
+        own[i] = q
+    if not own:
+        return {}, None
+    quotes = [own.get(i) or {"book": l["book"], "cost": round(1 / l["dec"], 4), "am": l.get("am"), "avail": l.get("avail")}
+              for i, l in enumerate(o["legs"])]
+    ok, nums, why = judge(o, quotes)
+    if ok:
+        return own, None
+    return own, dict(nums, at=now.isoformat(), ok=False, why=why + " (Bovada read from its own page)", legs=quotes, src="page")
+
+
 def _size_ok(o, quotes):
     """(ok, why) on size: every exchange leg must say how much it fills, and the pair must take $50+ in all"""
     from opps import THIN
@@ -213,9 +264,18 @@ def age_line(name, age):
 
 
 def age_notes(legs):
-    """the lines for an arb's sportsbook legs whose re-pulled price is old (exchange legs are read from their own books)"""
-    return [age_line(l.get("name") or l["book"], l["bookAge"]) for l in legs or []
-            if (C.BOOKS.get(l.get("book")) or {}).get("kind") == "book" and l.get("bookAge") is not None and l["bookAge"] > OLD_MIN]
+    """the lines for an arb's sportsbook legs: read from the book's own page (Dec 25), or a re-pulled feed price that is old
+    (exchange legs are read from their own books)"""
+    out = []
+    for l in legs or []:
+        if (C.BOOKS.get(l.get("book")) or {}).get("kind") != "book":
+            continue
+        name = l.get("name") or l["book"]
+        if l.get("own"):
+            out.append(f"{name} read from its own page.")
+        elif l.get("bookAge") is not None and l["bookAge"] > OLD_MIN:
+            out.append(age_line(name, l["bookAge"]))
+    return out
 
 
 def judge(o, quotes):
@@ -240,8 +300,9 @@ def judge(o, quotes):
     return True, {"ev": round(ev, 4), "worst": round(1 - S, 4)}, ""
 
 
-def run(opps, sport_of, data_dir, now, key=None, log=print, api=None, gw=None):
-    """Re-check the best candidates; stamps o['verified'] and fixes o['why'] / o['confirmed'] in place. Returns n checked."""
+def run(opps, sport_of, data_dir, now, key=None, log=print, api=None, gw=None, page=None, own=True):
+    """Re-check the best candidates; stamps o['verified'] and fixes o['why'] / o['confirmed'] in place. Returns n checked.
+    page: reads a Bovada game page (bovada.read; tests pass their own); own False (cfg bovadaDirect false) never asks it"""
     key = key or os.environ.get("ODDS_API_KEY")
     if not opps or not (key or api):
         return 0
@@ -253,7 +314,11 @@ def run(opps, sport_of, data_dir, now, key=None, log=print, api=None, gw=None):
     if api is None:
         from api import OddsAPI
         api = OddsAPI(key, max_credits=max(0, VERIFY_DAY_MAX - st["credits"]))
-    n = npm = nbook = 0
+    n = npm = nbook = npage = 0
+    pages, bv = {}, st.setdefault("bv", {})          # one page a game a run; bv: the day's page-against-feed tally
+    if own and page is None:
+        import bovada
+        page = bovada.read
     import polydepth
     gw = gw or polydepth.Gateway(max_calls=PM_MAX + VERIFY_MAX * 2 + 4, log=log)
     for o in candidates(opps):
@@ -263,6 +328,18 @@ def run(opps, sport_of, data_dir, now, key=None, log=print, api=None, gw=None):
         if prev and (now - datetime.fromisoformat(prev["at"])).total_seconds() < keep * 60:
             _apply(o, prev)
             continue
+        mine = {}
+        if own and page:
+            try:
+                mine, ver = _bovada_first(o, page, pages, now, bv)
+            except Exception as e:
+                mine, ver = {}, None
+                bv["err"] = bv.get("err", 0) + 1
+            if ver:                 # settled on Bovada's own page: no credit, no re-check slot
+                npage += 1
+                seen[k] = ver
+                _apply(o, ver)
+                continue
         if o["kind"] == "arb" and any(l.get("book") == "polymarket_us" and l.get("pm") for l in o["legs"]):
             if npm >= PM_MAX:
                 o.setdefault("why", []).append("not re-checked yet (more on the board than one run checks)")
@@ -295,6 +372,14 @@ def run(opps, sport_of, data_dir, now, key=None, log=print, api=None, gw=None):
         st["credits"] += api.used_run - before
         n += 1
         quotes = [match_leg(payload, l, o.get("player"), now) for l in o["legs"]]
+        for i, q in mine.items():       # Bovada at its own page's price; the feed's fresh copy is only counted against it
+            fq = quotes[i]
+            bv["feedN"] = bv.get("feedN", 0) + 1
+            if fq is None or abs(fq["cost"] - q["cost"]) > 0.005:
+                bv["feedOff"] = bv.get("feedOff", 0) + 1
+                if fq is not None and fq.get("bookAge") is not None and fq["bookAge"] < 2:
+                    bv["feedOffFresh"] = bv.get("feedOffFresh", 0) + 1         # off while the feed's own time said under 2 min
+            quotes[i] = q
         _poly_books(payload, o, quotes, gw, log)
         ok, nums, why = judge(o, quotes)
         if ok:
@@ -307,9 +392,13 @@ def run(opps, sport_of, data_dir, now, key=None, log=print, api=None, gw=None):
         json.dump(st, open(fn, "w"), separators=(",", ":"))
     except Exception:
         pass
-    if n or nbook:
+    if n or nbook or npage:
         log(f"opp verify: {n} re-checked live, {sum(1 for o in opps if (o.get('verified') or {}).get('ok'))} still there; "
             f"{nbook} of {npm} Polymarket pairs dropped on its own book (no money where they locked); {st['credits']} credits today")
+    if pages or bv.get("unread"):
+        log(f"opp verify: Bovada {sum(1 for v in pages.values() if v is not None)} of {len(pages)} page(s) read, {npage} pair(s) dropped "
+            f"at its own price; today its page differed from the board on {bv.get('boardOff', 0)} of {bv.get('boardN', 0)} legs and "
+            f"from the feed's re-pull on {bv.get('feedOff', 0)} of {bv.get('feedN', 0)} ({bv.get('feedOffFresh', 0)} with a feed time under 2 min)")
     return n
 
 
@@ -321,6 +410,10 @@ def _apply(o, ver):
         for l, q in zip(o["legs"], ver.get("legs") or []):
             if q:
                 l.update(am=q["am"], dec=round(1 / q["cost"], 4), avail=q.get("avail"), bookAge=q.get("bookAge"), age=0)
+                if q.get("own"):
+                    l["own"] = True             # read from the sportsbook's own page, not the feed's copy
+                else:
+                    l.pop("own", None)
                 if q.get("availSrc"):
                     l["availSrc"] = q["availSrc"]
         S = sum(1 / l["dec"] for l in o["legs"])

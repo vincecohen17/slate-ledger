@@ -376,7 +376,7 @@ def venue_ids(pe, prices=None, o=None):
     """a venue's own ids for one price, carried onto edges and arb legs so the price can be re-read from the venue and its
     bet slip opened without matching anything: Kalshi kt ("TICKER:yes"), Novig nid (+ onid, the other outcome's id: its best
     bid is this side's ask), ProphetX lid (its bet-slip line id)"""
-    out = {k: pe[k] for k in ("kt", "nid", "lid", "pm") if pe.get(k)}
+    out = {k: pe[k] for k in ("kt", "nid", "lid", "pm", "bsid") if pe.get(k)}      # bsid: Bovada's outcome id (its own page, Dec 25)
     if pe.get("nid") and prices and len(prices) == 2:
         opp = next((x for k, x in prices.items() if k != o), None) or {}
         if opp.get("nid"):

@@ -616,6 +616,79 @@ def test_opp_verify_rechecks_live():
     assert V.candidates([c]) == []
 
 
+def test_opp_verify_reads_bovada_own_page():
+    # Dec 25 (Vince: "the bovada rechecks aren't accurate ... off by a decent chunk"): the feed's copy of a Bovada price can
+    # lag Bovada by minutes while saying it was just read. The full run's re-check now prices a Bovada leg from Bovada's
+    # own page (by its outcome id) and says which it used
+    import oppverify as V, config as C2
+    from datetime import datetime, timezone
+    import tempfile, os, json
+    now = datetime(2026, 12, 25, 12, 0, tzinfo=timezone.utc)
+    assert C2.venue_ids({"bsid": "111", "kt": "T:yes"}) == {"kt": "T:yes", "bsid": "111"}          # the id rides on arb legs
+    link = "https://www.bovada.lv/sports/football/nfl/a-b-202612251300"
+    o = {"kind": "arb", "key": "k1", "gameId": "g1", "player": "A Player", "market": "player_reception_yds", "profit": 0.025, "score": 0.025,
+         "why": ["seen on one pull so far"], "legs": [
+             {"book": "novig", "name": "Novig", "exch": True, "market": "player_reception_yds", "side": "Over", "point": 49.5, "dec": 2.1, "am": 110},
+             {"book": "bovada", "name": "Bovada", "exch": False, "market": "player_reception_yds", "side": "Under", "point": 49.5, "dec": 2.0,
+              "am": 100, "bsid": "111", "vl": link, "bookAge": 3.0}],
+         "stakes": [0.49, 0.51]}
+    def pay(under):
+        return {"bookmakers": [
+            {"key": "novig", "markets": [{"key": "player_reception_yds", "last_update": "2026-12-25T11:59:30Z", "outcomes": [
+                {"name": "Over", "description": "A Player", "point": 49.5, "price": 2.1, "bet_limit": 300}]}]},
+            {"key": "bovada", "markets": [{"key": "player_reception_yds", "last_update": "2026-12-25T11:59:40Z", "outcomes": [
+                {"name": "Under", "description": "A Player", "point": 49.5, "price": under}]}]}]}
+    class Api:
+        used_run = 0
+        def __init__(self, p): self.p = p
+        def event_odds(self, *a, **k):
+            self.used_run += 1
+            return self.p
+    def fresh(k):
+        return dict(o, key=k, legs=[dict(l) for l in o["legs"]], why=list(o["why"]))
+    d = tempfile.mkdtemp(); os.makedirs(os.path.join(d, "latest"))
+    calls = []
+    def page(outs):
+        def read(l, cache=None):
+            calls.append(l)
+            return outs
+        return read
+    # 1. the feed still says even money, Bovada's page says -125: failed on the page, no credit spent, and it says where from
+    a, api = fresh("k1"), Api(pay(2.0))
+    V.run([a], {"g1": "americanfootball_nfl"}, d, now, api=api, page=page({"111": {"dec": 1.8, "am": "-125", "pt": 49.5}}))
+    v = a["verified"]
+    assert not v["ok"] and v["src"] == "page" and api.used_run == 0 and not a["confirmed"], v
+    assert "Bovada now -125" in v["why"] and "own page" in v["why"], v["why"]
+    # 2. the feed's copy is the stale one the other way (says 1.9, the page says 2.0): the page wins, the leg says own
+    b, api = fresh("k2"), Api(pay(1.9))
+    V.run([b], {"g1": "americanfootball_nfl"}, d, now, api=api, page=page({"111": {"dec": 2.0, "am": "+100", "pt": None}}))
+    assert b["verified"]["ok"] and b["confirmed"] and b["legs"][1].get("own") is True and b["legs"][1]["bookAge"] == 0, b["verified"]
+    assert b["verified"]["legs"][1]["own"] is True and not b["verified"]["legs"][0].get("own")
+    # 3. the same outcome id at another number: the line moved, this bet is gone
+    c, api = fresh("k3"), Api(pay(2.0))
+    V.run([c], {"g1": "americanfootball_nfl"}, d, now, api=api, page=page({"111": {"dec": 2.0, "am": "+100", "pt": 51.5}}))
+    assert not c["verified"]["ok"] and "moved its line to 51.5" in c["verified"]["why"] and api.used_run == 0
+    # 4. the id is off the page: gone
+    e, api = fresh("k4"), Api(pay(2.0))
+    V.run([e], {"g1": "americanfootball_nfl"}, d, now, api=api, page=page({"999": {"dec": 2.0}}))
+    assert not e["verified"]["ok"] and "no longer lists it" in e["verified"]["why"] and api.used_run == 0
+    # 5. the page can't be read from this runner: the feed re-check as before, and the leg is not called own
+    f, api = fresh("k5"), Api(pay(2.0))
+    V.run([f], {"g1": "americanfootball_nfl"}, d, now, api=api, page=page(None))
+    assert f["verified"]["ok"] and not f["legs"][1].get("own") and api.used_run == 1
+    # 6. switched off (cfg bovadaDirect false): the page is never asked
+    n0 = len(calls)
+    g, api = fresh("k6"), Api(pay(2.0))
+    V.run([g], {"g1": "americanfootball_nfl"}, d, now, api=api, page=page({"111": {"dec": 1.5}}), own=False)
+    assert g["verified"]["ok"] and len(calls) == n0
+    # the day's tally says how often the page and the feed's fresh copy disagreed (case 2: 1 of 1 compared)
+    st = json.load(open(os.path.join(d, "latest", "oppverify_state.json")))
+    assert st["bv"]["feedN"] == 1 and st["bv"]["feedOff"] == 1 and st["bv"]["boardN"] >= 4 and st["bv"]["boardOff"] >= 1, st["bv"]
+    # the alert and the card say which it was
+    assert V.age_notes(b["legs"]) == ["Bovada read from its own page."]
+    assert V.age_notes(f["legs"]) == []            # a feed price under 5 min old: nothing added, as before
+
+
 def test_nfl_qb_carries_from_own_starts():
     import model_nfl
     m = object.__new__(model_nfl.NFL)

@@ -129,6 +129,16 @@ export function liveRef(line, o, links) {
 }
 
 // An arb leg's own expected value at our fair (its all-in price against the sharp no-vig chance), or null without a fair.
+// what a passed re-check actually read (Dec 25): a sportsbook leg priced from the book's own page says so; one priced from
+// the feed's copy says to check it, because that copy can be minutes behind the book while its time says just read
+export function verNote(o) {
+  const L = (o && o.verified && o.verified.legs) || [], legs = (o && o.legs) || [];
+  const own = legs.filter((l, i) => L[i] && L[i].own).map((l) => l.name);
+  const feed = legs.filter((l, i) => !l.exch && L[i] && !L[i].own).map((l) => l.name);
+  return { own, feed, text: [own.length ? `${own.join(" and ")} read from its own page` : "",
+    feed.length ? `${feed.join(" and ")}'s price is the feed's copy, which can lag: check it in the app first` : ""].filter(Boolean).join(". ") };
+}
+
 export const legEv = (l) => (l && l.fair != null && l.dec ? l.fair * l.dec - 1 : null);
 // The one leg that carries the value: its EV is 2%+ and no other leg's is. -1 when both or neither do.
 export function valueLeg(legs, min = 0.02) {

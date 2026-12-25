@@ -898,6 +898,18 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   priced this way, and the page is read from wherever the pass runs (GitHub runners until the box is set up again).
   Vince was shown a Bovada terms notice mentioning bots the same evening (cause unknown; these reads carry no account, cookie
   or sign-in and come from other addresses than his phone). If Bovada objects or blocks, turn bovadaDirect off.
+- Arb re-checks read Bovada's own page (Dec 25, Vince: "the bovada rechecks aren't accurate ... off by a decent chunk usually"). The full
+  run's re-check (oppverify) took a Bovada leg from a fresh feed pull and the card said "re-checked live: both prices were there", but the
+  feed's copy of a Bovada price can be behind Bovada while its own time says just read. Arb legs now carry bsid (config.venue_ids) and
+  oppverify._bovada_first prices each Bovada leg from its game page before any credit (bovada.read by the outcome id; BV_PAGES 12 games
+  a run, a second apart): a pair that no longer pays at Bovada's real price, a line that moved or a bet that is gone fails there (verdict
+  src "page", why ends "(Bovada read from its own page)", no re-check slot); one that holds goes on to the feed re-check for the other
+  leg with Bovada's price kept from the page (leg own: true, bookAge 0). A page that can't be read: the feed as before, and the card says
+  so (fast.js verNote: "Bovada read from its own page" or "Bovada's price is the feed's copy, which can lag: check it in the app first";
+  alerts add the own-page line through oppverify.age_notes). cfg bovadaDirect: false turns it off. Evidence is counted as it runs:
+  oppverify_state bv {boardN, boardOff, feedN, feedOff, feedOffFresh (off while the feed's time was under 2 min), unread} and the log
+  line "opp verify: Bovada n of m page(s) read ...": read those before trusting or blaming the feed's times. Not built: Bovada's own
+  prices laid over every Bovada quote on the board (only re-check candidates are read).
 - Quiet night before an off day (Dec 24, 12:11 AM; Vince: "12-6 am has the most arb ... no notifs since like 5 hrs ago"). Everything
   was running (board runs, the watcher, the scan every minute, Bovada pages read with no refusal; last alerts 7:03-7:15 PM on the
   late NBA games). Two causes. (1) arbscan.AHEAD_H and config.ARB_SWEEP_HRS looked 24 h ahead: with no NBA on Dec 24, the Christmas

@@ -2298,7 +2298,12 @@ def publish(game_docs, prop_docs, status, stamp):
             import oppverify
             sport_of = {g["id"]: g.get("sport") for g in game_docs}
             sport_of.update({p["id"]: p.get("sport") for p in prop_docs if p.get("sport")})
-            oppverify.run(opp_list, sport_of, DATA_DIR, NOW, log=log)
+            try:
+                import alerts as _al
+                bv_own = (_al._cfg(DATA_DIR) or {}).get("bovadaDirect") is not False
+            except Exception:
+                bv_own = True
+            oppverify.run(opp_list, sport_of, DATA_DIR, NOW, log=log, own=bv_own)
             try:        # the record counts what passed this check, not what only looked confirmed on the board
                 import oppreport
                 oppreport.arb_checked(DATA_DIR, opp_list, NOW)
