@@ -136,4 +136,12 @@ console.log("fast tests passed");
   assert.equal(verNote({ legs: [legs[0], legs[0]], verified: { ok: true, legs: [{}, {}] } }).text, "");       // two exchanges: nothing to add
   assert.equal(verNote({ legs, verified: { ok: false, legs: [] } }).text, ""); assert.equal(verNote(null).text, "");
 }
+// a leg read from the sportsbook's page says which of its markets the price is from
+{
+  const { bookWhere } = await import("../../site/js/fast.js");
+  assert.equal(bookWhere({ bvg: "Passing Props", bvm: "Alternate Passing Touchdowns - J Q (BUF)", bvo: "To Record 2+ Passing Touchdowns" }),
+    "Passing Props \u203a Alternate Passing Touchdowns - J Q (BUF) \u203a To Record 2+ Passing Touchdowns");
+  assert.equal(bookWhere({ bvm: "Total Assists - A (DEN)", bvo: "Under" }), "Total Assists - A (DEN) \u203a Under");
+  assert.equal(bookWhere({ bvo: "Under" }), ""); assert.equal(bookWhere(null), "");
+}
 console.log("fast scan ok");

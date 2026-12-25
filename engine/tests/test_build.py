@@ -724,6 +724,29 @@ def test_policy_dec25_rules():
     assert P.reason({"edge": 0.04, "book": "novig", "main": True}) == "Exchange take under 5%"             # a game line at an exchange
 
 
+def test_bovada_leg_says_which_market():
+    # Dec 25: Bovada listed "2+ passing touchdowns" at -120 in its Alternate market while its over / under 1.5 was -165; the
+    # card said only "Over 1.5", Vince looked at the other market and the re-check looked wrong. A leg read from the page now
+    # carries the group, market and outcome names Bovada shows
+    import bovada as BV, oppverify as V, arbscan as AS
+    doc = [{"events": [{"id": "e1", "description": "A @ B", "displayGroups": [
+        {"id": "g1", "description": "Passing Props", "markets": [
+            {"id": "m2", "description": "Alternate Passing Touchdowns - J Quarterback (BUF)", "status": "O", "outcomes": [
+                {"id": "20", "description": "To Record 2+ Passing Touchdowns", "status": "O", "price": {"decimal": "1.833333", "american": "-120"}}]}]}]}]}]
+    outs = BV.outcomes(doc)
+    assert outs["20"]["mkt"] == "Alternate Passing Touchdowns - J Quarterback (BUF)" and outs["20"]["grp"] == "Passing Props" and outs["20"]["desc"] == "To Record 2+ Passing Touchdowns"
+    q, why = V._own_quote({"book": "bovada", "name": "Bovada", "bsid": "20", "point": 1.5}, outs)
+    assert q["own"] and q["bvm"].startswith("Alternate Passing Touchdowns") and q["bvo"] == "To Record 2+ Passing Touchdowns" and q["bvg"] == "Passing Props"
+    assert V.where_line({"name": "Bovada", **{k: q[k] for k in ("bvg", "bvm", "bvo")}}) == \
+        "On Bovada: Passing Props > Alternate Passing Touchdowns - J Quarterback (BUF) > To Record 2+ Passing Touchdowns"
+    assert V.where_line({"name": "Bovada"}) == "" and V.where_line({"name": "Bovada", "bvm": "Total Assists - A (DEN)", "bvo": "Under"}) == "On Bovada: Total Assists - A (DEN) > Under"
+    leg = {"book": "bovada", "name": "Bovada", "dec": 1.8, "am": -125}
+    V._apply({"kind": "arb", "legs": [leg], "why": []}, {"ok": True, "profit": 0.02, "at": "2026-12-25T12:00:00+00:00", "legs": [q]})
+    assert leg["own"] and leg["bvm"] == q["bvm"] and leg["bvo"] == q["bvo"]
+    assert AS.where_of(outs["20"]) == {"bvg": "Passing Props", "bvm": "Alternate Passing Touchdowns - J Quarterback (BUF)", "bvo": "To Record 2+ Passing Touchdowns"}
+    assert AS.where_of(None) == {} and AS.where_of({"dec": 2.0}) == {}
+
+
 def test_nfl_qb_carries_from_own_starts():
     import model_nfl
     m = object.__new__(model_nfl.NFL)
@@ -2042,7 +2065,7 @@ def test_bovada_own_prices_against_the_feed():
             {"id": "2518494152", "description": "Under", "price": {"decimal": "3.100", "american": "+210", "handicap": "5.5"}},
             {"id": "999", "description": "Suspended", "price": {}}]}]}]}]}]
     outs = BV.outcomes(doc)
-    assert set(outs) == {"2518494153", "2518494152"} and outs["2518494152"] == {"dec": 3.1, "am": "+210", "pt": 5.5, "desc": "Under"}, outs
+    assert set(outs) == {"2518494153", "2518494152"} and outs["2518494152"] == {"dec": 3.1, "am": "+210", "pt": 5.5, "desc": "Under", "mkt": "Total Points - Caleb Martin (DAL)"}, outs      # mkt since Dec 25
     assert BV.outcomes({"weird": {"nest": [{"id": 7, "price": {"decimal": 2}}]}}) == {"7": {"dec": 2.0, "am": None, "pt": None, "desc": None}}
     ev = {"bookmakers": [{"key": "novig", "markets": [{"key": "player_points", "outcomes": [{"name": "Over", "price": 1.4, "sid": "2518494153"}]}]},
                          {"key": "bovada", "markets": [

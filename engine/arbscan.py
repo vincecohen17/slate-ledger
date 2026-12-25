@@ -175,7 +175,7 @@ def candidates(src, q, now_iso, bar=0.01, own=None):
         w, v = r.get("w"), (q or {}).get(r["k"])
         if not w or not isinstance(v, dict) or v.get("c") is None:
             continue
-        mine = False                # the other leg is Bovada and its page was read this pass or just before (own_pages)
+        mine, wh = False, {}        # the other leg is Bovada and its page was read this pass or just before (own_pages); wh: where it sits there
         ok = w.get("ok")
         if ok and ok in (q or {}):
             v2 = q[ok]
@@ -195,6 +195,7 @@ def candidates(src, q, now_iso, bar=0.01, own=None):
                     continue                                                    # its line moved: not this bet any more
                 oc, mine = round(1 / o["dec"], 6), True
                 oam = _am_int(oc)
+                wh = where_of(o)
         tot = v["c"] + oc
         profit = 1 / tot - 1 if tot > 0 else 0
         if profit < bar:
@@ -211,7 +212,7 @@ def candidates(src, q, now_iso, bar=0.01, own=None):
                 "am": oam if oam is not None else _am_int(oc), "dec": round(1 / oc, 4), "vl": w.get("ovl"), **spec,
                 **({"fair": round(1 - r["f"], 4)} if r.get("f") is not None else {}),
                 **({"exch": True, **ids2} if w["ob"] in direct.VENUES else {"bsid": ids2["bsid"]} if ids2.get("bsid") else {}),
-                **({"avail": v2["av"]} if v2.get("av") is not None else {}), **({"own": True} if mine else {})}
+                **({"avail": v2["av"]} if v2.get("av") is not None else {}), **({"own": True, **wh} if mine else {})}
         avs = [x for x in ([v.get("av"), v2.get("av")] if both else [v.get("av")]) if x is not None]
         out.append({"k": r["k"], "kind": "arb", "at": now_iso, "profit": round(profit, 6), "av": min(avs) if avs else None, "both": both,
                     "gameId": w["g"], "league": w["lg"], "sport": w["sp"],
@@ -265,6 +266,12 @@ def recheck(cand, payload, bar, now=None):
             "why": "" if profit >= bar else f"{name} moved to {oc * 100:.1f}c: {profit * 100:+.1f}% now"}
 
 
+def where_of(o):
+    """the group, market and outcome names Bovada's page gives an outcome (bovada.outcomes), as leg fields bvg / bvm / bvo"""
+    o = o or {}
+    return {k: v for k, v in (("bvg", o.get("grp")), ("bvm", o.get("mkt")), ("bvo", o.get("desc"))) if v} if o.get("mkt") else {}
+
+
 def recheck_own(cand, outs, bar):
     """the same question answered from the sportsbook's own page (bovada.read: prices by its outcome id) instead of the feed's
     copy: no age, no credit. A page that shows the id at another number is a line that moved (not this bet any more)"""
@@ -276,7 +283,7 @@ def recheck_own(cand, outs, bar):
         return {"ok": False, "why": f"{name} moved its line to {abs(o['pt']):g}", "src": "own"}
     oc = round(1 / o["dec"], 6)
     profit = 1 / (cand["legs"][0]["cost"] + oc) - 1
-    return {"ok": profit >= bar, "profit": round(profit, 6), "oc": oc, "age": 0, "src": "own",
+    return {"ok": profit >= bar, "profit": round(profit, 6), "oc": oc, "age": 0, "src": "own", "where": where_of(o),
             "why": "" if profit >= bar else f"{name} moved to {oc * 100:.1f}c: {profit * 100:+.1f}% now"}
 
 
@@ -468,7 +475,7 @@ def run_watch(data_dir, now, arbs, api, log=print, gw=None):
                 ages[word] = ages.get(word, 0) + 1
             how = (f"{a['name']} and {b['name']} both read from their own books in the last minute." if c.get("both") else
                    f"{a['name']} read from its own book in the last minute. "
-                   + (f"{b['name']} read from its own page just now." if own else
+                   + (f"{b['name']} read from its own page just now." + (f" {oppverify.where_line({**b, **(v.get('where') or {})})}." if (v.get("where") or {}).get("bvm") else "") if own else
                       oppverify.age_line(b["name"], age) or f"{b['name']} re-checked just now.") + ("" if old else " Place the sportsbook leg first."))
             # where the value sits at our fair: one side at 2%+ and the other not = that leg alone is the +EV bet, the pair the lock
             evs = [None if l.get("fair") is None else l["fair"] / cost - 1 for l, cost in ((a, a["cost"]), (b, v["oc"]))]
@@ -485,7 +492,7 @@ def run_watch(data_dir, now, arbs, api, log=print, gw=None):
             # kept HIT_MIN minutes for the site (pre/arbsent): the pair with the other leg at the price just re-read
             st.setdefault("hits", []).append({**c, "profit": v["profit"], "verified": {"ok": True, "at": now_iso},
                                               "legs": [a, {**b, "cost": v["oc"], "dec": round(1 / v["oc"], 4), "am": _am_int(v["oc"]), "age": 0,
-                                                                     **({"bookAge": age} if age is not None else {}), **({"own": True} if own else {})}]})
+                                                                     **({"bookAge": age} if age is not None else {}), **({"own": True, **(v.get("where") or {})} if own else {})}]})
             if c["k"] in st.get("open", {}):
                 st["open"][c["k"]]["sent"] = True
                 if age is not None:             # how old the sportsbook's price was when the alert went: the record can then

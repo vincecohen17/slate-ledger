@@ -6,7 +6,7 @@ import { walletAll, accountName } from "../wallet.js";
 import { fundState } from "../arbfund.js";
 import { gameDay } from "./analysis.js";
 import { provenFor, kindOf } from "../proven.js";
-import { legEv } from "../fast.js";
+import { legEv, bookWhere } from "../fast.js";
 import { foundList } from "../found.js";
 import { accountOf } from "../wallet.js";
 
@@ -67,7 +67,7 @@ function arbCard(o) {
     : o.free ? `<span class="pill pos">no-risk middle +${((o.worst ?? 0) * 100).toFixed(1)}%</span>` : `<span class="pill s">middle · EV ${pct(o.ev)}</span>`;
   return `<a class="card td-arb" href="#/bet/arbs">
     <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap">${tag}<span class="tiny muted">${esc(o.league || "")} · ${esc(o.matchup || "")} · ${esc(fmtWhen(o.commence))}</span></div>
-    ${o.legs.map((l) => `<div class="td-leg">${bookLogo(l.book, l.name, 22)}<span class="ellip">${esc(l.label)}${legEv(l) != null ? ` <span class="tiny ${legEv(l) >= 0.005 ? "pos" : legEv(l) <= -0.005 ? "neg" : "muted"}">EV ${pct(legEv(l))}</span>` : ""}</span><b class="num">${odds(l.am)}</b></div>`).join("")}
+    ${o.legs.map((l) => `<div class="td-leg">${bookLogo(l.book, l.name, 22)}<span class="ellip">${esc(l.label)}${legEv(l) != null ? ` <span class="tiny ${legEv(l) >= 0.005 ? "pos" : legEv(l) <= -0.005 ? "neg" : "muted"}">EV ${pct(legEv(l))}</span>` : ""}</span><b class="num">${odds(l.am)}</b></div>${bookWhere(l) ? `<div class="tiny muted op-where">In the ${esc(l.name)} app: <b>${esc(bookWhere(l))}</b></div>` : ""}`).join("")}
     <div class="tiny muted">${o.verified?.ok ? `<span class="pos">✓ re-checked ${fmtTime(o.verified.at)}</span>` : o.scan ? `minute scan${o.why?.length ? `: check ${esc(o.legs.filter((l) => l.age == null).map((l) => l.name).join(" and "))}'s price first` : ", both read from their books just now"}` : "confirmed over several pulls"}${o.maxStake != null ? ` · fills about ${money(o.maxStake)}${o.kind === "arb" && o.maxProfit != null ? `, locks <b class="pos">${money(o.maxProfit)}</b>` : ""}` : ""}</div>
   </a>`;
 }

@@ -916,3 +916,6 @@ table.st th[data-dir="a"]::after { content: " ▲"; font-size: 9px; } table.st t
 .pjh-r .bar i.n { background: var(--neg); } .pjh-r .bar i.p { background: var(--pos); }
 .pj-hist + .pj-range { margin-top: 3px; }
 .op-when { margin-top: 4px; color: var(--muted); } .op-when b { color: var(--fg); font-weight: 600; }
+
+/* which market of the sportsbook an arb leg's price is from (Dec 25) */
+.op-where { display: block; margin-top: 2px; white-space: normal; overflow-wrap: anywhere; }

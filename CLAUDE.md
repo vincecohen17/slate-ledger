@@ -916,6 +916,17 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   oppverify_state bv {boardN, boardOff, feedN, feedOff, feedOffFresh (off while the feed's time was under 2 min), unread} and the log
   line "opp verify: Bovada n of m page(s) read ...": read those before trusting or blaming the feed's times. Not built: Bovada's own
   prices laid over every Bovada quote on the board (only re-check candidates are read).
+- Which Bovada market an arb leg is in (Dec 25, same morning). The own-page re-check agreed with the feed on 8 of 9 legs, and Vince's app
+  still showed another price: Josh Allen Over 1.5 pass TDs read -120 on the page and in the feed, -165 in his app. Mode bovprobe now also
+  writes latest/exch/bovada_trace.json (bovada.trace / markets_like / trace_opps: where each arb leg's outcome id sits on the page).
+  It showed the -120 is "Passing Props > Alternate Passing Touchdowns - Josh Allen (BUF) > To Record 2+ Passing Touchdowns" (open),
+  while the app's over / under 1.5 is a second market at -165: Bovada lists the same bet in two markets at two prices, the feed files
+  both under one key, and the card only said "Over 1.5". Most Bovada arb legs sit in these Alternate / Milestones markets
+  ("70+ Rushing Yards", "1+ Receptions"). bovada.outcomes now keeps mkt / grp per outcome; a leg read from the page carries
+  bvg / bvm / bvo (oppverify._own_quote, arbscan.where_of for the minute scan), shown on the arb card and Today's arb rows as
+  "In the app: <group> > <market> > <outcome>" (fast.js bookWhere) and in arb alerts (oppverify.where_line). Only legs whose page
+  was read carry it. Unknown: whether Bovada limits or prices the Alternate markets differently per account. (The card's
+  "Bovada read from its own page" note was missing from the first deploy that morning: the template edit was never written.)
 - Quiet night before an off day (Dec 24, 12:11 AM; Vince: "12-6 am has the most arb ... no notifs since like 5 hrs ago"). Everything
   was running (board runs, the watcher, the scan every minute, Bovada pages read with no refusal; last alerts 7:03-7:15 PM on the
   late NBA games). Two causes. (1) arbscan.AHEAD_H and config.ARB_SWEEP_HRS looked 24 h ahead: with no NBA on Dec 24, the Christmas

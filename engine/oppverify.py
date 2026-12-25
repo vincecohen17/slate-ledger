@@ -187,7 +187,15 @@ def _own_quote(l, outs):
     if x.get("pt") is not None and l.get("point") is not None and abs(abs(x["pt"]) - abs(l["point"])) > 0.01:
         return None, f"{name} moved its line to {abs(x['pt']):g} (read from its own page)"
     cost = M.all_in_prob(M.implied_from_decimal(x["dec"]), (C.BOOKS.get(l["book"]) or {}).get("fee"))
-    return {"book": l["book"], "cost": round(cost, 4), "am": M.american_from_prob(cost), "avail": None, "bookAge": 0, "own": True}, ""
+    where = {k: v for k, v in (("bvg", x.get("grp")), ("bvm", x.get("mkt")), ("bvo", x.get("desc"))) if v}
+    return {"book": l["book"], "cost": round(cost, 4), "am": M.american_from_prob(cost), "avail": None, "bookAge": 0, "own": True, **where}, ""
+
+
+def where_line(l):
+    """where a leg's price sits in the sportsbook's own menu, as its page names it (Dec 25): "On Bovada: Passing Props >
+    Alternate Passing Touchdowns - Josh Allen (BUF) > To Record 2+ Passing Touchdowns". "" when the page did not say"""
+    parts = [l.get(k) for k in ("bvg", "bvm", "bvo") if l.get(k)]
+    return f"On {l.get('name') or 'Bovada'}: " + " > ".join(parts) if l.get("bvm") else ""
 
 
 def _bovada_first(o, read, cache, now, tally):
@@ -272,7 +280,7 @@ def age_notes(legs):
             continue
         name = l.get("name") or l["book"]
         if l.get("own"):
-            out.append(f"{name} read from its own page.")
+            out.append(f"{name} read from its own page." + (f" {where_line(l)}." if where_line(l) else ""))
         elif l.get("bookAge") is not None and l["bookAge"] > OLD_MIN:
             out.append(age_line(name, l["bookAge"]))
     return out
@@ -412,6 +420,7 @@ def _apply(o, ver):
                 l.update(am=q["am"], dec=round(1 / q["cost"], 4), avail=q.get("avail"), bookAge=q.get("bookAge"), age=0)
                 if q.get("own"):
                     l["own"] = True             # read from the sportsbook's own page, not the feed's copy
+                    l.update({k: q[k] for k in ("bvg", "bvm", "bvo") if q.get(k)})          # and where it sits there
                 else:
                     l.pop("own", None)
                 if q.get("availSrc"):

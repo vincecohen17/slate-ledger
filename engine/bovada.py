@@ -66,17 +66,23 @@ def outcomes(doc):
     """every priced outcome in an event's JSON, by its id: {id: {dec, am, pt, desc}}. Found by shape (a dict with an id and a
     price that has a decimal), so a change in how Bovada nests its groups and markets does not break it"""
     out = {}
-    def walk(x):
+    def walk(x, mkt=None, grp=None):
         if isinstance(x, dict):
             pr = x.get("price")
             if x.get("id") is not None and isinstance(pr, dict) and _num(pr.get("decimal")):
+                # mkt / grp: the market and the group Bovada files it under (Dec 25: the same bet can sit in two of its
+                # markets at two prices, e.g. "Alternate Passing Touchdowns: 2+" and the over / under 1.5)
                 out[str(x["id"])] = {"dec": _num(pr["decimal"]), "am": pr.get("american"), "pt": _num(pr.get("handicap")),
-                                     "desc": x.get("description")}
+                                     "desc": x.get("description"), **({"mkt": mkt} if mkt else {}), **({"grp": grp} if grp else {})}
+            if isinstance(x.get("markets"), list) and x.get("description"):
+                grp = x["description"]
+            if isinstance(x.get("outcomes"), list) and x.get("description"):
+                mkt = x["description"]
             for v in x.values():
-                walk(v)
+                walk(v, mkt, grp)
         elif isinstance(x, list):
             for v in x:
-                walk(v)
+                walk(v, mkt, grp)
     walk(doc)
     return out
 

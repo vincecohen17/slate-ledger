@@ -139,6 +139,10 @@ export function verNote(o) {
     feed.length ? `${feed.join(" and ")}'s price is the feed's copy, which can lag: check it in the app first` : ""].filter(Boolean).join(". ") };
 }
 
+// where a leg sits in the sportsbook's own menu, as its page names it (Dec 25: Bovada lists the same bet in two markets at
+// two prices, so the card has to say which one): "Passing Props › Alternate Passing Touchdowns - Josh Allen (BUF) › To Record 2+ ..."
+export const bookWhere = (l) => (l && l.bvm ? [l.bvg, l.bvm, l.bvo].filter(Boolean).join(" \u203a ") : "");
+
 export const legEv = (l) => (l && l.fair != null && l.dec ? l.fair * l.dec - 1 : null);
 // The one leg that carries the value: its EV is 2%+ and no other leg's is. -1 when both or neither do.
 export function valueLeg(legs, min = 0.02) {
