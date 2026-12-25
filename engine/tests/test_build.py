@@ -689,6 +689,25 @@ def test_opp_verify_reads_bovada_own_page():
     assert V.age_notes(f["legs"]) == []            # a feed price under 5 min old: nothing added, as before
 
 
+def test_bovada_trace_places_an_outcome_on_the_page():
+    # Dec 25: the page read and the feed agreed on a Bovada price Vince's app did not show; the probe now says which market an
+    # outcome id sits in and lists every market naming the player
+    import bovada as BV
+    doc = [{"events": [{"id": "e1", "description": "A @ B", "displayGroups": [
+        {"id": "g1", "description": "QB Props", "markets": [
+            {"id": "m1", "description": "Total Passing Touchdowns - J Quarterback", "status": "O", "period": {"description": "Game"}, "outcomes": [
+                {"id": "10", "description": "Over", "status": "O", "price": {"decimal": "1.61", "american": "-165", "handicap": "1.5"}},
+                {"id": "11", "description": "Under", "status": "O", "price": {"decimal": "2.25", "american": "+125", "handicap": "1.5"}}]},
+            {"id": "m2", "description": "Alternate Passing Touchdowns - J Quarterback", "status": "S", "outcomes": [
+                {"id": "20", "description": "2+", "status": "S", "price": {"decimal": "1.83", "american": "-120"}}]}]}]}]}]
+    t = BV.trace(doc, ["20"])
+    assert [c.get("description") for c in t["20"]["chain"]] == [None, "A @ B", "QB Props", "Alternate Passing Touchdowns - J Quarterback", "2+"]
+    assert t["20"]["chain"][3]["status"] == "S" and t["20"]["price"]["american"] == "-120" and t["20"]["siblings"] == []
+    assert BV.trace(doc, ["10"])["10"]["siblings"][0]["description"] == "Under"
+    like = BV.markets_like(doc, ["j quarterback"])
+    assert [m["market"]["id"] for m in like] == ["m1", "m2"] and like[0]["parent"]["description"] == "QB Props" and len(like[0]["outcomes"]) == 2
+
+
 def test_nfl_qb_carries_from_own_starts():
     import model_nfl
     m = object.__new__(model_nfl.NFL)

@@ -96,6 +96,84 @@ def read(link, cache=None):
     return outs
 
 
+def _scal(x):
+    return {k: v for k, v in x.items() if not isinstance(v, (dict, list))}
+
+
+def trace(doc, ids):
+    """where each outcome id sits in a game page (Dec 25: Bovada's page and the feed agreed on a price Vince's app did not
+    show): {id: {chain: the plain fields of every enclosing object, root first (event, group, market, outcome: descriptions,
+    statuses, period), price, siblings: the same market's other outcomes}}. For the private probe file only"""
+    want, out = {str(i) for i in ids}, {}
+    def walk(x, chain):
+        if isinstance(x, dict):
+            c = chain + [x]
+            if str(x.get("id")) in want and isinstance(x.get("price"), dict):
+                par = chain[-1] if chain else {}
+                sib = next((v for v in par.values() if isinstance(v, list) and any(y is x for y in v)), [])
+                out[str(x["id"])] = {"chain": [_scal(d) for d in c], "price": x["price"],
+                                     "siblings": [dict(_scal(y), price=y.get("price")) for y in sib if isinstance(y, dict) and y is not x]}
+            for v in x.values():
+                walk(v, c)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v, chain)
+    walk(doc, [])
+    return out
+
+
+def markets_like(doc, words, cap=12):
+    """every market-shaped object (it has a list of priced outcomes) whose description holds all the words: its plain fields,
+    its parent's, and its outcomes with their prices. Shows when a book lists the same bet in two markets at two prices"""
+    words, out = [w.lower() for w in words], []
+    def walk(x, par):
+        if isinstance(x, dict):
+            outs = next((v for v in x.values() if isinstance(v, list) and v and all(isinstance(y, dict) and isinstance(y.get("price"), dict) for y in v)), None)
+            d = str(x.get("description") or "").lower()
+            if outs and all(w in d for w in words) and len(out) < cap:
+                out.append({"market": _scal(x), "parent": _scal(par) if isinstance(par, dict) else None,
+                            "outcomes": [dict(_scal(y), price=y.get("price")) for y in outs]})
+            for v in x.values():
+                walk(v, x)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v, par)
+    walk(doc, None)
+    return out
+
+
+def trace_opps(data_dir, log=print, pages=3):
+    """for the arbs on the saved board with a Bovada leg: where that leg's outcome sits on Bovada's page and every market there
+    that names the same player -> latest/exch/bovada_trace.json (private). The log gets counts only"""
+    try:
+        opps = json.load(open(os.path.join(data_dir, "latest", "opps.json")))
+        opps = opps.get("items", opps) if isinstance(opps, dict) else opps
+    except Exception:
+        opps = []
+    by = {}
+    for o in opps or []:
+        for l in o.get("legs") or []:
+            if l.get("book") == "bovada" and l.get("bsid") and path_of(l.get("vl")):
+                by.setdefault(l["vl"], []).append({"bsid": str(l["bsid"]), "label": l.get("label"), "am": l.get("am"), "player": o.get("player"),
+                                                   "market": l.get("market") or o.get("market"), "side": l.get("side"), "point": l.get("point"),
+                                                   "ok": (o.get("verified") or {}).get("ok")})
+    rep, n = {"at": datetime.now(timezone.utc).isoformat(), "games": []}, 0
+    for link, legs in sorted(by.items(), key=lambda kv: -sum(1 for l in kv[1] if l["ok"]))[:pages]:
+        status, doc, size, secs = get(path_of(link))
+        row = {"status": status, "legs": legs}
+        if doc is not None:
+            row["trace"] = trace(doc, [l["bsid"] for l in legs])
+            row["like"] = {p: markets_like(doc, [p]) for p in sorted({l["player"] for l in legs if l.get("player")})[:6]}
+            n += len(row["trace"])
+        rep["games"].append(row)
+        if status in (403, 429, 451, 0):
+            break
+    os.makedirs(os.path.join(data_dir, "latest", "exch"), exist_ok=True)
+    json.dump(rep, open(os.path.join(data_dir, "latest", "exch", "bovada_trace.json"), "w"), indent=1)
+    log(f"bovada trace: {len(rep['games'])} page(s), {n} arb leg(s) placed on the page")
+    return rep
+
+
 def compare(ev, outs, now=None):
     """the feed's Bovada quotes for one event (a raw Odds API event with sids) against the book's own prices: how many of the
     feed's outcome ids the book lists, how many prices agree (within 0.005 decimal), and for the ones that moved, how old the
@@ -190,4 +268,8 @@ def probe(data_dir, log=print, max_events=4):
             f"of the unchanged {_med(same_age)} min")
     else:
         log("bovada probe: not readable from this runner")
+    try:
+        trace_opps(data_dir, log)
+    except Exception as e:
+        log(f"bovada trace failed: {type(e).__name__}")
     return rep
