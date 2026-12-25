@@ -87,9 +87,6 @@ function oppsHtml() {
   const liveAt = S.live?.updated ? Math.round((Date.now() - new Date(S.live.updated)) / 60000) : null;
   return `<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 10px"><span class="small">Split a total of</span><input id="op-tot" inputmode="decimal" value="${oppTotal}" style="width:90px"><span class="tiny muted">stakes below are for this total; venues round to cents</span></div>
     ${fold("arb-how", "How arbs and middles work", `<p class="note" style="margin:0">An <b>arb</b> takes both sides at two venues for less than the payout: profit whatever happens. A <b>middle</b> takes both sides at different numbers: you lose a little if one side wins and win both if the result lands between; a <b>no-risk middle</b> can't lose either way. Prices move in seconds: place the leg on the exchange (or the one most likely to move) first, at your full size, and only then the other. "Works to" is the worst price each leg can get before the deal is gone.</p>`)}
-    ${lo.length ? `<div class="sec-title"><span class="neg">●</span>&nbsp;Live now (${lo.length})<span class="line"></span></div>
-      <p class="note">From in-play prices${liveAt != null ? `, pulled ${liveAt <= 0 ? "just now" : `${liveAt} min ago`}` : ""}. Live prices move by the second and apps suspend markets on every big play: open both apps and check both prices before placing either leg.</p>
-      <div class="grid">${lo.map(oppCard).join("")}</div>` : ""}
     ${free.length ? `<div class="sec-title">No-risk middles (${free.length})<span class="line"></span></div><div class="grid">${free.map(oppCard).join("")}</div>` : ""}
     <div class="sec-title">Arbs (${arbs.length})<span class="line"></span></div>
     ${S.scanAt && Date.now() - Date.parse(S.scanAt) < 180000 ? `<div class="tiny muted" style="margin:-4px 0 8px">Minute scan on: ${S.scanN ?? 0} sides closest to an arb re-read from the exchanges ${agoTxt(S.scanAt)}${arbsAll.some((o) => o.scan) ? "" : "; none crossing now"}.</div>` : ""}
@@ -101,6 +98,8 @@ function oppsHtml() {
       <p class="note">Found in the feed but not confirmed: seen on one pull only, a book price that hasn't updated in 30+ minutes, a DK Predictions or FanDuel Predicts price borrowed from its sportsbook (the app may not list the market), too good to be true, or thin. Each says why. These are what didn't pan out last week, so they're not alerted. When you check one, tap what you found: the engine learns which venues and markets to trust.</p>
       <button class="btn sm ghost" id="op-unv">${F.showUnv ? "Hide them" : "Show them"}</button>
       ${F.showUnv ? `<div class="grid" style="margin-top:10px;opacity:.9">${U.slice(0, 60).map(oppCard).join("")}</div>` : ""}` : ""}
+    ${lo.length ? fold("arb-live", `${lo.length} in-play pair${lo.length === 1 ? "" : "s"} hidden (usually a stale line)`, `<p class="note" style="margin:0 0 8px">From in-play prices${liveAt != null ? `, pulled ${liveAt <= 0 ? "just now" : `${liveAt} min ago`}` : ""}. Hidden by default (Dec 24): during a game one venue's line is usually just behind the play, and apps suspend markets on every big play. If you do take one, open both apps and check both prices before placing either leg.</p>
+      <div class="grid">${lo.map(oppCard).join("")}</div>`) : ""}
     <div style="margin-top:18px">${alertsCard()}</div>`;
 }
 const isLine = (e) => !/^(player|batter|pitcher)_/.test(e.market || "");
@@ -128,7 +127,7 @@ export function renderEdges(el, slug) {
     new Date(e.commence) > new Date(Date.now() - 5 * 60000));
   const bookOf = Object.fromEntries(S.edges.map((e) => [e.bookName, e.book]));
   const chips = (key, vals, fmt = (v) => v) => vals.map((v) => `<button class="chip ${F[key] === v ? "on" : ""}" data-f="${key}" data-v="${esc(v)}">${key === "venue" && bookOf[v] ? bookLogo(bookOf[v], v, 14) : ""}${esc(fmt(v))}</button>`).join("");
-  const nOpp = (S.opps || []).filter((o) => new Date(o.commence) > new Date() && !o.suspect && o.confirmed && (o.kind !== "arb" || o.profit >= arbMin() - 1e-9)).length + (S.live?.opps || []).filter((o) => !o.suspect).length;
+  const nOpp = (S.opps || []).filter((o) => new Date(o.commence) > new Date() && !o.suspect && o.confirmed && (o.kind !== "arb" || o.profit >= arbMin() - 1e-9)).length;      // in-play pairs are not counted: they sit under a closed fold (Dec 24)
   // in-play edges: the live board's top 150 plus each open game's own list, deduped, same filters as the pre-game list
   const lg = S.liveGames || new Map(), seen = new Set();
   const liveE = [...(S.live?.edges || []), ...[...lg.values()].flatMap((d) => d.final ? [] : d.edges || [])].filter((e) => {
