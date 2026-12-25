@@ -1,0 +1,79 @@
+// node tests/node/pjview_test.mjs : the projected-profit card's views (units, swing, sections). Invented bets only.
+import assert from "node:assert/strict";
+import { unitsOf, sections, barOf, scaleOf } from "../../site/js/pjview.js";
+import { lastStart } from "../../site/js/pjmath.js";
+
+const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) < tol, `${a} vs ${b}`);
+const row = (id, win, lose, p, extra = {}) => ({ b: { id, label: `Bet ${id}`, stake: -lose || 5, ...extra.b }, p, win, lose, ev: p == null ? 0 : p * win + (1 - p) * lose, srcs: [], ...extra });
+const M = { a: { day: "2026-01-02", start: "2026-01-02T18:00:00Z", games: ["g1"] }, b: { day: "2026-01-01", start: "2026-01-01T20:00:00Z", games: ["g2"] },
+  c: { day: "2026-01-01", start: "2026-01-01T18:00:00Z", games: ["g2"] }, d: { day: "", start: "", games: [] },
+  e: { day: "2026-01-02", start: "2026-01-01T19:00:00Z", games: ["g2", "g1"] }, m1: { day: "2026-01-02", start: "2026-01-02T21:30:00Z", games: ["g3"] },
+  m2: { day: "2026-01-02", start: "2026-01-02T21:30:00Z", games: ["g3"] }, k1: { day: "2026-01-03", start: "2026-01-03T01:00:00Z", games: ["g4"] },
+  k2: { day: "2026-01-03", start: "2026-01-03T01:00:00Z", games: ["g4"] }, f: { day: "2026-01-01", start: "2026-01-01T17:00:00Z", games: ["g2"] } };
+const meta = (b) => M[b.id];
+
+// single bets
+const a = row("a", 20, -10, 0.4), b = row("b", 5, -50, 0.9), c = row("c", 30, -5, 0.2), d = row("d", 8, -8, 0.5);
+const e = row("e", 100, -10, 0.1);                                   // a parlay across two games
+const f = row("f", 15, 0, 0.5);                                      // a free bet: nothing of his at risk
+const push = { ...row("c", 0, 0, null), push: true }, unknown = row("d", 8, -8, null);
+let U = unitsOf([a, b, f, push, unknown], meta);
+assert.equal(U.length, 5);
+near(U[0].swing, 30); near(U[0].worst, -10); near(U[0].best, 20); assert.equal(U[0].kind, "bet"); assert.equal(U[0].locked, false);
+near(U[1].swing, 55);
+near(U[2].swing, 15); near(U[2].worst, 0);
+near(U[3].swing, 0); near(U[4].swing, 0);                            // a push, and a bet with no chance: listed, no swing
+assert.ok(U.every((u) => Number.isFinite(u.swing) && Number.isFinite(u.ev)));
+
+// a no-risk middle: two bets on one number, one unit; the both-win result (2%) is "also", not the swing
+const mid = { name: "Runner rush yards", regions: [{ p: 0.49, pay: 1.48, label: "under 20.5" }, { p: 0.02, pay: 102.98, label: "20.5 to 21.5" }, { p: 0.49, pay: 1.5, label: "over 21.5" }] };
+const m1 = row("m1", 51.98, -49.5, 0.51, { b: { stake: 49.5 } }), m2 = row("m2", 51, -50.5, 0.51, { b: { stake: 50.5 } });
+mid.rows = [m1, m2]; m1.link = mid; m2.link = mid;
+// an arb that did not lock: +6.18 one way, -30.36 the other
+const kw = { name: "Guard points", regions: [{ p: 0.52, pay: 6.18, label: "under 9.5" }, { p: 0.48, pay: -30.36, label: "over 9.5" }] };
+const k1 = row("k1", 55.41, -50.37, 0.52), k2 = row("k2", 20.01, -49.23, 0.48);
+kw.rows = [k1, k2]; k1.link = kw; k2.link = kw;
+U = unitsOf([a, m1, m2, k1, k2], meta);
+assert.equal(U.length, 3);
+const g = U[1];
+assert.equal(g.kind, "group"); assert.equal(g.rows.length, 2); assert.equal(g.name, "Runner rush yards");
+near(g.worst, 1.48); near(g.best, 1.5); near(g.swing, 0.02); assert.equal(g.locked, true); near(g.staked, 100);
+assert.equal(g.also.length, 1); near(g.also[0].pay, 102.98);
+near(g.ev, 0.49 * 1.48 + 0.02 * 102.98 + 0.49 * 1.5);
+const h = U[2];
+near(h.swing, 36.54); assert.equal(h.locked, false); assert.equal(h.also.length, 0);
+// a group with a single live result, or none at 5%+: swing 0, finite
+const one = { name: "One", regions: [{ p: 1, pay: 3, label: "any" }] }, o1 = row("a", 1, -1, 0.5); one.rows = [o1]; o1.link = one;
+near(unitsOf([o1], meta)[0].swing, 0);
+const thin = { name: "Thin", regions: [{ p: 0.04, pay: 9, label: "x" }, { p: 0.03, pay: -2, label: "y" }] }, t1 = row("a", 1, -1, 0.5); thin.rows = [t1]; t1.link = thin;
+assert.ok(Number.isFinite(unitsOf([t1], meta)[0].swing));
+
+// Day: a section per settle day, soonest first, unknown last; rows by start; totals per section
+U = unitsOf([a, b, c, d, e, f], meta);
+let S = sections(U, "day");
+assert.deepEqual(S.map((s) => s.key), ["2026-01-01", "2026-01-02", ""]);
+assert.deepEqual(S[0].units.map((u) => u.rows[0].b.id), ["f", "c", "b"]);
+assert.equal(S[0].n, 3); near(S[0].worst, -55); near(S[0].best, 50); near(S[0].staked, 55); near(S[0].ev, b.ev + c.ev + f.ev);
+assert.deepEqual(S[1].units.map((u) => u.rows[0].b.id), ["e", "a"]);
+assert.equal(S[2].units[0].rows[0].b.id, "d");
+// Game: one section per game, bets across games under "*", sections by their first start, "*" and unknown last
+S = sections(U, "game");
+assert.deepEqual(S.map((s) => s.key), ["g2", "g1", "*", ""]);
+assert.equal(S[0].n, 3); assert.equal(S[2].units[0].rows[0].b.id, "e");
+// Swing: one list, biggest gap first
+S = sections(U, "swing");
+assert.equal(S.length, 1);
+assert.deepEqual(S[0].units.map((u) => u.rows[0].b.id), ["e", "b", "c", "a", "d", "f"]);
+assert.equal(S[0].n, 6);
+
+// the swing bar: zero in the middle (50), the half-width is the biggest loss or win on the card
+const Mx = scaleOf(U); near(Mx, 100);
+let bar = barOf(U[0], Mx); near(bar.l, 45); near(bar.r, 60); near(bar.e, 50 + (a.ev / 100) * 50);
+bar = barOf(U[5], Mx); near(bar.l, 50); near(bar.r, 57.5);            // the free bet starts at zero
+near(scaleOf([]), 1);
+
+// when a bet ends: its latest leg
+assert.equal(lastStart({ legs: [{ commence: "2026-01-01T18:00:00Z" }, { gameId: "x" }] }, () => "2026-01-02T01:00:00Z"), "2026-01-02T01:00:00Z");
+assert.equal(lastStart({ commence: "2026-01-03T00:00:00Z" }), "2026-01-03T00:00:00Z");
+assert.equal(lastStart({}), "");
+console.log("pjview ok");
