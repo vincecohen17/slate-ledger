@@ -705,6 +705,10 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   bar; it opens to its bets, each with "also needs" (the other legs, with their chance or result and the game they are in). Tiles: projected,
   worst to best and the pick tally over the bets with a pick here. Links: the card's By game headers ("Track picks ›", trackHref) and
   "Follow in the game" under every opened bet and pick (trackLinks; money cards only, not the units cards). Tests: pjview_test "pjview track ok".
+  Unpriced bets (Dec 26, Vince: the Pick6 soccer entry was "not in my proj profit"): project() dropped any bet with a leg nothing prices and no
+  fair logged (soccer shots / minutes on a pick'em app), so the bet looked unlogged. It is now listed at the chance its own price implies (1 / dec,
+  src "no price", pjmath SRC; expected about 0) and only left out when it has no odds either. tests/node/project_test.mjs (own loader hook: store.js
+  and views/live.js stubbed). When logging such a bet through fixes/new.json, give each leg a fair (an honest estimate, said so in the note).
   Order (Dec 22, Vince): the card lists bets by their earliest leg's start (pjmath.js firstStart / byFirstStart: the soonest leg, a leg with
   no start taking its game's; bets with no known start last), and each row shows that time; it had sorted on the bet's own start.
 - Polymarket US on the direct books, the fast loop and the shadow orders (Dec 17, evening). Its gateway (gateway.polymarket.us, no key; a probe

@@ -179,7 +179,7 @@ export const betLegs = (b) => (b.legs && b.legs.length ? b.legs : [b]).map((x, i
 // what we already knew. Running stats and scores never go backwards, a cleared line stays cleared, and the last live
 // reading is kept (up to 3 hours) until a newer live number or the final arrives.
 const memo = new Map(), stMemo = new Map();
-const RANK = { final: 5, live: 4, "live market": 3, "live model": 3, "last pre-game": 1, now: 1, "his last games": 1, "when logged": 0 };
+const RANK = { final: 5, live: 4, "live market": 3, "live model": 3, "last pre-game": 1, now: 1, "his last games": 1, "when logged": 0, "no price": 0 };
 const legKey = (l) => [l.gameId, l.market, l.side, l.point, l.player, l.team].join("|");
 export function gameState(gid) {
   const st = S.liveGames.get(gid)?.state || (S.live?.games || []).find((x) => x.id === gid)?.state;
@@ -281,9 +281,15 @@ export function project(b, promo, units = false) {
     p *= r.p === 0.5 && r.src === "final" ? 1 : r.p;          // a pushed leg drops out of a parlay
     srcs.push({ ...r, leg });
   }
-  if (!legs.length || !known) { if (b.fairAtLog == null && b.fair == null) return null; p = b.fairAtLog ?? b.fair; srcs = [{ src: "when logged" }]; }
   const win = units ? (b.units || 0) * (b.dec - 1) : settleProfit(b, promo, "won");
   const lose = units ? -(b.units || 0) : settleProfit(b, promo, "lost");
+  if (!legs.length || !known) {
+    if (b.fairAtLog != null || b.fair != null) { p = b.fairAtLog ?? b.fair; srcs = [{ src: "when logged" }]; }
+    // no chance anywhere (a leg no book prices and no fair logged: soccer shots on a pick'em app, Dec 26): the bet is still
+    // money at risk, so it is listed at the chance its own price implies instead of being left off the card
+    else if (b.dec > 1 && (win || lose)) { p = 1 / b.dec; srcs = [{ src: "no price" }]; }
+    else return null;
+  }
   const push = legs.length === 1 && srcs[0]?.src === "final" && srcs[0]?.p === 0.5;
   if (push) return { b, p: null, ev: 0, win: 0, lose: 0, srcs, push: true };
   return { b, p, ev: p * win + (1 - p) * lose, win, lose, srcs };

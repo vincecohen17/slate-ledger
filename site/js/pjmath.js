@@ -11,6 +11,7 @@ const SRC = {
   "last pre-game": "the last sharp number before the start",
   final: "the final result",
   "when logged": "no current number on the board: the fair when it was logged",
+  "no price": "no book prices this bet and no fair was logged: shown at the chance its own price implies",
   "his last games": "his last games (no book prices this stat)",
 };
 export function srcWords(x) {
