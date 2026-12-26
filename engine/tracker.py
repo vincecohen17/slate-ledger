@@ -320,6 +320,14 @@ def stat(sport, market, p):
                     - (_v(p, "passing.interceptions") or 0) + 0.1 * (_v(p, "rushing.rushingYards") or 0)
                     + 0.1 * (_v(p, "receiving.receivingYards") or 0) + (_v(p, "receiving.receptions") or 0)
                     + 6 * (tds() or 0) - (_v(p, "fumbles.fumblesLost") or 0), 2)}.get(m, lambda: None)()
+    if sport.startswith("soccer_"):
+        # rows from live.soccer_box (ESPN summary rosters); minutes = played at all when the sub minute can't be read
+        mins = lambda: _v(p, "minutes") if p.get("minutes") is not None else (None if p.get("appeared") is None else _v(p, "appeared"))
+        return {"player_shots": lambda: _v(p, "shots"), "player_shots_on_target": lambda: _v(p, "shotsOnTarget"),
+                "player_goal_scorer_anytime": lambda: _v(p, "goals"), "player_goals": lambda: _v(p, "goals"),
+                "player_assists": lambda: _v(p, "assists"), "player_goals_assists": lambda: _sum(p, "goals", "assists"),
+                "player_fouls": lambda: _v(p, "fouls"), "player_goalie_saves": lambda: _v(p, "saves"),
+                "player_saves": lambda: _v(p, "saves"), "player_minutes": mins}.get(m, lambda: None)()
     if sport == "baseball_mlb":
         if m.startswith("batter_"):
             k = {"hits": "h", "total_bases": "tb", "home_runs": "hr", "rbis": "rbi", "runs_scored": "r", "hits_runs_rbis": "hrr", "singles": "s1",

@@ -190,6 +190,8 @@ def left_frac(sport, st):
         return max(0.0, 1 - done / 18)
     if sport in LV.GAME:
         return LV.time_left(sport, st)[0]
+    if sport.startswith("soccer_") and st.get("minute") is not None:    # 90 minutes (stoppage time counts as none left)
+        return max(0.0, 1 - float(st["minute"]) / 90)
     return 0.5
 
 

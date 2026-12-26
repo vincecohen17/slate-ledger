@@ -2380,6 +2380,30 @@ def test_overnight_scan_covers_the_next_slate_and_a_refused_watcher_moves_on():
     assert FB.tally({"novig": [0, 3]}, {}) == "novig 0/3"
 
 
+def test_soccer_player_box_tracks_and_grades():
+    # Dec 26 midday audit: soccer had no box score, so a soccer player leg (Pick6 minutes / shots) never tracked or graded
+    import live as LV, livebets as LB, tracker as T
+    st = lambda **k: [{"name": a, "value": b} for a, b in k.items()]
+    s = {"rosters": [
+        {"team": {"abbreviation": "MNC"}, "roster": [
+            {"athlete": {"displayName": "Erling Haaland"}, "starter": True, "subbedOut": True,
+             "plays": [{"substitution": True, "clock": {"displayValue": "78'"}}], "stats": st(totalShots=4, shotsOnTarget=2, totalGoals=1)},
+            {"athlete": {"displayName": "Bench Guy"}, "starter": False, "stats": st(totalShots=0)}]},
+        {"team": {"abbreviation": "NEW"}, "roster": [
+            {"athlete": {"displayName": "Joelinton"}, "starter": False, "subbedIn": True,
+             "plays": [{"substitution": True, "clock": {"displayValue": "60'"}}], "stats": st(totalShots=1, goalAssists=1)}]}]}
+    rows = LV.soccer_box(s, 90)
+    h, b, j = rows["erlinghaaland"] if "erlinghaaland" in rows else rows[[k for k in rows if "haaland" in k][0]], \
+        [r for r in rows.values() if r["name"] == "Bench Guy"][0], [r for r in rows.values() if r["name"] == "Joelinton"][0]
+    assert h["minutes"] == 78 and not h["dnp"] and T.stat("soccer_epl", "player_shots", h) == 4
+    assert T.stat("soccer_epl", "player_minutes", h) == 78 and T.stat("soccer_epl", "player_shots_on_target", h) == 2
+    assert b["dnp"] and b["minutes"] == 0                            # an unused sub: void, as the books and apps settle it
+    assert j["minutes"] == 30 and T.stat("soccer_epl", "player_assists", j) == 1
+    assert LB.stat("soccer_epl", "player_shots_alternate", j) == 1
+    assert abs(LB.left_frac("soccer_epl", {"minute": 45}) - 0.5) < 1e-9
+    assert LV.soccer_path("soccer_epl") == "soccer/eng.1"
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):

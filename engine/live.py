@@ -195,8 +195,74 @@ def _tennis_live(path):
     return out
 
 
+_SOCCER_STAT = {"totalShots": "shots", "shotsOnTarget": "shotsOnTarget", "totalGoals": "goals", "goalAssists": "assists",
+                "foulsCommitted": "fouls", "yellowCards": "yellows", "redCards": "reds", "saves": "saves", "offsides": "offsides",
+                "appearances": "appearances"}
+
+
+def _soccer_min(v):
+    """'67'' / '45'+2'' -> 67 / 47"""
+    try:
+        return sum(int(x) for x in str(v).replace("'", "").split("+") if x.strip().isdigit())
+    except Exception:
+        return None
+
+
+def soccer_box(s, now_min=None):
+    """soccer player rows {normalized name: row} from an ESPN soccer summary's rosters (Dec 26 midday audit: soccer had no
+    box at all, so soccer player legs neither tracked nor graded). Each row: name, team, starter, appeared, dnp (in the
+    squad, never on the pitch), shots, shotsOnTarget, goals, assists, ... and minutes (starter from 0 / sub from his
+    substitution minute, off at his own substitution or now_min; None when a sub minute can't be read)."""
+    rows = {}
+    for side in s.get("rosters") or []:
+        abbr = (side.get("team") or {}).get("abbreviation")
+        for a in side.get("roster") or []:
+            ath = a.get("athlete") or {}
+            name = ath.get("displayName") or ath.get("fullName")
+            if not name:
+                continue
+            r = {"id": ath.get("id"), "name": name, "team": abbr, "starter": bool(a.get("starter"))}
+            for st in a.get("stats") or []:
+                k = _SOCCER_STAT.get(st.get("name"))
+                if k:
+                    try:
+                        r[k] = float(st.get("value") if st.get("value") is not None else st.get("displayValue"))
+                    except (TypeError, ValueError):
+                        pass
+            sub_in, sub_out = bool(a.get("subbedIn")), bool(a.get("subbedOut"))
+            appeared = r["starter"] or sub_in or (r.get("appearances") or 0) > 0
+            r["appeared"], r["dnp"] = (1.0 if appeared else 0.0), not appeared
+            subs = [_soccer_min(((p.get("clock") or {}).get("displayValue"))) for p in a.get("plays") or [] if p.get("substitution")]
+            subs = [m for m in subs if m is not None]
+            on = 0 if r["starter"] else (subs[0] if sub_in and subs else None)
+            off = (subs[-1] if subs and (r["starter"] or len(subs) > 1) else None) if sub_out else None
+            end = off if off is not None else now_min
+            if not appeared:
+                r["minutes"] = 0.0
+            elif on is not None and end is not None:
+                r["minutes"] = float(max(1 if appeared else 0, end - on))
+            rows[R.norm(name)] = r
+    return rows
+
+
+def soccer_path(sport):
+    for path, key in ST.SOCCER.values():
+        if key == sport:
+            return path
+    return None
+
+
 def box(sport, espn_id):
     """live box score players {normalized name: stat row}"""
+    if sport.startswith("soccer_"):
+        try:
+            s = _get(f"{ESPN}/{soccer_path(sport)}/summary?event={espn_id}")
+            st = ((s.get("header") or {}).get("competitions") or [{}])[0].get("status") or {}
+            done = (st.get("type") or {}).get("completed")
+            now = 90 if done else _soccer_min(st.get("displayClock"))
+            return soccer_box(s, now), None
+        except Exception:
+            return {}, None
     lg = {"basketball_nba": "nba", "basketball_wnba": "wnba", "basketball_ncaab": "ncaab", "icehockey_nhl": "nhl", "americanfootball_nfl": "nfl",
           "americanfootball_ncaaf": "cfb", "baseball_mlb": "mlb"}[sport]
     try:
