@@ -430,6 +430,9 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   score, clock and each leg's stat; a leg with no prop row projects from the player's last games (livebets._hist_mean ->
   history.estimate, leg est "his last games"). No prices, model or grading finals for such games: they settle by hand.
   Live sports: NBA, WNBA, NCAAB (D-I scoreboard groups=50, halves 2 x 20), NHL, NFL, NCAAF, MLB, soccer, tennis.
+  Soccer player legs (Dec 26 midday audit; before this none tracked or graded): live.box reads the ESPN soccer summary's rosters
+  (live.soccer_box: shots, shotsOnTarget, goals, assists, saves, minutes from start / substitution minutes, an unused sub = dnp = void);
+  tracker.stat maps player_shots / _on_target / goal scorer / assists / minutes; the roster shape is from ESPN's docs, unseen from here: check the first graded leg.
   The watcher also stays up while any board game starts within 6 h and: (a) closes: a game starting within CLOSE_ASK_MIN
   (12) minutes whose prices are older than CLOSE_STALE_MIN gets an auto run (_closer), so closes don't depend on the cron;
   (b) settlement: a watched game that leaves play (final) gets a rebuild run that collects the final and grades its bets
