@@ -4,8 +4,8 @@ const NAV = { "": "today", today: "today", bet: "bet", edges: "bet", promos: "pr
 export const navOf = (base) => NAV[base || ""] || "today";
 
 // Bet tabs: the link's word -> the tab's key in views/edges.js (old keys still open their tab)
-const TAB = { arbs: "opps", opps: "opps", edges: "edges", take: "takes", takes: "takes", make: "makers", makers: "makers", teasers: "teasers" };
-const SLUG = { opps: "arbs", edges: "edges", takes: "take", makers: "make", teasers: "teasers" };
+const TAB = { arbs: "opps", opps: "opps", live: "live", edges: "edges", take: "takes", takes: "takes", make: "makers", makers: "makers", teasers: "teasers" };
+const SLUG = { opps: "arbs", live: "live", edges: "edges", takes: "take", makers: "make", teasers: "teasers" };
 export const tabOf = (slug) => TAB[slug || ""] || "opps";
 export const slugOf = (tab) => SLUG[tab] || "arbs";
 

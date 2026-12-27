@@ -168,7 +168,7 @@ def _alt_lines(lines):
 def pre_pieces(game_docs, prop_docs, edges, status, mups=None, rep=None, fin=None):
     """bundles, each deflated: a game with its main lines, its alternate lines, a prop market with its main rows, its
     alternate rows, a matchup, a finished game. Sizes for a full board: ~1 MB main, ~1.4 MB alternates, ~0.9 MB main props."""
-    out = {"status": json.dumps(status, separators=(",", ":")), "edges": z({"items": edges[:400]})}
+    out = {"status": json.dumps(status, separators=(",", ":")), "edges": z({"items": edges[:700]})}      # the caller cuts the list (run.py: the first 400 by rank plus every exchange take)
     for g in game_docs:
         gid = g["id"]
         lines = [dict(l, _i=i) for i, l in enumerate(g.get("lines") or [])]

@@ -21,6 +21,7 @@ import zlib
 from datetime import datetime, timezone
 
 import build
+import oddsmath as M
 import config as C
 import direct
 
@@ -34,6 +35,22 @@ def key(e):
     pt = e.get("point")
     return "|".join([e.get("gameId") or "", e.get("market") or "", str(e.get("side") or ""), "" if pt is None else f"{pt:g}",
                      e.get("player") or "", e.get("book") or ""])
+
+
+TAKE_MIN = 0.005                # an exchange price this far under the fair is a take (the Live takes page's floor)
+DEPTH_KEEP_S = 200              # a book read this long ago still stands (its top is checked against the price read now)
+LV_MAX = 6
+
+
+def is_take(e):
+    """an exchange price a taker could act on: a market-set fair (not our model, not an estimate), not a feed error"""
+    return bool(e.get("book") in VENUES and not e.get("pickem") and not e.get("model") and not e.get("est") and not e.get("live")
+                and (e.get("fairWeight") or 0) >= 2 and TAKE_MIN <= (e.get("edge") or 0) < 0.25)
+
+
+def with_takes(edges, n=400, extra=300):
+    """the first n edges plus every take past them: the published list is cut by rank, and muted takes rank low"""
+    return list(edges[:n]) + [e for e in edges[n:] if is_take(e)][:extra]
 
 
 def _eid(link):
@@ -66,7 +83,13 @@ def source(edges, opps, now_iso=None, watch=None, bv_off=False):
 
     for e in edges or []:
         if not e.get("pickem") and not e.get("live") and not (now_iso and (e.get("commence") or "9") <= now_iso):
+            n = len(rows)
             add(key(e), e)
+            if len(rows) > n and is_take(e):           # t: a take (its edge, for ordering): the pass reads the book behind it too
+                rows[-1]["t"] = round(e["edge"], 4)        # ... and the words and link a phone alert needs (take_alerts)
+                rows[-1].update({a: e[b] for a, b in (("lb", "label"), ("mu", "matchup"), ("cm", "commence"), ("lg", "league"), ("vl", "vl")) if e.get(b)})
+                if e.get("muted"):
+                    rows[-1]["mt"], rows[-1]["pol"] = str(e["muted"])[:80], bool(e.get("policy"))
     for o in opps or []:
         for i, l in enumerate(o.get("legs") or []):
             if o.get("key"):
@@ -111,7 +134,10 @@ def books(src, now, skip=(), log=print):
     return bk
 
 
-def price(src, bk):
+def price(src, bk, depth=None):
+    """depth = {row key: [(price, $1 contracts)]} for take rows whose book was read: published all-in as lv [[cost, dollars]],
+    the top level giving the price and the size (Polymarket's bulk read carries no size). A book whose top no longer matches
+    the price just read is stale and left out; levels dearer than the fair are not sent."""
     out = {}
     for r in src.get("rows") or []:
         v = r["v"]
@@ -121,13 +147,95 @@ def price(src, bk):
         if t is None:              # this market wasn't in what we read: say nothing about it
             continue
         p, dollars = t
+        lv = (depth or {}).get(r["k"]) if r.get("t") else None
+        if lv and (p is None or abs(lv[0][0] - p) > (0.0101 if v == "polymarket_us" else 0.0006)):
+            lv = None
+        if lv:
+            p, dollars = lv[0][0], lv[0][0] * lv[0][1]
         if p is None:
             out[r["k"]] = 0
             continue
-        pe = build._price_entry(1 / p, C.book(v).get("fee"), r.get("f"))
+        fee, fair = C.book(v).get("fee"), r.get("f")
+        pe = build._price_entry(1 / p, fee, fair)
         out[r["k"]] = {"c": pe["cost"], "am": pe.get("allInAm", pe["am"]), **({"av": int(dollars)} if dollars is not None else {}),
                        **({"e": pe["edge"], "ev": pe["ev"]} if "edge" in pe else {})}
+        if lv:
+            rows = [[build._price_entry(1 / lp, fee, None)["cost"], round(lp * lq, 2)] for lp, lq in lv]
+            out[r["k"]]["lv"] = [x for i, x in enumerate(rows) if i == 0 or fair is None or x[0] <= fair + 1e-9][:LV_MAX]
     return out
+
+
+# ---- phone alerts for new takes (Dec 27). Pure: the watcher posts what this returns and keeps the state.
+TAKE_EDGE, TAKE_SIZE = 0.05, 2.0        # the bar: points over the fair, and dollars on offer while the price is still that far under it
+TAKE_A_PASS, TAKE_DAY_MAX, TAKE_AGAIN_H = 3, 40, 12
+
+
+def _odds3(p):
+    am, dec = M.american_from_prob(p), 1 / p
+    return f"{'+' if am > 0 else ''}{am} · {100 * p:.1f}% · {dec:.2f}x"
+
+
+def take_alerts(rows, q, state, now, min_edge=TAKE_EDGE, min_size=TAKE_SIZE, mute=False):
+    """rows = the fast source's take rows, q = the pass's prices, state = {d Pacific day, n sent today, s {key hash: when}},
+    now = epoch seconds. Returns ([{k, title, body, link, stake, edge}], new state). A take alerts once (again after
+    TAKE_AGAIN_H) when it is min_edge+ over the fair with min_size+ dollars at that bar and its game is 5+ minutes away;
+    unread size never alerts. An empty state (the first look) or mute (quiet hours) only marks what is there."""
+    first = not state or mute                          # never run before, or told to stay quiet: mark, send nothing
+    day = datetime.fromtimestamp(now - 8 * 3600, timezone.utc).strftime("%Y-%m-%d")
+    st = {"d": day, "n": (state or {}).get("n", 0) if (state or {}).get("d") == day else 0,
+          "s": {h: t for h, t in ((state or {}).get("s") or {}).items() if now - t < TAKE_AGAIN_H * 3600}}
+    soon = datetime.fromtimestamp(now + 300, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    cands = []
+    for r in rows or []:
+        x = (q or {}).get(r.get("k"))
+        f = r.get("f")
+        if not r.get("t") or not isinstance(x, dict) or not f or (r.get("cm") or "9") <= soon:
+            continue
+        lv = x.get("lv") or ([[x["c"], x["av"]]] if x.get("av") else [])
+        ok = [l for l in lv if f - l[0] >= min_edge - 1e-9]
+        stake = round(sum(l[1] for l in ok), 2)
+        if f - x["c"] < min_edge - 1e-9 or stake < min_size:
+            continue
+        cands.append((f - x["c"], r, x, ok, stake))
+    out = []
+    for edge, r, x, ok, stake in sorted(cands, key=lambda c: -c[0]):
+        h = rt_hash(r["k"])
+        if h in st["s"]:
+            continue
+        if first:
+            st["s"][h] = now                           # the first look marks what is already there and sends nothing
+            continue
+        if len(out) >= TAKE_A_PASS or st["n"] >= TAKE_DAY_MAX:
+            continue                                   # past this pass's or the day's cap: left for a later pass
+        st["s"][h] = now
+        name = C.book(r["v"]).get("name") or r["v"]
+        lab = r.get("lb") or r["k"]
+        avg = sum(l[1] for l in ok) / sum(l[1] / l[0] for l in ok)          # dollars over contracts: the blended price
+        body = (f"{lab} at {name}: {_odds3(x['c'])}, fair {100 * r['f']:.1f}%. "
+                f"${stake:,.0f} sits {100 * min_edge:.0f}+ pts under the fair" + (f" over {len(ok)} prices (average {_odds3(avg)})" if len(ok) > 1 else "") + ". "
+                + (f"{r['mu']}" if r.get("mu") else "") + (f", {_pt_time(r['cm'])}." if r.get("cm") else ".")
+                + (f" {'Off by rule' if r.get('pol') else 'Has lost to its fair'}: {r['mt']}." if r.get("mt") else ""))
+        ref = {"book": r["v"], **{a: r[a] for a in ("kt", "nid", "lid", "vl") if r.get(a)}}
+        link = C.open_link(ref, stake, phone=True)
+        out.append({"k": r["k"], "title": f"TAKE +{100 * edge:.1f} pts: {lab} ({name})", "body": body, "link": link, "name": name,
+                    "button": f"{name} slip" if C.slip_link(ref, stake, phone=True) else f"Open {name}",
+                    "stake": stake, "edge": edge})
+        st["n"] += 1
+    return out, st
+
+
+def rt_hash(k):
+    import hashlib
+    return hashlib.sha1(k.encode()).hexdigest()[:12]
+
+
+def _pt_time(iso_s):
+    from zoneinfo import ZoneInfo
+    try:
+        t = datetime.fromisoformat(iso_s.replace("Z", "+00:00")).astimezone(ZoneInfo("America/Los_Angeles"))
+        return t.strftime("%a %-I:%M %p PT")
+    except Exception:
+        return ""
 
 
 def public(q):
@@ -152,7 +260,8 @@ class Loop:
     def __init__(self, data_dir, log=print, who="watch"):
         self.data_dir, self.log, self.who = data_dir, log, who
         self.src, self.src_at, self.cool = None, None, {}
-        self.arbs = []
+        self.arbs, self.last_q, self.last_q_at = [], None, 0
+        self.dcache, self.dseen, self.depth_s = {}, {}, (20 if who == "watch" else 8)     # books read for take rows: {key: (when, levels)}
         self.bv = {}                    # Bovada game pages read for the minute scan (arbscan.own_pages state)
 
     def _ref(self, path):
@@ -177,18 +286,33 @@ class Loop:
         except Exception:
             return True
 
+    def load_src(self):
+        """the rows the last full run published (re-read only when its stamp changed); False when there are none"""
+        at = self._ref("pre/fastsrcAt").get()
+        if not at:
+            return False
+        if at != self.src_at or self.src is None:
+            self.src, self.src_at = unz(self._ref("pre/fastsrc").get()) or {"rows": []}, at
+        return bool(self.src.get("rows"))
+
+    def prices(self, max_s=150):
+        """the newest prices for the alert step: this loop's own last pass, else what the other writer published (pre/fast)"""
+        if self.last_q is not None and time.time() - self.last_q_at < max_s:
+            return self.last_q
+        try:
+            got = unz(self._ref("pre/fast").get()) or {}
+            age = (datetime.now(timezone.utc) - datetime.fromisoformat(got["at"].replace("Z", "+00:00"))).total_seconds()
+            return got.get("q") if age < max_s else None
+        except Exception:
+            return None
+
     def step(self, scan_only=False):
         """one pass; returns (sides priced, sides gone, seconds, "venue read/asked, ...") or None when there was nothing to do.
         scan_only: read just the minute scan's watched rows and write just its piece (another writer keeps pre/fast)"""
         import novig
         import rt
         t0 = time.time()
-        at = self._ref("pre/fastsrcAt").get()
-        if not at:
-            return None
-        if at != self.src_at or self.src is None:
-            self.src, self.src_at = unz(self._ref("pre/fastsrc").get()) or {"rows": []}, at
-        if not self.src.get("rows"):
+        if not self.load_src():
             return None
         if novig.STATE.get("stop") and "novig" not in self.cool:
             self.cool["novig"] = time.time() + COOL_S
@@ -204,7 +328,28 @@ class Loop:
         bk = books(src, now, skip=tuple(self.cool), log=self.log)
         if getattr(bk, "_pm_stop", False):            # the Polymarket gateway said slow down
             self.cool["polymarket_us"] = time.time() + COOL_S
-        q = price(src, bk)
+        take, n_dp = ([] if scan_only else [r for r in src["rows"] if r.get("t")]), 0
+        if take:                        # the book behind each take (Live takes): never-read and oldest-read first, biggest edge first
+            order = sorted(take, key=lambda r: (self.dseen.get(r["k"], 0), -(r.get("t") or 0)))
+            try:
+                got = bk.load_depth(order, budget=self.depth_s, skip=tuple(self.cool))
+            except Exception as e:
+                got = {}
+                self.log(f"fast books: depth not read ({type(e).__name__}: {str(e)[:80]})")
+            tn = time.time()
+            for k in getattr(bk, "depth_tried", ()):
+                self.dseen[k] = tn
+            for k, lv in got.items():
+                self.dcache[k] = (tn, lv)
+            live = {r["k"] for r in take}
+            self.dcache = {k: x for k, x in self.dcache.items() if k in live and (k in got or tn - x[0] < DEPTH_KEEP_S)}
+            self.dseen = {k: x for k, x in self.dseen.items() if k in live}
+            n_dp = len(got)
+            if getattr(bk, "_pm_stop", False):
+                self.cool["polymarket_us"] = time.time() + COOL_S
+        q = price(src, bk, depth={k: x[1] for k, x in self.dcache.items()})
+        if not scan_only:
+            self.last_q, self.last_q_at = q, time.time()
         iso = now.isoformat().replace("+00:00", "Z")
         import arbscan
         own, n_bv = {}, 0
@@ -218,7 +363,7 @@ class Loop:
                 "arbfastAt": f"{self.who}|{iso}"}
         # written every pass: the time moves, and the site shows how fresh the read is
         self._ref("pre").update(scan if scan_only else {
-            "fast": rt.z({"at": iso, "src": at, "by": self.who, "ok": [v for v in VENUES if bk.ok.get(v)], "q": public(q)}), **scan,
+            "fast": rt.z({"at": iso, "src": self.src_at, "by": self.who, "ok": [v for v in VENUES if bk.ok.get(v)], "q": public(q)}), **scan,
             "fastAt": f"{self.who}|{iso}"})
         rows = src["rows"]
         by = {v: [len([1 for r in rows if r["v"] == v and r["k"] in q]), len([1 for r in rows if r["v"] == v])] for v in VENUES}
@@ -226,6 +371,8 @@ class Loop:
         if by.get("novig", [0, 0])[1] and not by["novig"][0] and (novig.STATE.get("last") or novig.STATE.get("stop")):
             why["novig"] = novig.why()
         detail = tally(by, why)
+        if take:
+            detail += f"; {len([1 for r in take if isinstance(q.get(r['k']), dict) and q[r['k']].get('lv')])} of {len(take)} takes with their book ({n_dp} read this pass)"
         nw = len([1 for r in rows if r.get("w")])
         if nw:
             detail += f"; minute scan {nw} watched, {len(self.arbs)} crossing" + (" (scan only)" if scan_only else "")

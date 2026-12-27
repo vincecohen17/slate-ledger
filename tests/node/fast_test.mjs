@@ -22,6 +22,8 @@ assert.deepEqual([out[0].am, out[0].cost, out[0].edge, out[0].avail, out[0].fast
 assert.equal(out[0].was.am, -110);
 assert.equal(out[1], e3);                                        // untouched rows are the same objects
 assert.equal(e1.am, -110);                                       // the board's own row is not changed
+assert.equal(out[0].lv, undefined);                              // no book read for it: no levels
+assert.deepEqual(applyEdges([e1], { at: T, q: { [fastKey(e1)]: { c: 0.5, am: 100, av: 24, e: 0.06, ev: 0.12, lv: [[0.5, 24], [0.52, 90]] } } })[0].lv, [[0.5, 24], [0.52, 90]]);   // the book's next prices ride along
 assert.equal(applyEdges([e1], { at: T, q: { [fastKey(e1)]: { c: 0.56, am: -127, av: 10, e: 0.0, ev: 0 } } }).length, 0);   // edge gone
 
 const arb = { key: "k1", kind: "arb", profit: 0.035, stakes: [0.38, 0.62], maxStake: 100,

@@ -6,6 +6,7 @@ import { arbSheet } from "../arbs.js";
 import { fundStake } from "../arbfund.js";
 import { makersHtml, bindMakers } from "./makers.js";
 import { takesHtml, bindTakes, takeItems } from "./takes.js";
+import { liveTakesHtml, bindLiveTakes, liveCount } from "./livetakes.js";
 import { teasersHtml } from "./teasers.js";
 import { tabOf, slugOf } from "../nav.js";
 import { legEv, valueLeg, verNote, bookWhere } from "../fast.js";
@@ -137,10 +138,17 @@ export function renderEdges(el, slug) {
     return (F.league === "All" || e.league === F.league) && (F.venue === "All" || e.bookName === F.venue) && e.edge >= F.min &&
       (F.type === "All" || (F.type === "Lines" && isLine(e)) || (F.type === "Props" && !isLine(e) && !e.pickem) || (F.type === "Pick'em" && e.pickem));
   }).sort((a, b) => (b.score ?? b.edge) - (a.score ?? a.edge));
-  const tabs = `<div class="bar bet-tabs"><button class="chip ${F.tab === "opps" ? "on" : ""}" data-tab="opps">Arbs${nOpp ? ` <span class="pill pos">${nOpp}</span>` : ""}</button><button class="chip ${F.tab === "edges" ? "on" : ""}" data-tab="edges">Edges</button><button class="chip ${F.tab === "takes" ? "on" : ""}" data-tab="takes">Take${(() => { const n = takeItems().filter((e) => (e.ev ?? 0) >= 0.03 && !e.muted).length; return n ? ` <span class="pill pos">${n}</span>` : ""; })()}</button><button class="chip ${F.tab === "makers" ? "on" : ""}" data-tab="makers">Make${S.reports?.makers?.nBarComp ? ` <span class="pill s">${S.reports.makers.nBarComp}</span>` : ""}</button><button class="chip ${F.tab === "teasers" ? "on" : ""}" data-tab="teasers">Teasers</button><span class="spacer"></span><a class="chip" href="#/lab" title="Build and price a parlay or a pick'em entry">Bet Lab →</a></div>`;
+  const tabs = `<div class="bar bet-tabs"><button class="chip ${F.tab === "opps" ? "on" : ""}" data-tab="opps">Arbs${nOpp ? ` <span class="pill pos">${nOpp}</span>` : ""}</button><button class="chip ${F.tab === "live" ? "on" : ""}" data-tab="live" title="Every exchange price beating the fair right now, with the book behind it">Live${(() => { const n = liveCount(); return n ? ` <span class="pill pos">${n}</span>` : ""; })()}</button><button class="chip ${F.tab === "edges" ? "on" : ""}" data-tab="edges">Edges</button><button class="chip ${F.tab === "takes" ? "on" : ""}" data-tab="takes">Take${(() => { const n = takeItems().filter((e) => (e.ev ?? 0) >= 0.03 && !e.muted).length; return n ? ` <span class="pill pos">${n}</span>` : ""; })()}</button><button class="chip ${F.tab === "makers" ? "on" : ""}" data-tab="makers">Make${S.reports?.makers?.nBarComp ? ` <span class="pill s">${S.reports.makers.nBarComp}</span>` : ""}</button><button class="chip ${F.tab === "teasers" ? "on" : ""}" data-tab="teasers">Teasers</button><span class="spacer"></span><a class="chip" href="#/lab" title="Build and price a parlay or a pick'em entry">Bet Lab →</a></div>`;
   if (F.tab === "teasers") {
     el.innerHTML = tabs + teasersHtml();
     bindTabs(el);
+    return;
+  }
+  if (F.tab === "live") {
+    el.innerHTML = tabs + liveTakesHtml();
+    bindTabs(el);
+    bindLiveTakes(el, () => renderEdges(el));
+    bindLog(el);
     return;
   }
   if (F.tab === "takes") {

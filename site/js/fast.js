@@ -15,7 +15,7 @@ export function applyEdges(edges, fast) {
     const f = q[fastKey(e)];
     if (f === undefined) { out.push(e); continue; }
     if (!f || (f.e != null && f.e < MIN_EDGE)) continue;            // the venue no longer offers it, or the price caught up
-    out.push({ ...e, am: f.am, cost: f.c, edge: f.e ?? e.edge, ev: f.ev ?? e.ev, avail: f.av ?? e.avail, fastAt: fast.at, was: { am: e.am, edge: e.edge } });
+    out.push({ ...e, am: f.am, cost: f.c, edge: f.e ?? e.edge, ev: f.ev ?? e.ev, avail: f.av ?? e.avail, ...(f.lv ? { lv: f.lv } : {}), fastAt: fast.at, was: { am: e.am, edge: e.edge } });     // lv: the book's next prices, where the pass read them (Live takes)
   }
   return out;
 }

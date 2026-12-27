@@ -854,6 +854,10 @@ def watch():
             _arb_minute()
         except Exception as e:
             log(f"watch: minute scan failed ({type(e).__name__}: {str(e)[:80]})")
+        try:
+            _take_minute()
+        except Exception as e:
+            log(f"watch: take alerts failed ({type(e).__name__}: {str(e)[:80]})")
         # a runner Novig refuses (451) would scan without Novig for the whole job: in its first minutes, move to another runner
         try:
             if _novig_reroll(t0):
@@ -1009,6 +1013,52 @@ def _fast_pass():
     if r and _FAST[1] % 10 == 1:
         log(f"watch: fast books {r[0]} priced, {r[1]} gone, {r[2]} s ({r[3]})")
     return r
+
+
+_TAKE = {"st": None, "n": 0}     # take alerts: what was sent (kept in RTDB pre/takesent, so the next watcher knows), a pass counter
+
+
+def _take_minute():
+    """phone alerts for new exchange takes (fastbooks.take_alerts, Dec 27): a price 5+ points under the sharp fair with money
+    behind it, from the pass that just ran (ours or the always-on box's). Each one once; quiet hours only mark them."""
+    import alerts
+    import fastbooks
+    import rt
+    cfg = alerts._cfg(DATA_DIR)
+    lp = _FAST[0]
+    if not cfg or not cfg.get("topic") or cfg.get("takes") is False or lp is None:
+        return 0
+    if lp.src is None and not lp.load_src():
+        return 0
+    rows = [r for r in (lp.src or {}).get("rows") or [] if r.get("t")]
+    q = lp.prices() if rows else None
+    if not q:
+        return 0
+    ref = rt.ref("pre/takesent", DATA_DIR)
+    if _TAKE["st"] is None:
+        try:
+            _TAKE["st"] = json.loads(ref.get() or "{}")
+        except Exception:
+            _TAKE["st"] = {}
+    now = datetime.now(timezone.utc)
+    out, st = fastbooks.take_alerts(rows, q, _TAKE["st"], now.timestamp(), min_edge=cfg.get("takeMinEdge", fastbooks.TAKE_EDGE),
+                                    min_size=cfg.get("takeMinSize", fastbooks.TAKE_SIZE),
+                                    mute=alerts._quiet(cfg, now) and not cfg.get("takesAnyHour"))
+    sent = 0
+    for a in out:
+        try:
+            alerts._post(cfg, a["title"], a["body"], tags="dart", priority=3, click=cfg.get("click", "https://slate-ledger.web.app") + "/#/bet/live",
+                         actions=alerts._acts([(a["button"], a["link"])]))
+            sent += 1
+        except Exception as e:
+            log(f"watch: take alert not sent ({type(e).__name__})")
+    if st != _TAKE["st"]:
+        _TAKE["st"] = st
+        ref.set(json.dumps(st, separators=(",", ":")))
+    _TAKE["n"] += 1
+    if sent:
+        log(f"watch: {sent} take alert(s) sent ({st['n']} today)")
+    return sent
 
 
 _ARB_API = [None, "[]"]          # the feed client for re-checks, and what pre/arbsent last held
@@ -2468,7 +2518,9 @@ def publish(game_docs, prop_docs, status, stamp):
             rc = rt.ensure_rules(DATA_DIR, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
             if rc != 200:
                 raise RuntimeError(f"rules {rc}")
-            kb, npcs = rt.publish_pre(game_docs, prop_docs, edge_list, status, DATA_DIR, log, mups=mups, rep=rep, fin=fin, opps=opp_list, pickslive=pl,
+            import fastbooks
+            pub_edges = fastbooks.with_takes(edge_list)          # the first 400 by rank, plus every exchange take past them (Live takes)
+            kb, npcs = rt.publish_pre(game_docs, prop_docs, pub_edges, status, DATA_DIR, log, mups=mups, rep=rep, fin=fin, opps=opp_list, pickslive=pl,
                                       mstats=mstats, mkt=mboard)
             pre_ok = True
             log(f"realtime database: {npcs} pieces, {kb} KB")
@@ -2476,7 +2528,7 @@ def publish(game_docs, prop_docs, status, stamp):
                 import fastbooks
                 import arbscan
                 near = arbscan.watch(game_docs, prop_docs, iso(NOW))      # sides within a few cents of an arb: the minute scan's list
-                log(f"fast books: {fastbooks.publish_source([e for e in edge_list if (e.get("commence") or "9") > iso(NOW)][:400], opp_list, DATA_DIR, iso(NOW), log, watch=near)} exchange prices to keep current ({len(near)} near an arb)")
+                log(f"fast books: {fastbooks.publish_source(fastbooks.with_takes([e for e in edge_list if (e.get("commence") or "9") > iso(NOW)]), opp_list, DATA_DIR, iso(NOW), log, watch=near)} exchange prices to keep current ({len(near)} near an arb)")
             except Exception as e:
                 log(f"fast books source failed ({type(e).__name__}: {str(e)[:80]})")
             try:       # two small extras: discounted pick'em lines (Today) and the email review list (Promos)

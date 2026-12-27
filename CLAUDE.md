@@ -992,6 +992,31 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   Open beside Log, and each live prop row a small arrow button beside its O / U log buttons (openBtn(ref, 0, true): the best
   venue's slip, else its game page). Not on the Live screen's quick-log chips (their "Whole game" link leads to the rows).
 - No-risk middle alerts are priority 4 like arbs, no urgent tag (Dec 22, Vince: "not critical").
+- Live takes (Dec 27, Vince: "a window that'll show bets like this so I can find them and bet them using the link", "consistently updating
+  bet size at that price and if possible next prices like full book so it can tell me how much to bet for a certain EV threshold"; all of:
+  a page to keep open, thin and off-by-rule ones shown, compact rows, a phone alert when one appears). Bet > Live (#/bet/live,
+  `site/js/views/livetakes.js`; pure part `site/js/takelive.js`, node tests/node/takelive_test.mjs): every exchange price (Kalshi, Novig,
+  ProphetX, Polymarket US) under a market-set fair (not model / estimate / pick'em / in play, fairWeight 2+, 0.5-25 pts), one compact row
+  each: the bet, venue · game · time, the price three ways, fair, "+x pts · +y% EV", how much to bet, Bet slip / Open and Log (stake
+  prefilled), and a fold with the book. Filters: "Bet down to" EV (2-20%, default 5%), sort (edge pts default | EV | expected $), venue,
+  league, size. Muted rows stay, with the rule or record that muted them. It re-renders with the fast pass (age line on top; rows that
+  appear while the page is open are tagged new); with no fast read it shows the last full run's prices and says so.
+  The book: fastbooks.is_take marks take rows in the fast source (row t = edge, plus lb / mu / cm / lg / vl / mt / pol for alerts);
+  fastbooks.with_takes keeps every take past the first 400 edges in both the source and the published list (run.py; rt.pre_pieces cuts
+  at 700). Each pass, Loop.step asks direct.Books.load_depth for the book behind take rows, never-read and oldest first (watcher 20 s
+  budget, box 8 s; DEPTH_CAP calls a venue a pass): ProphetX from its bulk ladder (no call), Kalshi /orderbook (kalshi_levels: buying
+  YES hits the NO bids), Novig /v3/catalog/markets/{id}/book (novig_levels: the other outcome's bids, qty x 0.01), Polymarket's gateway
+  /book (poly_levels) -> [(price, $1 contracts)] best first, kept DEPTH_KEEP_S 200 s. fastbooks.price publishes them all-in as
+  q[key].lv [[cost, dollars]] (up to 6, none dearer than the fair) with the top level as the price and av; a cached book whose top no
+  longer matches the price just read is dropped. This is also where Polymarket's size comes from on that page (its bulk read has none).
+  Site: fast.js applyEdges carries lv; takelive.stakeFor(levels, fair, minEv) takes whole levels whose own EV clears the bar ->
+  stake, blended cost, EV, expected $. No lv: the feed's dollars at the top price, else "Size not read yet" / "Under $1".
+  Alerts: run._take_minute (watcher, each minute, after the fast pass) -> fastbooks.take_alerts: a take cfg takeMinEdge (5 pts)+ under
+  the fair with cfg takeMinSize ($2)+ still at that bar, game 5+ min away, each once per 12 h, 3 a pass, 40 a Pacific day, title
+  "TAKE +x pts: ...", slip button, opens #/bet/live; muted ones say why. Unread size never alerts; the first look and quiet hours only
+  mark what is there (cfg takesAnyHour: true sends at night; takes: false turns it off). Sent state in RTDB pre/takesent (so the next
+  watcher knows). These alerts are NOT proven-only (his ask): every take is a muted kind on the Dec 27 board (95 of 95), so read the
+  Methods board's take record before trusting them. Not built: a record of alerted takes; the Live screen row for sportsbook edges.
 - Fast books (`engine/fastbooks.py`, Dec 17): exchange prices kept current between full runs. Each pre-game run publishes RTDB
   pre/fastsrc (+ pre/fastsrcAt): the published edges (first 400) and arb legs at Kalshi / Novig / ProphetX with their ids and fair
   (publish_source; latest/fastsrc_state.json). A pass (Loop.step) re-reads just those books through direct.Books (Kalshi by ticker,

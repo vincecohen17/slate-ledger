@@ -42,6 +42,44 @@ def _tail(link):
     return (link or "").split("?")[0].rstrip("/").split("/")[-1]
 
 
+# ---- the book behind a price (Live takes, Dec 27): [(implied price a taker pays, $1 contracts on offer there)], best price first
+DEPTH_LV = 8
+DEPTH_CAP = {"kalshi": 25, "novig": 12, "polymarket_us": 80}      # book calls a venue a pass (the rest come round next pass)
+
+
+def kalshi_levels(book, yes):
+    """kalshi.book(): resting bids a side, ascending. Buying YES hits the NO bids (price 1 - bid), best first"""
+    bids = (book or {}).get("no" if yes else "yes") or []
+    return [(round(1 - p, 4), q) for p, q in reversed(bids) if 0 < p < 1 and q > 0]
+
+
+def novig_levels(book, opp_oid):
+    """Novig's /book: resting bids an outcome. Taking a side hits the other outcome's bids; orders at one price are summed"""
+    at = {}
+    for o in ((book or {}).get("orders") or {}).get(opp_oid) or []:
+        try:
+            p, q = float(o["price"]), float(o.get("qty") or 0)
+        except Exception:
+            continue
+        if 0 < p < 1 and q > 0:
+            at[p] = at.get(p, 0.0) + q
+    return [(round(1 - p, 4), round(q * NOVIG_QTY, 4)) for p, q in sorted(at.items(), reverse=True)]
+
+
+def poly_levels(book, long):
+    """Polymarket's /book marketData: the long side is bought at the offers, the short side at 1 - the bids"""
+    out = []
+    for o in (book or {}).get("offers" if long else "bids") or []:
+        try:
+            p, q = float(o["px"]["value"]), float(o["qty"])
+        except Exception:
+            continue
+        p = p if long else round(1 - p, 4)
+        if 0 < p < 1 and q > 0:
+            out.append((p, q))
+    return sorted(out)
+
+
 class Books:
     def __init__(self):
         self.k, self.n, self.nmid, self.nvol, self.px, self.px_ev = {}, {}, {}, {}, {}, set()
@@ -193,6 +231,56 @@ class Books:
                 m, long = polydepth.find(mk, {"market": market, "side": o, "point": pt, "team": r.get("team")}, r.get("player"))
                 if m:
                     pe["pm"] = f"{m['slug']}:{'long' if long else 'short'}"
+
+
+    def load_depth(self, rows, budget=15, fetch=None, gap=0.08, skip=()):
+        """the book behind fast-source rows (the ones a taker would act on), in the order given: {row key: [(price, $1 contracts)]}
+        best first, up to DEPTH_LV levels. ProphetX's ladder is in its bulk read already; Kalshi, Novig and Polymarket take one
+        call a market, until the budget runs out. A row is left out when its book can't be read or holds nothing (say nothing).
+        fetch = {venue: fn(market id) -> its book} (the tests hand in their own)"""
+        fetch = fetch or {"kalshi": lambda t: kalshi.book(t, DEPTH_LV * 2),
+                          "novig": lambda mid: novig.get(f"/v3/catalog/markets/{mid}/book"),
+                          "polymarket_us": lambda slug: (self._pm_get(f"/v1/markets/{slug}/book") or {}).get("marketData")}
+        out, seen, t0 = {}, {}, time.time()
+        self.depth_tried = set()
+        for r in rows:
+            v, k = r.get("v"), r.get("k")
+            if v in skip or not self.ok.get(v):
+                continue
+            if v == "prophetx":
+                lv = (self.px.get(r.get("lid")) or {}).get("lv") if r.get("eid") in self.px_ev else None
+                self.depth_tried.add(k)
+                lv = [(p, q) for p, q in (lv or [])[:DEPTH_LV] if 0 < p < 1 and q > 0]
+                if lv:
+                    out[k] = lv
+                continue
+            if v == "kalshi" and r.get("kt"):
+                mid, side = r["kt"].rsplit(":", 1)
+                lev = lambda b: kalshi_levels(b, side == "yes")
+            elif v == "novig" and r.get("onid") and (self.nmid.get(r["onid"]) or self.nmid.get(r.get("nid"))):
+                mid, opp = self.nmid.get(r["onid"]) or self.nmid.get(r.get("nid")), r["onid"]
+                lev = lambda b: novig_levels(b if isinstance(b, dict) and not b.get("_error") else None, opp)
+            elif v == "polymarket_us" and r.get("pm"):
+                mid, side = r["pm"].rsplit(":", 1)
+                lev = lambda b: poly_levels(b, side == "long")
+            else:
+                continue
+            if (v, mid) not in seen:
+                if len([1 for x in seen if x[0] == v]) >= DEPTH_CAP.get(v, 25) or time.time() - t0 >= budget or (v == "novig" and novig.STATE.get("stop")) or (v == "polymarket_us" and getattr(self, "_pm_stop", False)):
+                    continue
+                try:
+                    seen[(v, mid)] = fetch[v](mid)
+                except Exception:
+                    seen[(v, mid)] = None
+                if v != "polymarket_us":
+                    self.calls[v] += 1
+                    if gap:
+                        time.sleep(gap)
+            self.depth_tried.add(k)
+            lv = lev(seen[(v, mid)])[:DEPTH_LV]
+            if lv:
+                out[k] = lv
+        return out
 
     @staticmethod
     def _pm_px(m, long):

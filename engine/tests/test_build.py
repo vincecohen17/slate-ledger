@@ -2443,6 +2443,189 @@ def test_plus_minus_legs_grade():
     assert T.stat("icehockey_nhl", "player_plus_minus", {"goals": 1.0}) is None       # not in the box: no stat, never 0
 
 
+def test_take_depth():
+    """Live takes (Dec 27): the book behind an exchange price. Take rows are marked in the fast source (and never cut by the
+    400-edge limit), each venue's book becomes [(price a taker pays, $1 contracts)] best first, and the fast pass publishes
+    it all-in as lv [[cost, dollars]] with the top level as the price and size"""
+    import direct as D
+    import fastbooks as FB
+
+    # which edges are takes: an exchange price on a market-set fair, 1+ points over it, not a feed error
+    ok = {"book": "novig", "edge": 0.03, "fairWeight": 4}
+    assert FB.is_take(ok) and FB.is_take(dict(ok, book="polymarket_us", muted="Under 3%"))
+    for bad in (dict(ok, book="bovada"), dict(ok, pickem=True), dict(ok, model=True), dict(ok, est=True), dict(ok, fairWeight=1), dict(ok, edge=0.004),
+                dict(ok, edge=0.3), dict(ok, live=True)):
+        assert not FB.is_take(bad), bad
+    # the published list keeps every take beyond the first n
+    es = [dict(ok, gameId=f"g{i}", edge=0.02, book="bovada") for i in range(5)] + [dict(ok, gameId="t1"), dict(ok, gameId="x", book="bovada"), dict(ok, gameId="t2")]
+    assert [e["gameId"] for e in FB.with_takes(es, n=5)] == ["g0", "g1", "g2", "g3", "g4", "t1", "t2"]
+    assert len(FB.with_takes(es, n=5, extra=1)) == 6 and FB.with_takes(es, n=50) == es
+    # the source marks them (t = the edge, for ordering) and leaves others unmarked
+    e1 = {"gameId": "g1", "market": "h2h", "side": "A", "point": None, "book": "kalshi", "kt": "T1:yes", "fair": 0.45, "edge": 0.03, "fairWeight": 4}
+    e2 = dict(e1, side="B", kt="T2:no", fairWeight=1)
+    rows = FB.source([e1, e2], [])["rows"]
+    assert rows[0]["t"] == 0.03 and "t" not in rows[1], rows
+
+    # each venue's book -> what a taker gets, best price first
+    assert D.kalshi_levels({"yes": [(0.30, 40), (0.52, 10)], "no": [(0.40, 5), (0.44, 20), (0.46, 7)]}, True) == [(0.54, 7), (0.56, 20), (0.6, 5)]
+    assert D.kalshi_levels({"yes": [(0.30, 40), (0.52, 10)], "no": []}, False) == [(0.48, 10), (0.7, 40)]
+    assert D.kalshi_levels(None, True) == []
+    nb = {"orders": {"o2": [{"price": "0.54", "qty": 2722}, {"price": "0.535", "qty": 9000}, {"price": "0.54", "qty": 278}, {"price": "x"}], "o1": [{"price": "0.44", "qty": 100}]}}
+    assert D.novig_levels(nb, "o2") == [(0.46, 30.0), (0.465, 90.0)]                  # hitting the other outcome's bids; qty x 0.01 = $1 contracts
+    assert D.novig_levels(nb, "zz") == [] and D.novig_levels(None, "o2") == []
+    pb = {"offers": [{"px": {"value": "0.31"}, "qty": "12"}, {"px": {"value": "0.30"}, "qty": "3"}], "bids": [{"px": {"value": "0.27"}, "qty": "50"}, {"px": {"value": "0.25"}, "qty": "8"}]}
+    assert D.poly_levels(pb, True) == [(0.3, 3.0), (0.31, 12.0)]
+    assert D.poly_levels(pb, False) == [(0.73, 50.0), (0.75, 8.0)]
+    assert D.poly_levels(None, True) == []
+
+    # load_depth: ProphetX from its bulk ladder (no call), the others one call a market through the fetchers handed in
+    bk = D.Books()
+    bk.ok.update(prophetx=True, kalshi=True, novig=True, polymarket_us=True)
+    bk.px = {"L1": {"lv": [(0.41, 1.6), (0.44, 50.0), (0.47, 80.0)]}}
+    bk.px_ev = {7}
+    bk.nmid = {"o2": "M9"}
+    calls = []
+    fetch = {"kalshi": lambda t: calls.append(("k", t)) or {"yes": [], "no": [(0.44, 20), (0.46, 7)]},
+             "novig": lambda mid: calls.append(("n", mid)) or nb,
+             "polymarket_us": lambda slug: calls.append(("p", slug)) or pb}
+    rows = [{"k": "a", "v": "prophetx", "lid": "L1", "eid": 7, "t": 0.1}, {"k": "b", "v": "kalshi", "kt": "T1:yes", "t": 0.05},
+            {"k": "c", "v": "novig", "nid": "o1", "onid": "o2", "t": 0.04}, {"k": "d", "v": "polymarket_us", "pm": "slug-x:short", "t": 0.03},
+            {"k": "e", "v": "kalshi", "kt": "T1:yes", "t": 0.02}, {"k": "f", "v": "prophetx", "lid": "nope", "eid": 7, "t": 0.02},
+            {"k": "g", "v": "novig", "nid": "o8", "onid": "o9", "t": 0.02}]
+    got = bk.load_depth(rows, budget=5, fetch=fetch, gap=0)
+    assert got["a"] == [(0.41, 1.6), (0.44, 50.0), (0.47, 80.0)] and got["b"] == [(0.54, 7), (0.56, 20)] and got["e"] == got["b"]
+    assert got["c"] == [(0.46, 30.0), (0.465, 90.0)] and got["d"] == [(0.73, 50.0), (0.75, 8.0)]
+    assert "f" not in got and "g" not in got                                           # no ladder / market id unknown: nothing said
+    assert calls == [("k", "T1"), ("n", "M9"), ("p", "slug-x")], calls                 # one call a market, the second Kalshi row reuses it
+    assert bk.load_depth(rows, budget=5, fetch=fetch, gap=0, skip=("kalshi", "novig", "polymarket_us")).keys() == {"a"}
+    assert bk.load_depth(rows, budget=0, fetch=fetch, gap=0).keys() == {"a"}            # out of time: only what needs no call
+
+    # price(): levels all-in with dollars, and the top level is the price and size (Polymarket's bulk read has no size)
+    class Bk:
+        ok = {"prophetx": True, "polymarket_us": True, "kalshi": True}
+
+        def take(self, venue, pe, pe_opp, eid=None):
+            return {"prophetx": (0.41, 0.656), "polymarket_us": (0.72, None), "kalshi": (0.54, 3.78)}[venue]
+
+    src = {"rows": [{"k": "a", "v": "prophetx", "lid": "L1", "eid": 7, "f": 0.5, "t": 0.1}, {"k": "d", "v": "polymarket_us", "pm": "slug-x:short", "f": 0.8, "t": 0.03},
+                    {"k": "b", "v": "kalshi", "kt": "T1:yes", "f": 0.6}]}
+    q = FB.price(src, Bk(), depth={"a": got["a"], "d": got["d"], "b": got["b"]})
+    a = q["a"]
+    assert [round(x[1], 2) for x in a["lv"]] == [0.66, 22.0, 37.6] and abs(a["lv"][0][0] - M.all_in_prob(0.41, "prophetx")) < 1e-4, a
+    assert a["lv"][0][0] < a["lv"][1][0] < a["lv"][2][0] and abs(a["c"] - a["lv"][0][0]) < 1e-4
+    d = q["d"]
+    assert abs(d["c"] - M.all_in_prob(0.73, "polymarket")) < 1e-4 and d["av"] == 36 and len(d["lv"]) == 2, d      # the book's top, not the bulk read's
+    assert abs(d["e"] - (0.8 - d["c"])) < 1e-4
+    assert "lv" not in q["b"]                                                          # not a take row: top of book only
+    # levels past the fair are not sent (nobody bets them), and at most 6 a row
+    deep = [(round(0.41 + i * 0.02, 2), 10.0) for i in range(12)]
+    q = FB.price({"rows": [{"k": "a", "v": "prophetx", "lid": "L1", "eid": 7, "f": 0.5, "t": 0.1}]}, Bk(), depth={"a": deep})
+    assert len(q["a"]["lv"]) <= 6 and all(x[0] <= 0.5 + 1e-9 for x in q["a"]["lv"][1:]), q["a"]["lv"]
+    # a cached book whose top no longer matches the price just read is dropped
+    q = FB.price({"rows": [{"k": "a", "v": "prophetx", "lid": "L1", "eid": 7, "f": 0.5, "t": 0.1}]}, Bk(), depth={"a": [(0.45, 9.0)]})
+    assert "lv" not in q["a"] and abs(q["a"]["c"] - M.all_in_prob(0.41, "prophetx")) < 1e-4
+
+
+def test_take_alerts():
+    """Live takes, phone alerts (Dec 27): a take that newly clears the bar (5+ points over the fair, with a couple of dollars
+    behind it at that bar) alerts once, with what to bet and its slip link; size not read, started games, and ones already
+    sent do not; the first look only seeds; a pass sends a few and a day has a cap"""
+    import fastbooks as FB
+    e = {"gameId": "g1", "market": "player_shots_on_goal", "side": "Over", "point": 1.5, "player": "P. Rowan", "book": "prophetx", "lid": "L9",
+         "vl": "https://www.prophetx.co/x/a-b-77", "fair": 0.54, "edge": 0.06, "fairWeight": 4, "label": "P. Rowan Over 1.5 shots on goal",
+         "matchup": "Alder @ Birch", "commence": "2026-12-27T20:00:00Z", "league": "NHL", "muted": "Taking at ProphetX", "policy": True}
+    r = FB.source([e], [])["rows"][0]
+    assert r["lb"] == "P. Rowan Over 1.5 shots on goal" and r["mu"] == "Alder @ Birch" and r["cm"] == "2026-12-27T20:00:00Z" and r["mt"] == "Taking at ProphetX"
+    assert "lb" not in FB.source([dict(e, fairWeight=1)], [])["rows"][0]              # only takes carry the alert's words
+    now = 1798372800.0                                                                 # 2026-12-27T12:00:00Z
+    k = r["k"]
+    q = {k: {"c": 0.47, "am": 113, "av": 3, "e": 0.07, "ev": 0.149, "lv": [[0.47, 3.2], [0.485, 9.0], [0.50, 40.0], [0.53, 100.0]]}}
+    out, st = FB.take_alerts([r], q, {"s": {"zz": now - 100}}, now)
+    assert len(out) == 1, out
+    a = out[0]
+    assert a["k"] == k and a["stake"] == 12.2 and abs(a["edge"] - 0.07) < 1e-9, a      # the levels still 5+ points under the fair
+    assert a["title"].startswith("TAKE +7.0 pts") and "ProphetX" in a["title"], a["title"]
+    assert "P. Rowan Over 1.5 shots on goal" in a["body"] and "$12" in a["body"] and "Alder @ Birch" in a["body"] and "Off by rule: Taking at ProphetX" in a["body"], a["body"]
+    assert a["link"] and "lineID=L9" in a["link"], a["link"]
+    out2, st2 = FB.take_alerts([r], q, st, now + 60)
+    assert out2 == [] and st2["n"] == 1                                               # once
+    assert FB.take_alerts([r], q, st, now + 13 * 3600)[0] == []                       # and the day's game has started by then
+    # not sent: under the bar, size not read, too little behind it, started, the venue no longer offers it
+    for bad in ({"c": 0.50, "am": 100, "av": 50, "e": 0.04}, {"c": 0.47, "am": 113, "e": 0.07}, {"c": 0.47, "am": 113, "av": 1, "e": 0.07}, 0):
+        assert FB.take_alerts([r], {k: bad}, {"s": {"zz": 1}}, now)[0] == [], bad
+    assert FB.take_alerts([dict(r, cm="2026-12-27T12:03:00Z")], q, {"s": {"zz": 1}}, now)[0] == []
+    assert len(FB.take_alerts([r], {k: {"c": 0.47, "am": 113, "av": 6, "e": 0.07}}, {"s": {"zz": 1}}, now)[0]) == 1     # top of book only: its dollars
+    # the first look (no state yet) seeds without sending
+    out, st = FB.take_alerts([r], q, {}, now)
+    assert out == [] and FB.take_alerts([r], q, st, now + 60)[0] == []
+    # a few a pass (biggest edge first), a cap a day, and the bar and size are settings
+    rows = [dict(r, k=f"k{i}", lb=f"P{i} Over 1.5") for i in range(6)]
+    qq = {f"k{i}": {"c": round(0.49 - i / 100, 2), "am": 110, "av": 20, "e": 0.05 + i / 100} for i in range(6)}
+    out, st = FB.take_alerts(rows, qq, {"s": {"zz": 1}}, now)
+    assert [a["k"] for a in out] == ["k5", "k4", "k3"] and st["n"] == 3
+    assert FB.take_alerts(rows, qq, dict(st, n=FB.TAKE_DAY_MAX), now)[0] == []
+    assert [a["k"] for a in FB.take_alerts(rows, qq, {"s": {"zz": 1}}, now, min_edge=0.095)[0]] == ["k5"]
+    assert FB.take_alerts(rows, qq, {"s": {"zz": 1}}, now, min_size=25)[0] == []
+    assert FB.take_alerts(rows, qq, dict(st, d="2026-12-26", n=FB.TAKE_DAY_MAX), now)[1]["n"] == 3      # a new Pacific day starts the count again
+
+
+def test_take_minute():
+    """the watcher's take-alert step: reads the loop's rows and newest prices, posts each new take once with its slip button,
+    keeps what was sent in the Realtime Database (the next watcher starts from it), and only marks during quiet hours"""
+    import alerts
+    import fastbooks as FB
+    import rt
+    import run as R
+    from datetime import datetime, timezone
+    row = {"k": "g1|m|Over|1.5|A|prophetx", "v": "prophetx", "f": 0.54, "lid": "L9", "eid": 77, "t": 0.06, "lb": "A Over 1.5", "mu": "Alder @ Birch",
+           "cm": "2099-01-01T00:00:00Z"}
+    q = {row["k"]: {"c": 0.47, "am": 113, "av": 9, "e": 0.07}}
+
+    class _Loop:
+        src = {"rows": [row, {"k": "other", "v": "kalshi", "f": 0.5}]}
+
+        def prices(self):
+            return q
+    store, posts = {"pre/takesent": json.dumps({"d": "2000-01-01", "n": 0, "s": {}})}, []
+
+    class _Ref:
+        def __init__(self, p):
+            self.p = p
+
+        def get(self):
+            return store.get(self.p)
+
+        def set(self, v):
+            store[self.p] = v
+    keep = (R._FAST[0], dict(R._TAKE), alerts._cfg, alerts._post, rt.ref, alerts._quiet)
+    try:
+        R._FAST[0], alerts._cfg, rt.ref = _Loop(), (lambda d: {"topic": "t"}), (lambda path, d=None: _Ref(path))
+        alerts._post = lambda cfg, title, body, **kw: posts.append((title, body, kw))
+        alerts._quiet = lambda cfg, now: False
+        R._TAKE.update(st=None, n=0)
+        assert R._take_minute() == 1 and len(posts) == 1
+        title, body, kw = posts[0]
+        assert title.startswith("TAKE +7.0 pts: A Over 1.5") and kw["click"].endswith("/#/bet/live") and "lineID=L9" in kw["actions"] and "ProphetX slip" in kw["actions"]
+        assert json.loads(store["pre/takesent"])["n"] == 1
+        assert R._take_minute() == 0 and len(posts) == 1                  # once
+        R._TAKE.update(st=None)                                          # a new watcher reads what the last one sent
+        assert R._take_minute() == 0 and len(posts) == 1
+        store["pre/takesent"] = json.dumps({"d": "2000-01-01", "n": 0, "s": {"zz": 1}})
+        R._TAKE.update(st=None)
+        alerts._quiet = lambda cfg, now: True                            # quiet hours: marked, nothing sent
+        assert R._take_minute() == 0 and len(posts) == 1 and len(json.loads(store["pre/takesent"])["s"]) == 1
+        alerts._quiet = lambda cfg, now: False
+        assert R._take_minute() == 0                                     # and not sent in the morning either
+        alerts._cfg = lambda d: {"topic": "t", "takes": False}           # the switch
+        store["pre/takesent"] = json.dumps({"d": "2000-01-01", "n": 0, "s": {"zz": 1}})
+        R._TAKE.update(st=None)
+        assert R._take_minute() == 0 and len(posts) == 1
+    finally:
+        R._FAST[0], alerts._cfg, alerts._post, rt.ref, alerts._quiet = keep[0], keep[2], keep[3], keep[4], keep[5]
+        R._TAKE.clear()
+        R._TAKE.update(keep[1])
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):
