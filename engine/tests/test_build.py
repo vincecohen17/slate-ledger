@@ -2834,6 +2834,13 @@ def test_acctbets():
     b = idx[("prophetx", "L9")]                                                       # a stale quote still names its id
     assert b["player"] == "P. Rowan" and b["point"] == 1.5 and b["side"] == "Over" and b["label"] == "P. Rowan Over 1.5 shots on goal" and b["team"] == "BIR"
     assert ("novig", "N2") in idx and len(idx) == 3
+    # the saved board past 70 MB has no venue / name / kind / stale on its quotes (parts.fit_docs): the index still names every id
+    # (Dec 27: KeyError 'venue' stopped every read from the first busy board on, so no fill logged itself)
+    import parts as PT
+    slim = lambda docs, key: json.loads(PT.fit_docs(docs, key, slim_mb=0))
+    sg, sp = slim([g], "lines"), slim([p], "rows")
+    assert "venue" not in sg[0]["lines"][0]["quotes"][0] and "name" not in sp[0]["rows"][0]["quotes"][0]
+    assert AB.index(sg, sp) == idx
 
     # the bet a fill would log, in the ledger's own shape
     d = AB.to_doc(px[0], b)

@@ -1076,7 +1076,7 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   hand-logged bet first (each hand bet stands for one fill); ledger.apply_inbox skips a hand entry whose fill already logged itself
   (acctbets.twin: same venue and bet, stake within 2%) and adds its group / promoId / boostIn / note / fairAtLog to that bet; and a bet he
   logs on the site afterwards makes the engine remove its own copy (acctbets.dupes, looked for with each ledger read, else hourly while an
-  auto bet is under 12 h old; never his). Fills whose market has left the board are counted in the log and listed in the state's unmapped
+  auto bet is under 12 h old; never his). Dec 27, 12:04 PM fix: the saved props board passed 70 MB, parts.fit_docs dropped the quotes' venue / name / kind labels and acctbets.index died on them ("acct bets failed: KeyError: 'venue'" on every run with a new fill, so nothing logged itself for an hour); index now puts the labels back from config. Fills whose market has left the board are counted in the log and listed in the state's unmapped
   (log them by hand). Not covered: Novig Parlay+ parlays, selling a position, a ProphetX order that fills further after it was logged, promo
   details. Switch: data repo config/acctbets.json {"off": true}. Log: "acct bets: n new fill(s): a logged, b already logged by hand, c not named".
 - Fast books (`engine/fastbooks.py`, Dec 17): exchange prices kept current between full runs. Each pre-game run publishes RTDB

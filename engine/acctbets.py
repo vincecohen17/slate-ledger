@@ -131,8 +131,12 @@ def fills_polymarket(body):
 def index(game_docs, prop_docs):
     """every exchange quote on the board, by the venue's own id: build.edges names a bet the way the ledger does, so take
     its naming for every quote (stale ones too) with the edge bar switched off"""
+    def quote(q):           # a saved board past 70 MB has dropped each quote's repeated labels (parts.fit_docs): put them back
+        b = C.book(q["book"])
+        return {**q, "stale": False, "venue": True, "name": q.get("name") or b.get("name") or q["book"], "kind": q.get("kind") or b.get("kind")}
+
     def fresh(docs, rows_key):
-        return [{**d, rows_key: [{**l, "quotes": [{**q, "stale": False} for q in l.get("quotes") or [] if q.get("book") in VENUES]} for l in d.get(rows_key) or []]}
+        return [{**d, rows_key: [{**l, "quotes": [quote(q) for q in l.get("quotes") or [] if q.get("book") in VENUES]} for l in d.get(rows_key) or []]}
                 for d in docs or []]
     out = {}
     for e in build.edges(fresh(game_docs, "lines"), fresh(prop_docs, "rows"), min_edge=-9, min_weight=0):
