@@ -1028,6 +1028,24 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   the watcher stands down from both.
   These alerts are NOT proven-only (his ask): every take is a muted kind on the Dec 27 board (95 of 95), so read the
   Methods board's take record before trusting them. Not built: a record of alerted takes; the Live screen row for sportsbook edges.
+- Bets logging themselves, stage 1 (`engine/acctbets.py`, Dec 27, Vince: "Build it for all of them and is it not also buildable for Novig?").
+  A DRY RUN: reads only, nothing written to the ledger. Routes that answer his keys (probed Dec 27): Kalshi /portfolio/fills, Polymarket US
+  /v1/portfolio/activities (ACTIVITY_TYPE_TRADE: trade.aggressorExecution.order {marketSlug, intent ORDER_INTENT_BUY_LONG|SHORT, insertTime},
+  lastShares, lastPx = the long side's price), Novig /v3/portfolio/fills (the management key may read it, also /v3/orders,
+  /v3/portfolio/positions, /v3/history/positions {result, payout, pnl, settledTs}, /v3/portfolio/pnl; rows sit under the subaccount id;
+  qty x 0.01 = what a win pays, cost + fee = the stake), ProphetX /v2/mm/get_wager_histories?from=&to= (unix seconds; wagers {wager_id,
+  line_id, matched_stake, odds American, winning_status, created_at}; one order filled in pieces = several wagers on a line seconds apart,
+  grouped within PIECES_MIN 5). fills_<venue> -> {venue, id, key (kt | outcomeId | line_id | "<slug>:long|short"), stake all-in, pay, at};
+  fills under DUST $0.25 dropped. index(game_docs, prop_docs) names every exchange quote's id through build.edges with the bar off (stale
+  quotes too); to_doc = the bet as fixes/new.json docs are shaped (id auto-<venue>-<fill id>, source "auto"); match = the hand-logged
+  bet a fill is (named: same venue + game / market / side / number / player; unnamed because its market left the board: stake within 2%
+  and 30 min). Mode exchprobe runs acctbets.dry -> data repo latest/exch/acctbets_dry.json (rows matched | new | unmapped, handNotSeen);
+  the log prints counts. Dec 27, last 3 days: 18 of 18 fills matched the bets logged by hand (ProphetX 5, Novig 9, Polymarket 4, stakes
+  and payouts to the cent, the Polymarket assumptions included), no fill unlogged, Kalshi none; the 4 hand-logged bets with no fill are
+  all Novig parlays (Parlay+), which /v3/portfolio/fills does not list: they stay hand-logged until their route is found.
+  Stage 2 (not built): write "new" docs to Firestore bets/, name fills whose market has left the board (a saved id -> name map from each
+  run's board), settle from the venues' own results, and stop hand-logging exchange singles so nothing is logged twice.
+  The same probe showed /v1/orders/open at Polymarket: a resting order is visible there (not surfaced on the site yet).
 - Fast books (`engine/fastbooks.py`, Dec 17): exchange prices kept current between full runs. Each pre-game run publishes RTDB
   pre/fastsrc (+ pre/fastsrcAt): the published edges (first 400) and arb legs at Kalshi / Novig / ProphetX with their ids and fair
   (publish_source; latest/fastsrc_state.json). A pass (Loop.step) re-reads just those books through direct.Books (Kalshi by ticker,
