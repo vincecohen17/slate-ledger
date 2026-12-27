@@ -272,6 +272,7 @@ def stat(sport, market, p):
                 "player_turnovers": lambda: _v(p, "turnovers"), "player_points_rebounds_assists": lambda: _sum(p, "points", "rebounds", "assists"),
                 "player_points_rebounds": lambda: _sum(p, "points", "rebounds"), "player_points_assists": lambda: _sum(p, "points", "assists"),
                 "player_rebounds_assists": lambda: _sum(p, "rebounds", "assists"), "player_blocks_steals": lambda: _sum(p, "blocks", "steals"),
+                "player_plus_minus": lambda: _v(p, "plusMinus"),
                 "player_field_goals": lambda: _v(p, "fieldGoalsMade-fieldGoalsAttempted", 0),
                 "player_frees_made": lambda: _v(p, "freeThrowsMade-freeThrowsAttempted", 0),
                 "player_frees_attempts": lambda: _v(p, "freeThrowsMade-freeThrowsAttempted", 1),
@@ -288,6 +289,8 @@ def stat(sport, market, p):
                 "player_hits": lambda: _v(p, "hits"), "player_goals_against": lambda: _v(p, "goalsAgainst"),
                 "player_shots_against": lambda: _v(p, "shotsAgainst"), "player_takeaways": lambda: _v(p, "takeaways"),
                 "player_giveaways": lambda: _v(p, "giveaways"), "player_penalty_minutes": lambda: _v(p, "penaltyMinutes"),
+                # Underdog plus-minus picks (Dec 27 audit: three Dec 26 legs had no stat, so their entries never graded)
+                "player_plus_minus": lambda: _v(p, "plusMinus"),
                 # not in ESPN's box score: counted from the game's power-play scoring plays (stats.add_pp_points)
                 "player_power_play_points": lambda: _v(p, "powerPlayPoints")}.get(m, lambda: None)()
     if sport in ("americanfootball_nfl", "americanfootball_ncaaf"):

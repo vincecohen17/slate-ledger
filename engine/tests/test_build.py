@@ -2433,6 +2433,16 @@ def test_fix_promo_kind():
     assert ledger.apply_fixes(Db(store), d, log=lambda *a: None) == 0 and store["promos/pA"]["kind"] == "free_entry"   # runs once
 
 
+def test_plus_minus_legs_grade():
+    # Dec 27 audit: Underdog plus-minus picks (NHL) had no stat, so the entries they were in never graded
+    import livebets as LB, tracker as T
+    row = {"name": "Dmitri Simashev", "plusMinus": -1.0, "goals": 0.0}
+    assert T.stat("icehockey_nhl", "player_plus_minus", row) == -1.0
+    assert LB.stat("icehockey_nhl", "player_plus_minus", row) == -1.0
+    assert T.stat("basketball_nba", "player_plus_minus", {"plusMinus": 7.0}) == 7.0
+    assert T.stat("icehockey_nhl", "player_plus_minus", {"goals": 1.0}) is None       # not in the box: no stat, never 0
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):
