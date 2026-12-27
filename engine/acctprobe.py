@@ -210,7 +210,10 @@ def novig_probe():
         return {"key": False}
     out = {"key": True, "routes": {}}
     for path, q in (("/v3/account/balance", None), ("/v3/account/transactions", {"limit": 50}), ("/v3/account/transfers", {"limit": 20}),
-                    ("/v3/subaccounts", None), ("/v3/keys", None)):
+                    ("/v3/subaccounts", None), ("/v3/keys", None),
+                    # his own bets, for auto-logging (Dec 27; docs.novig.com lists them; whether a management key may read them is the question)
+                    ("/v3/orders", {"limit": 20}), ("/v3/portfolio/fills", {"limit": 50}), ("/v3/portfolio/positions", {"limit": 50}),
+                    ("/v3/history/positions", {"limit": 50}), ("/v3/portfolio/pnl", None)):
         try:
             d = novig._get(path, q, 8)
         except Exception as e:
@@ -240,6 +243,19 @@ def prophetx_probe():
         d = prophetx._req(path, {"limit": 20} if "wager" in path else None, headers=hdr)
         err = isinstance(d, dict) and d.get("_error")
         out["routes"][path] = _shape(err or 200, d.get("_body") if err else d)
+    # his own bets, for auto-logging (Dec 27): the v2 history route answered "missing date range param"; which names it wants is
+    # not in what we have, so try the likely ones (the last 3 days, unix seconds) until one answers 200
+    now = int(time.time())
+    path = "/v2" + mm + "/get_wager_histories"
+    for a, b in (("from", "to"), ("start_time", "end_time"), ("from_time", "to_time"), ("start_date", "end_date"), ("from_date", "to_date"),
+                 ("updated_at_from", "updated_at_to"), ("created_at_from", "created_at_to")):
+        d = prophetx._req(path, {a: now - 3 * 86400, b: now, "limit": 50}, headers=hdr)
+        err = isinstance(d, dict) and d.get("_error")
+        out["routes"][f"{path}?{a}&{b}"] = _shape(err or 200, d.get("_body") if err else d)
+        time.sleep(1.1)
+        if not err:
+            out["wagerParams"] = [a, b]
+            break
     return out
 
 
