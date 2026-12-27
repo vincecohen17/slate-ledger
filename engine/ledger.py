@@ -1103,7 +1103,9 @@ def apply_inbox(db, data_dir, log=print):
 def apply_fixes(db, data_dir, log=print):
     """corrections Vince asked for on bets he logged (the wrong side of a leg, say), kept in the private data repo
     fixes/bets.json: [{id, leg (the leg's label as logged), side, label (the leg's corrected label)}]. Each runs once,
-    and only on a bet that is still pending (latest/fixes_state.json). Changes only the named leg and the bet's label."""
+    and only on a bet that is still pending (latest/fixes_state.json). Changes only the named leg and the bet's label.
+    {id: <promo id>, promo: true, set: {kind, title, text, funds, stakeBack, amount, stake}} corrects a promo logged with the
+    wrong kind (bonus funds that pay winnings only filed as a free entry, which pays the whole payout)."""
     fn, st_fn = os.path.join(data_dir, "fixes", "bets.json"), os.path.join(data_dir, "latest", "fixes_state.json")
     try:
         fixes = json.load(open(fn))
@@ -1115,7 +1117,18 @@ def apply_fixes(db, data_dir, log=print):
         done = set()
     n = 0
     SETTABLE = {"venue", "venueName", "note", "label", "legs", "gameId", "commence", "matchup", "league", "leagues", "manual"}
+    PROMO_SETTABLE = {"kind", "title", "text", "funds", "stakeBack", "amount", "stake"}
     for f in fixes:
+        if f.get("promo") and f.get("set"):     # a promo logged with the wrong kind or wording: {id: <promo id>, promo: true, set: {kind, title, ...}}
+            key = f"promo|{f['id']}|set|" + "|".join(f"{k}={v}" for k, v in sorted(f["set"].items()))
+            if key in done:
+                continue
+            ref = db.document(f"promos/{f['id']}")
+            if (ref.get().to_dict() or {}):
+                ref.update({k: v for k, v in f["set"].items() if k in PROMO_SETTABLE})
+                n += 1
+            done.add(key)
+            continue
         if f.get("set"):        # a field logged wrong (the venue, say): {id, set: {venue, venueName}}; any status
             key = f"{f['id']}|set|" + "|".join(f"{k}={v}" for k, v in sorted(f["set"].items()))
             if key in done:

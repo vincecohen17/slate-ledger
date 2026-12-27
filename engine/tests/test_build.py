@@ -2404,6 +2404,35 @@ def test_soccer_player_box_tracks_and_grades():
     assert LV.soccer_path("soccer_epl") == "soccer/eng.1"
 
 
+def test_fix_promo_kind():
+    # a promo logged with the wrong kind (a bonus-funds bet filed as a free entry) is corrected once; a bet with that id is untouched
+    import ledger, tempfile
+
+    class Ref:
+        def __init__(s, store, path): s.store, s.path = store, path
+        def get(s):
+            d = s.store.get(s.path)
+            return type("Snap", (), {"exists": d is not None, "to_dict": lambda self: d})()
+        def update(s, u): s.store[s.path].update(u)
+
+    class Db:
+        def __init__(s, store): s.store = store
+        def document(s, path): return Ref(s.store, path)
+
+    store = {"promos/pA": {"id": "pA", "kind": "free_entry", "amount": 20, "used": True, "venue": "alder"},
+             "bets/bA": {"id": "bA", "promoId": "pA", "stake": 20, "dec": 2.08, "status": "pending"}}
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "fixes")); os.makedirs(os.path.join(d, "latest"))
+    json.dump([{"id": "pA", "promo": True, "set": {"kind": "bonus_bet", "title": "Alder bonus", "used": False, "venue": "birch"}}],
+              open(os.path.join(d, "fixes", "bets.json"), "w"))
+    assert ledger.apply_fixes(Db(store), d, log=lambda *a: None) == 1
+    assert store["promos/pA"]["kind"] == "bonus_bet" and store["promos/pA"]["title"] == "Alder bonus"
+    assert store["promos/pA"]["used"] is True and store["promos/pA"]["venue"] == "alder"      # only the wording and kind can change
+    assert store["bets/bA"] == {"id": "bA", "promoId": "pA", "stake": 20, "dec": 2.08, "status": "pending"}
+    store["promos/pA"]["kind"] = "free_entry"
+    assert ledger.apply_fixes(Db(store), d, log=lambda *a: None) == 0 and store["promos/pA"]["kind"] == "free_entry"   # runs once
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):
