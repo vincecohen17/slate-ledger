@@ -2687,10 +2687,19 @@ def test_acctbets():
     # ProphetX wagers: matched stake at American odds; an unmatched order is not a bet
     px = AB.fills_prophetx({"data": {"wagers": [
         {"wager_id": "w1", "line_id": "L9", "matched_stake": 0.72, "odds": 138, "created_at": "2026-12-27T10:24:36Z", "status": "open", "winning_status": "tbd"},
-        {"wager_id": "w2", "line_id": "L7", "matched_stake": 10, "odds": -125, "created_at": "2026-12-27T09:00:00Z", "status": "settled", "winning_status": "won", "profit": 8},
+        {"wager_id": "w2", "line_id": "L7", "matched_stake": 10, "odds": -125, "created_at": "2026-12-27T11:00:00Z", "status": "settled", "winning_status": "won", "profit": 8},
         {"wager_id": "w3", "line_id": "L6", "matched_stake": 0, "odds": 150, "created_at": "2026-12-27T09:00:00Z"}]}})
     assert [f["id"] for f in px] == ["w1", "w2"] and px[0]["key"] == "L9" and px[0]["stake"] == 0.72 and abs(px[0]["pay"] - 0.72 * 2.38) < 1e-6
     assert abs(px[1]["pay"] - 18) < 1e-6 and px[1]["result"] == "won" and px[0]["result"] is None and px[0]["venue"] == "prophetx"
+    # one order filled in pieces (the same line within a few minutes) is one bet; a few cents left behind by an order is not a bet
+    parts = AB.fills_prophetx({"data": {"wagers": [
+        {"wager_id": "a", "line_id": "L1", "matched_stake": 35.8, "odds": 35, "created_at": "2026-12-25T00:40:10Z"},
+        {"wager_id": "b", "line_id": "L1", "matched_stake": 12.62, "odds": 52, "created_at": "2026-12-25T00:40:12Z"},
+        {"wager_id": "c", "line_id": "L1", "matched_stake": 0.81, "odds": 116, "created_at": "2026-12-25T00:40:15Z"},
+        {"wager_id": "d", "line_id": "L1", "matched_stake": 20, "odds": 40, "created_at": "2026-12-25T03:00:00Z"},
+        {"wager_id": "e", "line_id": "L2", "matched_stake": 0.02, "odds": 50, "created_at": "2026-12-25T20:49:00Z"}]}})
+    assert [(f["id"], f["stake"]) for f in parts] == [("a", 49.23), ("d", 20)] and abs(parts[0]["pay"] - (35.8 * 1.35 + 12.62 * 1.52 + 0.81 * 2.16)) < 1e-6, parts
+    assert AB.fills_novig({"s": {"items": [{"fillId": "f", "orderId": "o", "outcomeId": "N", "qty": 17, "cost": "0.07", "fee": "0", "ts": 1798336448913}]}}) == []
     # Novig fills: qty x 0.01 = what it pays, cost + fee = what it cost; fills of one order are one bet
     nv = AB.fills_novig({"sub": {"items": [
         {"fillId": "f1", "orderId": "o1", "outcomeId": "N1", "qty": 6000, "cost": "29.50", "fee": "0.45", "ts": 1798336448913},

@@ -27,6 +27,7 @@ import oddsmath as M
 
 VENUES = ("kalshi", "novig", "prophetx", "polymarket_us")
 DUST = 0.25                 # a fill under this many dollars is an order barely touched, not a bet
+PIECES_MIN = 5              # ProphetX wagers on one line this close together are one order filled in pieces
 NEAR_MIN = 30               # an unnamed fill matches a hand-logged bet by stake within this many minutes
 
 
@@ -55,9 +56,18 @@ def fills_prophetx(body):
             continue
         dec = 1 + odds / 100 if odds > 0 else 1 + 100 / -odds
         ws = (w.get("winning_status") or "").lower()
-        out.append({"venue": "prophetx", "id": w.get("wager_id"), "key": w["line_id"], "stake": round(st, 2), "pay": st * dec, "at": _z(w.get("created_at")),
+        out.append({"venue": "prophetx", "id": w.get("wager_id"), "key": w["line_id"], "stake": st, "pay": st * dec, "at": _z(w.get("created_at")),
                     "result": ws if ws in ("won", "lost", "void", "push") else None})
-    return out
+    # one order that filled in pieces shows as several wagers on the same line seconds apart: one bet (Dec 27 dry run: a $49.23
+    # order read as three fills of $35.80, $12.62 and $0.81, none of which matched the bet logged by hand)
+    bets = []
+    for f in sorted(out, key=lambda f: (f["key"], f["at"] or "")):
+        b = bets[-1] if bets else None
+        if b and b["key"] == f["key"] and _mins(b["at"] or "", f["at"] or "") <= PIECES_MIN and b["result"] == f["result"]:
+            b["stake"], b["pay"] = b["stake"] + f["stake"], b["pay"] + f["pay"]
+        else:
+            bets.append(dict(f))
+    return sorted(({**b, "stake": round(b["stake"], 2)} for b in bets if b["stake"] >= DUST), key=lambda b: b["at"] or "")
 
 
 def fills_novig(body):
@@ -71,7 +81,7 @@ def fills_novig(body):
                                                                     "stake": 0.0, "pay": 0.0, "at": _iso(f["ts"]), "result": None})
             o["stake"] += _f(f.get("cost")) + _f(f.get("fee"))
             o["pay"] += _f(f.get("qty")) * 0.01
-    return [dict(o, pay=round(o["pay"], 4)) for o in by.values()]
+    return [dict(o, pay=round(o["pay"], 4)) for o in by.values() if o["stake"] >= DUST]
 
 
 def fills_kalshi(body):
@@ -85,7 +95,7 @@ def fills_kalshi(body):
                                                                          "pay": 0.0, "at": _z(f.get("created_time")), "result": None})
         o["stake"] += n * _f(f.get(f"{side}_price_dollars")) + _f(f.get("fee_cost"))
         o["pay"] += n
-    return list(by.values())
+    return [o for o in by.values() if o["stake"] >= DUST]
 
 
 def fills_polymarket(body):
