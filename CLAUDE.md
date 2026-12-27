@@ -1060,6 +1060,12 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   Stage 2 (not built): write "new" docs to Firestore bets/, name fills whose market has left the board (a saved id -> name map from each
   run's board), settle from the venues' own results, and stop hand-logging exchange singles so nothing is logged twice.
   The same probe showed /v1/orders/open at Polymarket: a resting order is visible there (not surfaced on the site yet).
+- Polymarket arb legs sized between runs (Dec 27, Vince the night before: "a lot of size unknown for poly lines ... better arb"). fastbooks.source
+  marks a Polymarket arb leg d: 1; the fast pass reads its book after the takes' (load_depth), price() folds dust and publishes its c / av /
+  t0 / lv, the watcher's scan-only pass reads d rows too and sends them in pre/takes. Site fast.js applyOpps: the leg gets its dollars and
+  real price (an arb that only existed at a cent of dust stops paying and leaves), "Polymarket US size not read yet" is dropped once every
+  Polymarket leg is sized, and with no other doubt and $50+ fitting the arb shows as confirmed; too little shows "Polymarket US holds $N at
+  this price". Phone alerts are unchanged (the engine's own re-check). Log: "n of m Polymarket arb legs sized".
 - Bets logging themselves, stage 2 (Dec 27, late morning; Vince: "finish the work I asked for last night"). ON. acctbets.sync (run._acctsync:
   each auto / refresh / rebuild run, at most every READ_MIN 4 minutes; GETs only at the venues) reads the last 3 days of fills at Kalshi, Novig,
   ProphetX and Polymarket US and writes a fill that no logged bet accounts for to Firestore bets/auto-<venue>-<fill id> (source "auto", named

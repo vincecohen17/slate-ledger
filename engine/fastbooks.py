@@ -93,7 +93,10 @@ def source(edges, opps, now_iso=None, watch=None, bv_off=False):
     for o in opps or []:
         for i, l in enumerate(o.get("legs") or []):
             if o.get("key"):
+                n = len(rows)
                 add(f"{o['key']}#{i}", l)
+                if len(rows) > n and l.get("book") == "polymarket_us":
+                    rows[-1]["d"] = 1          # d: read this leg's book too (Polymarket's bulk read has no size; Dec 27)
     for x in watch or []:
         n = len(rows)
         add(x["k"], x)
@@ -167,7 +170,7 @@ def price(src, bk, depth=None):
         if t is None:              # this market wasn't in what we read: say nothing about it
             continue
         p, dollars = t
-        lv = (depth or {}).get(r["k"]) if r.get("t") else None
+        lv = (depth or {}).get(r["k"]) if r.get("t") or r.get("d") else None
         if lv and (p is None or abs(lv[0][0] - p) > (0.0101 if v == "polymarket_us" else 0.0006)):
             lv = None
         top = lv[0][0] if lv else None
@@ -359,7 +362,7 @@ class Loop:
                 novig.STATE.update(stop=False, errors=0)
         now = datetime.now(timezone.utc)
         # scan only: the watched rows and the takes (another writer keeps pre/fast, e.g. the box on code from before either existed)
-        src = self.src if not scan_only else {**self.src, "rows": [r for r in self.src["rows"] if r.get("w") or r.get("t")]}
+        src = self.src if not scan_only else {**self.src, "rows": [r for r in self.src["rows"] if r.get("w") or r.get("t") or r.get("d")]}
         src = src if not scan_only else {**src, "eids": sorted({r["eid"] for r in src["rows"] if r.get("eid")})}
         if not src["rows"]:
             return None
@@ -367,12 +370,13 @@ class Loop:
         if getattr(bk, "_pm_stop", False):            # the Polymarket gateway said slow down
             self.cool["polymarket_us"] = time.time() + COOL_S
         take, n_dp = [r for r in src["rows"] if r.get("t")], 0
-        if take:                        # the book behind each take (Live takes): never-read and oldest-read first, biggest edge first
+        legs = [r for r in src["rows"] if r.get("d")]            # Polymarket arb legs: their books are read after the takes'
+        if take or legs:                        # the book behind each take (Live takes): never-read and oldest-read first, biggest edge first
             soon = (now + timedelta(hours=TAKE_AHEAD_H)).strftime("%Y-%m-%dT%H:%M:%SZ")
             # a game starting soon counts as read two minutes earlier than it was: its books go first when a venue's calls run short
             order = sorted(take, key=lambda r: (self.dseen.get(r["k"], 0) - (120 if (r.get("cm") or "9") <= soon else 0), -(r.get("t") or 0)))
             try:
-                got = bk.load_depth(order, budget=self.depth_s, skip=tuple(self.cool))
+                got = bk.load_depth(order + legs, budget=self.depth_s, skip=tuple(self.cool))
             except Exception as e:
                 got = {}
                 self.log(f"fast books: depth not read ({type(e).__name__}: {str(e)[:80]})")
@@ -381,14 +385,14 @@ class Loop:
                 self.dseen[k] = tn
             for k, lv in got.items():
                 self.dcache[k] = (tn, lv)
-            live = {r["k"] for r in take}
+            live = {r["k"] for r in take + legs}
             self.dcache = {k: x for k, x in self.dcache.items() if k in live and (k in got or tn - x[0] < DEPTH_KEEP_S)}
             self.dseen = {k: x for k, x in self.dseen.items() if k in live}
             n_dp = len(got)
             if getattr(bk, "_pm_stop", False):
                 self.cool["polymarket_us"] = time.time() + COOL_S
         q = price(src, bk, depth={k: x[1] for k, x in self.dcache.items()})
-        tq = {r["k"]: q[r["k"]] for r in take if r["k"] in q}          # the takes' own prices, with their books
+        tq = {r["k"]: q[r["k"]] for r in take + legs if r["k"] in q}   # the takes' (and Polymarket arb legs') own prices, with their books
         self.last_q, self.last_q_at = (tq if scan_only else q), time.time()
         iso = now.isoformat().replace("+00:00", "Z")
         import arbscan
@@ -402,7 +406,7 @@ class Loop:
         scan = {"arbfast": rt.z({"at": iso, "by": self.who, "n": len([1 for r in src["rows"] if r.get("w")]), "arbs": self.arbs}),
                 "arbfastAt": f"{self.who}|{iso}"}
         # written every pass: the time moves, and the site shows how fresh the read is
-        if scan_only and take:          # the takes as their own piece: the site lays it over the other writer's prices
+        if scan_only and (take or legs):          # the takes as their own piece: the site lays it over the other writer's prices
             scan.update({"takes": rt.z({"at": iso, "by": self.who, "q": tq}), "takesAt": f"{self.who}|{iso}"})
         self._ref("pre").update(scan if scan_only else {
             "fast": rt.z({"at": iso, "src": self.src_at, "by": self.who, "ok": [v for v in VENUES if bk.ok.get(v)], "q": public(q)}), **scan,
@@ -416,6 +420,8 @@ class Loop:
         if take:
             detail += f"; {len([1 for r in take if isinstance(q.get(r['k']), dict) and q[r['k']].get('lv')])} of {len(take)} takes with their book ({n_dp} read this pass)"
             detail += "; " + real_size(take, q)
+        if legs:
+            detail += f"; {len([1 for r in legs if isinstance(q.get(r['k']), dict) and q[r['k']].get('av') is not None])} of {len(legs)} Polymarket arb legs sized"
         nw = len([1 for r in rows if r.get("w")])
         if nw:
             detail += f"; minute scan {nw} watched, {len(self.arbs)} crossing" + (" (scan only)" if scan_only else "")

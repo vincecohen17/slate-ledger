@@ -2722,6 +2722,58 @@ def test_takes_piece():
         FB.books, rt.ref = keep
 
 
+def test_poly_arb_leg_size():
+    """Dec 27 (Vince: "a lot of size unknown for poly lines ... so we can both have better arb"): a Polymarket arb leg's book is
+    read by the fast pass like a take's, so the leg carries real dollars and is priced where the money is; the watcher's
+    scan-only pass reads it too and sends it in the takes piece, which the site lays over the arb"""
+    import direct as D
+    import fastbooks as FB
+    import rt
+    arb = {"key": "A1", "kind": "arb", "legs": [{"book": "bovada", "am": 150}, {"book": "polymarket_us", "pm": "slug-x:long", "fair": 0.4, "am": 140}]}
+    edge = {"gameId": "g1", "market": "h2h", "side": "A", "point": None, "book": "polymarket_us", "pm": "slug-y:long", "fair": 0.5, "edge": 0.002, "fairWeight": 4}
+    rows = FB.source([edge], [arb])["rows"]
+    assert [(r["k"], r.get("d")) for r in rows] == [(FB.key(edge), None), ("A1#1", 1)], rows      # the leg is marked for a book read; a plain edge is not
+
+    class Bk:
+        ok = {"polymarket_us": True}
+
+        def take(self, venue, pe, pe_opp, eid=None):
+            return (0.41, None)
+    q = FB.price({"rows": rows}, Bk(), depth={"A1#1": [(0.41, 0.03), (0.44, 90.0)], FB.key(edge): [(0.41, 50.0)]})
+    leg = q["A1#1"]
+    assert abs(leg["c"] - M.all_in_prob(0.44, "polymarket")) < 1e-4 and leg["av"] == 39 and abs(leg["t0"] - M.all_in_prob(0.41, "polymarket")) < 1e-4, leg
+    assert "lv" not in q[FB.key(edge)] and "av" not in q[FB.key(edge)]                         # neither a take nor a leg: top of book, size unknown
+
+    store = {"pre/fastsrc": rt.z(FB.source([edge], [arb])), "pre/fastsrcAt": "s1"}
+
+    class _Ref:
+        def __init__(self, p):
+            self.p = p
+
+        def get(self):
+            return store.get(self.p)
+
+        def update(self, d):
+            store.update({f"{self.p}/{k}": v for k, v in d.items()})
+
+    def books(src, now, skip=(), log=print):
+        bk = D.Books()
+        bk.ok["polymarket_us"] = True
+        bk.pmk = {"slug-x": {"bestBidQuote": {"value": "0.39"}, "bestAskQuote": {"value": "0.41"}}}
+        bk._pm_get = lambda path: {"marketData": {"offers": [{"px": {"value": "0.41"}, "qty": "0.03"}, {"px": {"value": "0.44"}, "qty": "90"}], "bids": []}}
+        books.rows = [r["k"] for r in src["rows"]]
+        return bk
+    keep = (FB.books, rt.ref)
+    try:
+        FB.books, rt.ref = books, (lambda path, d=None: _Ref(path))
+        lp = FB.Loop("/nonexistent", log=lambda *_: None, who="watch")
+        assert lp.step(scan_only=True) and books.rows == ["A1#1"], books.rows                 # the leg is read though nothing is a take
+        tk = FB.unz(store["pre/takes"])
+        assert list(tk["q"]) == ["A1#1"] and tk["q"]["A1#1"]["av"] == 39 and tk["q"]["A1#1"]["t0"], tk
+    finally:
+        FB.books, rt.ref = keep
+
+
 def test_acctbets():
     """Auto-logging bets from the exchanges' own account reads (Dec 27), stage 1 = a dry run that places and writes nothing:
     each venue's fills become one shape (venue, id, key = the venue's own market id, stake all-in, pay, at), the board's

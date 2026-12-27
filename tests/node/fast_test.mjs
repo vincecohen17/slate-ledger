@@ -61,6 +61,21 @@ assert.ok(Math.abs(a2.maxStake - (300 / 0.61) * S) < 0.5);
 assert.equal(applyOpps([arb], { at: T, q: { "k1#1": { c: 0.66, am: -194, av: 300 } } }).length, 0);     // no longer an arb
 assert.equal(applyOpps([arb], { at: T, q: { "k1#1": 0 } }).length, 0);
 assert.equal(applyOpps([arb], { at: T, q: {} })[0], arb);
+// a Polymarket leg whose size the engine had not read (Dec 27): once the fast read carries its dollars the doubt is gone, and with
+// no other doubt the arb is confirmed; real money too thin stays unconfirmed and says how much fits
+{
+  const pa = { key: "k2", kind: "arb", profit: 0.04, stakes: [0.4, 0.6], confirmed: false, why: ["Polymarket US size not read yet: its top price can hold cents"],
+    legs: [{ book: "novig", am: 150, dec: 2.5, avail: 500 }, { book: "polymarket_us", name: "Polymarket US", am: -138, dec: 1.7241 }] };
+  const sized = applyOpps([pa], { at: T, q: { "k2#1": { c: 0.57, am: -133, av: 400, lv: [[0.57, 400]] } } })[0];
+  assert.deepEqual(sized.why, []); assert.equal(sized.confirmed, true); assert.equal(sized.legs[1].avail, 400); assert.equal(sized.thin, false);
+  const thin = applyOpps([pa], { at: T, q: { "k2#1": { c: 0.57, am: -133, av: 6, lv: [[0.57, 6]] } } })[0];
+  assert.equal(thin.confirmed, false); assert.equal(thin.thin, true); assert.match(thin.why[0], /Polymarket US holds \$6/);
+  const other = applyOpps([{ ...pa, why: [...pa.why, "seen on one pull so far"] }], { at: T, q: { "k2#1": { c: 0.57, am: -133, av: 400 } } })[0];
+  assert.deepEqual(other.why, ["seen on one pull so far"]); assert.equal(other.confirmed, false);      // another doubt still stands
+  const unread = applyOpps([pa], { at: T, q: { "k2#1": { c: 0.57, am: -133 } } })[0];
+  assert.equal(unread.why.length, 1); assert.equal(unread.confirmed, false);                           // priced but still unsized: the doubt stays
+  assert.equal(applyOpps([pa], { at: T, q: { "k2#1": { c: 0.62, am: -163, av: 400, t0: 0.57 } } }).length, 0);   // priced where the money is: no arb
+}
 
 // bet-slip links: the venue's own ids, the stake filled in where the venue takes one
 assert.equal(slipLink({ book: "novig", nid: "abc" }, 51.93), "https://novig.com/events/abc/oddsapi/51.93");

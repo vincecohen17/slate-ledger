@@ -52,6 +52,16 @@ export function applyOpps(opps, fast) {
       const caps = legs.map((l, i) => (l.avail != null ? l.avail / c[i] : null)).filter((x) => x != null);
       if (caps.length) { const mp = Math.min(...caps); n.maxPay = +mp.toFixed(2); n.maxStake = +(mp * S).toFixed(2); n.maxProfit = +(mp * (1 - S)).toFixed(2); n.thin = mp * S < 50; }
     }
+    // "Polymarket US size not read yet" (engine opps.unsized): the fast read has that leg's book now. With its dollars known the
+    // doubt goes; no other doubt and real size = confirmed. Too little there stays unconfirmed and says how much (Dec 27)
+    const unread = (w) => w.startsWith("Polymarket US size not read");
+    if ((o.why || []).some(unread) && legs.every((l) => l.book !== "polymarket_us" || l.avail != null)) {
+      const pm = legs.filter((l) => l.book === "polymarket_us"), least = Math.min(...pm.map((l) => l.avail));
+      n.why = o.why.filter((w) => !unread(w));
+      if (n.thin || least < 25) n.why = [`${pm[0].name || "Polymarket US"} holds $${Math.round(least)} at this price`, ...n.why];
+      else if (!n.why.length) n.confirmed = true;
+      n.thin = !!n.thin;
+    }
     out.push(n);
   }
   return out;
