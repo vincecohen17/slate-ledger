@@ -2810,6 +2810,138 @@ def test_acctbets():
     assert rep["counts"] == {"prophetx": {"matched": 1}, "novig": {"matched": 1, "new": 1}, "kalshi": {"unmapped": 1}}
 
 
+def test_acctbets_sync():
+    """Bets logging themselves, stage 2 (Dec 27, Vince: "finish the work I asked for last night"): a fill the exchange reports
+    that no logged bet accounts for becomes a ledger bet, once. The first run only marks what is already there; a fill
+    matching a bet logged by hand is left to it (each hand bet stands for one fill); a fill whose market has left the board
+    is counted, not guessed; and a bet logged by hand after its fill logged itself is not logged twice"""
+    import tempfile
+    from datetime import datetime, timedelta, timezone
+    import acctbets as AB
+    idx = {("novig", "N1"): {"gameId": "g1", "league": "NHL", "commence": "2026-12-28T00:10:00Z", "matchup": "Alder @ Birch", "market": "h2h", "side": "Alder",
+                             "point": None, "player": None, "team": "Alder", "label": "Alder ML", "fair": 0.45},
+           ("kalshi", "T-1:yes"): {"gameId": "g2", "league": "NBA", "commence": "2026-12-28T01:10:00Z", "matchup": "Cedar @ Dune", "market": "player_points",
+                                   "side": "Over", "point": 19.5, "player": "P. Rowan", "team": "Cedar", "label": "P. Rowan Over 19.5 points", "fair": 0.52}}
+    f1 = {"venue": "novig", "id": "o1", "key": "N1", "stake": 25.0, "pay": 55.0, "at": "2026-12-27T17:00:00Z", "result": None}
+    f2 = {"venue": "kalshi", "id": "k1", "key": "T-1:yes", "stake": 14.18, "pay": 25.0, "at": "2026-12-27T17:05:00Z", "result": None}
+    f3 = {"venue": "prophetx", "id": "w9", "key": "L404", "stake": 8.0, "pay": 20.0, "at": "2026-12-27T17:06:00Z", "result": None}
+    # the first run marks what is there and logs nothing (those bets were logged by hand before the switch-on)
+    docs, st = AB.plan([f1], idx, {}, [])
+    assert docs == [] and st["seeded"] and st["done"] == {"novig:o1": "seed"} and not AB.pending([f1], st)
+    assert AB.pending([f1, f2], st) and not AB.pending([f1, f2], {})            # an unseeded state has nothing waiting on a ledger read
+    # a new named fill nobody logged becomes a bet; one a hand-logged bet accounts for does not; one off the board is counted
+    hand = {"id": "mwclx", "venue": "kalshi", "gameId": "g2", "market": "player_points_alternate", "side": "Over", "point": 19.5, "player": "P. Rowan",
+            "stake": 14.18, "createdAt": "2026-12-27T17:06:30Z", "source": "manual"}
+    docs, st2 = AB.plan([f1, f2, f3], idx, st, [hand])
+    assert docs == [] and st2["done"]["kalshi:k1"] == "hand:mwclx" and st2["done"]["prophetx:w9"] == "unmapped" and len(st2["unmapped"]) == 1
+    docs, st2 = AB.plan([f1, f2, f3], idx, st, [])
+    assert [d["id"] for d in docs] == ["auto-kalshi-k1"] and docs[0]["stake"] == 14.18 and docs[0]["source"] == "auto" and docs[0]["status"] == "pending"
+    assert docs[0]["gameId"] == "g2" and docs[0]["player"] == "P. Rowan" and st2["done"]["kalshi:k1"] == "auto-kalshi-k1"
+    assert st2["made"][-1]["id"] == "auto-kalshi-k1" and AB.plan([f1, f2, f3], idx, st2, [])[0] == []          # once
+    assert st["done"] == {"novig:o1": "seed"}                                                                  # the state handed in is not changed
+    # two fills on the same bet, one logged by hand: the hand bet stands for one of them, the other logs itself (also on a later run)
+    f4 = dict(f2, id="k2", at="2026-12-27T17:20:00Z", stake=30.0, pay=55.0)
+    docs, st3 = AB.plan([f2, f4], idx, st, [hand])
+    assert [d["id"] for d in docs] == ["auto-kalshi-k2"]
+    docs, st3 = AB.plan([f2], idx, st, [hand])
+    docs, st3 = AB.plan([f2, f4], idx, st3, [hand])
+    assert [d["id"] for d in docs] == ["auto-kalshi-k2"], docs
+    # a venue first read later than the others (Novig refuses some runners): what he bet since the switch-on is not swallowed by its seeding
+    late = {"seeded": ["kalshi"], "onAt": "2026-12-27T16:00:00Z", "done": {}}
+    docs, st4 = AB.plan([f1, dict(f1, id="o0", at="2026-12-27T15:00:00Z")], idx, late, [], read=["kalshi", "novig"])
+    assert [d["id"] for d in docs] == ["auto-novig-o1"] and st4["done"]["novig:o0"] == "seed" and st4["seeded"] == ["kalshi", "novig"]
+    assert AB.plan([f1], idx, dict(late, onAt="2026-12-27T18:00:00Z"), [], read=["kalshi", "novig"])[0] == []
+    assert AB.plan([f1], idx, late, [], read=["kalshi"])[0] == []                    # not read this time: nothing said about it
+    # an auto bet is never taken for a hand bet
+    assert [d["id"] for d in AB.plan([f2, f4], idx, st, [dict(hand, id="auto-kalshi-k9", source="auto")])[0]] == ["auto-kalshi-k1", "auto-kalshi-k2"]
+
+    # twin: a bet about to be logged by hand that already logged itself (same venue and bet, about the same stake) -> the auto id
+    made = st2["made"]
+    assert AB.twin(dict(hand, stake=14.2), made) == "auto-kalshi-k1"
+    assert AB.twin(dict(hand, stake=40), made) is None                      # a second, bigger bet on the same thing is its own bet
+    assert AB.twin(dict(hand, venue="novig"), made) is None and AB.twin(dict(hand, point=20.5), made) is None
+    assert AB.twin({"venue": "kalshi", "market": None, "stake": 14.18, "createdAt": "2026-12-27T17:06:00Z", "legs": [{}, {}]}, made) is None   # a parlay is never a fill's twin
+
+    # sync: reads, plans, writes each new bet once, and removes its own copy when the same bet turns up logged by hand
+    class _Doc:
+        def __init__(self, db, path):
+            self.db, self.path = db, path
+
+        def get(self):
+            class S:
+                exists = self.path in self.db.docs
+            return S()
+
+        def set(self, d):
+            self.db.docs[self.path] = d
+
+        def update(self, d):
+            self.db.docs[self.path].update(d)
+
+        def delete(self):
+            self.db.docs.pop(self.path, None)
+
+    class _Sn:
+        def __init__(self, k, v):
+            self.id, self._v = k.split("/")[1], v
+
+        def to_dict(self):
+            return self._v
+
+    class _Db:
+        def __init__(self):
+            self.docs, self.reads = {}, 0
+
+        def document(self, path):
+            return _Doc(self, path)
+
+        def collection(self, name):
+            return self
+
+        def where(self, *a):
+            self.reads += 1
+            return self
+
+        def stream(self):
+            return [_Sn(k, v) for k, v in self.docs.items()]
+    with tempfile.TemporaryDirectory() as dd:
+        os.makedirs(os.path.join(dd, "latest"))
+        db, logs = _Db(), []
+        now = datetime(2026, 12, 27, 18, 0, tzinfo=timezone.utc)
+        run = lambda fills, t=now: AB.sync(db, dd, now=t, log=logs.append, fills=fills, idx=idx)
+        assert run([f1]) == 0 and db.docs == {} and db.reads == 0                                      # seeded, nothing read or written
+        assert run([f1], now + timedelta(minutes=1)) is None                                           # read at most every few minutes
+        assert run([f1, f2], now + timedelta(minutes=10)) == 1 and db.reads == 1
+        d = db.docs["bets/auto-kalshi-k1"]
+        assert d["label"] == "P. Rowan Over 19.5 points" and d["venue"] == "kalshi" and d["stake"] == 14.18
+        assert any("1 logged" in x for x in logs), logs
+        assert run([f1, f2], now + timedelta(minutes=20)) == 0 and db.reads == 1                       # nothing new: no ledger read
+        # he logs the same bet by hand on the site afterwards: the engine's own copy goes (his stays) at the hourly look
+        db.docs["bets/abc"] = dict(hand, id="abc")
+        assert run([f1, f2], now + timedelta(minutes=30)) == 0 and "bets/auto-kalshi-k1" in db.docs   # not yet an hour
+        assert run([f1, f2], now + timedelta(minutes=95)) == 0 and "bets/auto-kalshi-k1" not in db.docs and "bets/abc" in db.docs
+        assert json.load(open(os.path.join(dd, "latest", "acctbets_state.json")))["done"]["kalshi:k1"] == "hand:abc"
+        # the switch
+        os.makedirs(os.path.join(dd, "config"))
+        json.dump({"off": True}, open(os.path.join(dd, "config", "acctbets.json"), "w"))
+        assert run([f1, f2, f4], now + timedelta(minutes=200)) is None and "bets/auto-kalshi-k2" not in db.docs
+
+    # the inbox: a hand-logged bet that already logged itself is not created again; what the hand entry knows is added to it
+    import ledger as L
+    with tempfile.TemporaryDirectory() as dd:
+        os.makedirs(os.path.join(dd, "latest"))
+        os.makedirs(os.path.join(dd, "fixes"))
+        json.dump({"seeded": True, "done": {}, "made": made}, open(os.path.join(dd, "latest", "acctbets_state.json"), "w"))
+        json.dump([{"op": "bet", "id": "h1", "doc": dict(hand, id="mwclh1", note="from his slip", group={"id": "a1", "kind": "arb", "i": 0})},
+                   {"op": "bet", "id": "h2", "doc": dict(hand, id="mwclh2", venue="bovada")}], open(os.path.join(dd, "fixes", "new.json"), "w"))
+        db = _Db()
+        db.docs["bets/auto-kalshi-k1"] = {"id": "auto-kalshi-k1", "note": "Logged by itself."}
+        assert L.apply_inbox(db, dd, log=lambda *a: None) == 1
+        assert "bets/mwclh1" not in db.docs and "bets/mwclh2" in db.docs
+        assert db.docs["bets/auto-kalshi-k1"]["group"] == {"id": "a1", "kind": "arb", "i": 0} and "from his slip" in db.docs["bets/auto-kalshi-k1"]["note"]
+        assert set(json.load(open(os.path.join(dd, "latest", "inbox_state.json")))["done"]) == {"h1", "h2"}
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):

@@ -1051,6 +1051,11 @@ def apply_inbox(db, data_dir, log=print):
     done, alias = set(st.get("done") or []), dict(st.get("alias") or {})
     col = {"promo": "promos", "bet": "bets", "wallet": "wallet"}
     n = 0
+    try:            # bets the exchanges' own fills already logged (acctbets.sync, Dec 27): a hand entry for one is not a second bet
+        import acctbets
+        made = json.load(open(os.path.join(data_dir, "latest", "acctbets_state.json"))).get("made") or []
+    except Exception:
+        acctbets, made = None, []
     for it in items:
         op, iid = it.get("op"), it.get("id")
         if op not in col or not iid or iid in done:
@@ -1075,6 +1080,15 @@ def apply_inbox(db, data_dir, log=print):
                     continue
             if op == "bet" and str(doc.get("promoId") or "").startswith("@"):
                 doc["promoId"] = alias.get(doc["promoId"][1:], doc["promoId"][1:])
+            if op == "bet" and made and doc.get("venue") in acctbets.VENUES:
+                tw = acctbets.twin(doc, made)
+                if tw and db.document(f"bets/{tw}").get().exists:
+                    # the fill logged itself first: keep that one bet, with what the hand entry knows that a fill does not
+                    db.document(f"bets/{tw}").update({k: doc[k] for k in ("group", "promoId", "boostIn", "note", "fairAtLog") if doc.get(k)})
+                    alias[iid] = tw
+                    done.add(iid)
+                    log("inbox: a bet had already logged itself from the venue's fill; kept as one bet")
+                    continue
             doc_id = doc.get("id") or iid
             doc["id"] = doc_id
             ref = db.document(f"{col[op]}/{doc_id}")

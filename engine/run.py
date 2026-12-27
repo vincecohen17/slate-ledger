@@ -747,6 +747,13 @@ def _acctsync():
             acctsync.run(db, DATA_DIR, NOW, log=log)
     except Exception as e:
         log(f"acct sync failed: {type(e).__name__}: {str(e)[:80]}")
+    try:            # bets from the exchanges' own fills (Dec 27): GETs only at the venues; writes ledger docs, never orders
+        import acctbets
+        db = firestore_db()
+        if db:
+            acctbets.sync(db, DATA_DIR, NOW, log=log)
+    except Exception as e:
+        log(f"acct bets failed: {type(e).__name__}: {str(e)[:80]}")
 
 
 def _promodesk():

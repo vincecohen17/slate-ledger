@@ -9,8 +9,13 @@ and nothing is written to the ledger), turns each venue's rows into one shape, n
   report {rows [{venue, id, at, stake, pay, what: matched | new | unmapped, hand?, doc?}], counts {venue: {what: n}}}
 
 mode exchprobe writes the report to the private data repo latest/exch/acctbets_dry.json; the log prints counts only.
-Stage 2 (not built): write the "new" docs to Firestore bets/auto-<venue>-<id> once the dry run matches his hand-logged
-bets without duplicates, then settle from the venues' own results.
+Stage 2 (Dec 27, later the same day; sync below): each run reads the fills, and one that no logged bet accounts for is
+written to Firestore bets/auto-<venue>-<fill id> once (source "auto"), named from the board, and graded like any other bet.
+A venue's first read only marks the fills already there. A bet logged by hand wins over the engine's copy: before (the fill
+is matched to it), in the inbox (twin), or after (the hourly look removes the engine's own copy, never his). Fills whose
+market has left the board are counted and listed in the state file, not guessed. Not covered: Novig Parlay+ parlays (not in
+its fills route), sales that close a position, and promo details, which a fill does not carry. Switch: data repo
+config/acctbets.json {"off": true}.
 
 Routes (all answered 200 on Dec 27): Kalshi /portfolio/fills; Polymarket US /v1/portfolio/activities; Novig
 /v3/portfolio/fills (a management key may read it; rows sit under the subaccount id); ProphetX /v2/mm/get_wager_histories
@@ -144,7 +149,8 @@ def to_doc(fill, spec):
     at = fill["at"]
     day = (datetime.fromisoformat(at.replace("Z", "+00:00")) - timedelta(hours=8)).strftime("%Y-%m-%d")
     name = {k: spec.get(k) for k in ("gameId", "league", "commence", "matchup", "market", "side", "point", "player", "team", "label")}
-    return {"id": f"auto-{fill['venue']}-{fill['id']}", "createdAt": at, "date": day, "promoId": None, "boostIn": False, "live": False, "liveState": None,
+    live = bool(spec.get("commence")) and at >= spec["commence"]          # bought after the start: a live bet (no score or clock known)
+    return {"id": f"auto-{fill['venue']}-{fill['id']}", "createdAt": at, "date": day, "promoId": None, "boostIn": False, "live": live, "liveState": None,
             "status": "pending", **name, "leagues": [spec.get("league")], "fairAtLog": spec.get("fair"), "source": "auto", "auto_log": True, "pickId": None,
             "venue": fill["venue"], "venueName": C.book(fill["venue"]).get("name") or fill["venue"], "dec": round(dec, 4), "am": M.american_from_decimal(dec),
             "stake": round(fill["stake"], 2), "legs": [{**name, "fair": spec.get("fair")}],
@@ -192,6 +198,185 @@ def report(fills, idx, hand):
         counts.setdefault(f["venue"], {})
         counts[f["venue"]][what] = counts[f["venue"]].get(what, 0) + 1
     return {"rows": rows, "counts": counts}
+
+
+# ---- stage 2: write what the dry run called "new"
+READ_MIN, DUP_MIN, DAYS = 4, 60, 3
+_NAME = ("gameId", "market", "side", "point", "player")
+
+
+def _name(b):
+    return (b.get("gameId"), _mk(b.get("market")), b.get("side"), b.get("point"), b.get("player") or None)
+
+
+def _fk(f):
+    return f"{f['venue']}:{f['id']}"
+
+
+def pending(fills, state):
+    """a fill from a venue already seeded that the state has not dealt with (only then is the ledger read)"""
+    seeded, on = set((state or {}).get("seeded") or []), (state or {}).get("onAt")
+    done = (state or {}).get("done") or {}
+    return any(_fk(f) not in done and (f["venue"] in seeded or (on and seeded and (f.get("at") or "") >= on)) for f in fills or [])
+
+
+def plan(fills, idx, state, recent, read=VENUES):
+    """-> (bets to create, the new state). state = {seeded [venues], done {venue:fill id -> seed | hand:<bet id> | <auto bet id> |
+    unmapped}, made [{id, venue, at, stake, + the bet's name}], unmapped [{venue, stake, pay, at}]}; recent = the ledger's bets of
+    the last days (his and the engine's); read = the venues whose fills were read this time. A venue's first read seeds: its
+    fills are marked, nothing is logged. After that each new fill is his hand-logged bet (one fill a hand bet), a new bet,
+    or unmapped."""
+    st = dict(state or {})
+    st.update(seeded=sorted(st.get("seeded") or []), done=dict(st.get("done") or {}), made=list(st.get("made") or []), unmapped=list(st.get("unmapped") or []))
+    new_v = [v for v in read if v not in st["seeded"]]
+    for f in fills:           # a first read marks the fills from before the switch-on (onAt; none yet = this is it); later ones are bets to handle
+        if f["venue"] in new_v and (not st.get("onAt") or (f.get("at") or "") < st["onAt"]):
+            st["done"].setdefault(_fk(f), "seed")
+    st["seeded"] = sorted(set(st["seeded"]) | set(new_v))
+    hand = [b for b in recent or [] if b.get("source") != "auto" and not str(b.get("id") or "").startswith("auto-")]
+    used = {v[5:] for v in st["done"].values() if isinstance(v, str) and v.startswith("hand:")}
+    docs = []
+    for f in sorted((f for f in fills if _fk(f) not in st["done"] and f["venue"] in st["seeded"]), key=lambda f: f.get("at") or ""):
+        spec = idx.get((f["venue"], f["key"]))
+        h = match(f, spec, hand, used)
+        if h:
+            used.add(h)
+            st["done"][_fk(f)] = "hand:" + h
+        elif spec:
+            doc = to_doc(f, spec)
+            docs.append(doc)
+            st["done"][_fk(f)] = doc["id"]
+            st["made"].append({"id": doc["id"], "venue": f["venue"], "at": f.get("at"), "stake": doc["stake"], **{k: spec.get(k) for k in _NAME}})
+        else:
+            st["done"][_fk(f)] = "unmapped"
+            st["unmapped"].append({"venue": f["venue"], "stake": round(f["stake"], 2), "pay": round(f["pay"], 2), "at": f.get("at")})
+    st["done"] = dict(list(st["done"].items())[-800:])
+    st["made"], st["unmapped"] = st["made"][-200:], st["unmapped"][-50:]
+    return docs, st
+
+
+def twin(doc, made):
+    """the id of the engine's own copy of a single bet about to be (or just) logged by hand: the same venue and bet, about
+    the same stake (a second bet on the same thing has its own stake). Parlays and unnamed bets have none."""
+    if not doc.get("market") or len(doc.get("legs") or []) > 1:
+        return None
+    st = _f(doc.get("stake"))
+    for m in reversed(made or []):
+        if m.get("venue") == doc.get("venue") and _name(m) == _name(doc) and abs(_f(m.get("stake")) - st) <= max(0.02 * st, 0.05):
+            return m["id"]
+    return None
+
+
+def dupes(recent, made):
+    """[(the engine's copy, his bet)]: bets he logged by hand that the engine had already logged from the fill"""
+    ids, out, seen = {b.get("id") for b in recent or []}, [], set()
+    for b in recent or []:
+        if b.get("source") == "auto" or str(b.get("id") or "").startswith("auto-"):
+            continue
+        t = twin(b, [m for m in made or [] if m["id"] not in seen])
+        if t and t in ids:
+            seen.add(t)
+            out.append((t, b["id"]))
+    return out
+
+
+def _recent(db, data_dir, since):
+    """the ledger's bets since then: Firestore (his and the engine's) plus the inbox's entries not applied yet"""
+    out = {s.id: {**(s.to_dict() or {}), "id": s.id} for s in db.collection("bets").where("createdAt", ">=", since).stream()}
+    try:
+        for e in json.load(open(os.path.join(data_dir, "fixes", "new.json"))):
+            d = e.get("doc") or {}
+            if e.get("op") == "bet" and (d.get("createdAt") or "") >= since and d.get("id") and d["id"] not in out:
+                out[d["id"]] = d
+    except Exception:
+        pass
+    return list(out.values())
+
+
+def sync(db, data_dir, now=None, log=print, fills=None, idx=None):
+    """one pass (each auto / refresh / rebuild run, at most every READ_MIN minutes): the number of bets written, None when
+    it did not run. fills / idx are handed in by the tests; a run reads them (GETs only) and names from the saved board."""
+    if not db:
+        return None
+    try:
+        if json.load(open(os.path.join(data_dir, "config", "acctbets.json"))).get("off"):
+            return None
+    except Exception:
+        pass
+    now = now or datetime.now(timezone.utc)
+    iso = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")
+    fn = os.path.join(data_dir, "latest", "acctbets_state.json")
+    try:
+        st = json.load(open(fn))
+    except Exception:
+        st = {}
+    if st.get("readAt") and _mins(st["readAt"], iso(now)) < READ_MIN:
+        return None
+    since, read = iso(now - timedelta(days=DAYS)), list(VENUES)
+    if fills is None:
+        fills, read = [], []
+        for v, rd, parse in READS:
+            try:
+                body = rd()
+                if body is not None:
+                    read.append(v)
+                    fills += [f for f in parse(body) if (f.get("at") or "") >= since]
+            except Exception as e:
+                log(f"acct bets: {v} not read ({type(e).__name__})")
+    st["readAt"] = iso(now)
+    st.setdefault("onAt", iso(now))
+    recent = None
+    if pending(fills, st):
+        recent = _recent(db, data_dir, since)
+        if idx is None:
+            def load(name, key):
+                try:
+                    d = json.load(open(os.path.join(data_dir, "latest", name)))
+                    return d if isinstance(d, list) else d.get(key) or []
+                except Exception:
+                    return []
+            idx = index(load("board.json", "games"), load("props.json", "docs"))
+    before, was = dict(st.get("done") or {}), list(st.get("seeded") or [])
+    docs, st = plan(fills, idx or {}, st, recent or [], read=read)
+    if st["seeded"] != was:
+        log(f"acct bets: first read of {', '.join(v for v in st['seeded'] if v not in was)}: "
+            f"{len([1 for k, v in st['done'].items() if v == 'seed' and k not in before])} fill(s) already there marked, none logged")
+    wrote = 0
+    for d in docs:
+        try:
+            ref = db.document(f"bets/{d['id']}")
+            if not ref.get().exists:
+                ref.set(d)
+                wrote += 1
+        except Exception as e:
+            log(f"acct bets: a bet was not written ({type(e).__name__})")
+            st["done"].pop(next((k for k, v in st["done"].items() if v == d["id"]), None), None)       # try it again next time
+            st["made"] = [m for m in st["made"] if m["id"] != d["id"]]
+    # his own log of a bet the engine already logged: the engine's copy goes. Looked for when the ledger was read anyway,
+    # else every DUP_MIN minutes while a recent auto bet exists
+    young = [m for m in st["made"] if _mins(m.get("at") or "", iso(now)) < 12 * 60]
+    if recent is not None or (young and _mins(st.get("dupAt") or "2000-01-01T00:00:00Z", iso(now)) >= DUP_MIN):
+        try:
+            recent = recent if recent is not None else _recent(db, data_dir, since)
+            st["dupAt"] = iso(now)
+            gone = dupes(recent, st["made"])
+            for auto_id, hand_id in gone:
+                db.document(f"bets/{auto_id}").delete()
+                for k, v in list(st["done"].items()):
+                    if v == auto_id:
+                        st["done"][k] = "hand:" + hand_id
+                st["made"] = [m for m in st["made"] if m["id"] != auto_id]
+            if gone:
+                log(f"acct bets: {len(gone)} bet(s) also logged by hand: the engine's own copy removed")
+        except Exception as e:
+            log(f"acct bets: duplicate check failed ({type(e).__name__})")
+    os.makedirs(os.path.dirname(fn), exist_ok=True)
+    json.dump(st, open(fn, "w"), indent=1)
+    new = [v for k, v in st["done"].items() if k not in before and v != "seed"]
+    if new:
+        log(f"acct bets: {len(new)} new fill(s): {wrote} logged, {len([v for v in new if v.startswith('hand:')])} already logged by hand, "
+            f"{len([v for v in new if v == 'unmapped'])} not named (market off the board)")
+    return wrote
 
 
 # ---- the reads (signed GETs; each returns its body or None)

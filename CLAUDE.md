@@ -1060,6 +1060,19 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   Stage 2 (not built): write "new" docs to Firestore bets/, name fills whose market has left the board (a saved id -> name map from each
   run's board), settle from the venues' own results, and stop hand-logging exchange singles so nothing is logged twice.
   The same probe showed /v1/orders/open at Polymarket: a resting order is visible there (not surfaced on the site yet).
+- Bets logging themselves, stage 2 (Dec 27, late morning; Vince: "finish the work I asked for last night"). ON. acctbets.sync (run._acctsync:
+  each auto / refresh / rebuild run, at most every READ_MIN 4 minutes; GETs only at the venues) reads the last 3 days of fills at Kalshi, Novig,
+  ProphetX and Polymarket US and writes a fill that no logged bet accounts for to Firestore bets/auto-<venue>-<fill id> (source "auto", named
+  from the saved board, pending, graded like any bet; bought after the start = live: true). State latest/acctbets_state.json {onAt, seeded
+  [venues], done {venue:fill id -> seed | hand:<bet id> | <auto id> | unmapped}, made, unmapped, readAt, dupAt}. A venue's first read marks
+  its fills from before onAt and logs nothing (a venue first read later, e.g. Novig on a refused runner, still handles what was bought since).
+  The ledger is read (bets created in the last 3 days, one query) only when a new fill is waiting. One bet, never two: a fill is matched to a
+  hand-logged bet first (each hand bet stands for one fill); ledger.apply_inbox skips a hand entry whose fill already logged itself
+  (acctbets.twin: same venue and bet, stake within 2%) and adds its group / promoId / boostIn / note / fairAtLog to that bet; and a bet he
+  logs on the site afterwards makes the engine remove its own copy (acctbets.dupes, looked for with each ledger read, else hourly while an
+  auto bet is under 12 h old; never his). Fills whose market has left the board are counted in the log and listed in the state's unmapped
+  (log them by hand). Not covered: Novig Parlay+ parlays, selling a position, a ProphetX order that fills further after it was logged, promo
+  details. Switch: data repo config/acctbets.json {"off": true}. Log: "acct bets: n new fill(s): a logged, b already logged by hand, c not named".
 - Fast books (`engine/fastbooks.py`, Dec 17): exchange prices kept current between full runs. Each pre-game run publishes RTDB
   pre/fastsrc (+ pre/fastsrcAt): the published edges (first 400) and arb legs at Kalshi / Novig / ProphetX with their ids and fair
   (publish_source; latest/fastsrc_state.json). A pass (Loop.step) re-reads just those books through direct.Books (Kalshi by ticker,
