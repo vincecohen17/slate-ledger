@@ -2513,12 +2513,29 @@ def test_take_depth():
                     {"k": "b", "v": "kalshi", "kt": "T1:yes", "f": 0.6}]}
     q = FB.price(src, Bk(), depth={"a": got["a"], "d": got["d"], "b": got["b"]})
     a = q["a"]
-    assert [round(x[1], 2) for x in a["lv"]] == [0.66, 22.0, 37.6] and abs(a["lv"][0][0] - M.all_in_prob(0.41, "prophetx")) < 1e-4, a
-    assert a["lv"][0][0] < a["lv"][1][0] < a["lv"][2][0] and abs(a["c"] - a["lv"][0][0]) < 1e-4
+    # ProphetX's top holds 66 cents: dust. It is folded into the next price, which is the price and size a taker really gets;
+    # t0 keeps the raw top so the site can tell this is the same book the other writer priced at its top
+    assert [round(x[1], 2) for x in a["lv"]] == [22.7, 37.6] and abs(a["lv"][0][0] - M.all_in_prob(0.44, "prophetx")) < 1e-4, a
+    assert a["lv"][0][0] < a["lv"][1][0] and abs(a["c"] - a["lv"][0][0]) < 1e-4 and a["av"] == 22
+    assert abs(a["t0"] - M.all_in_prob(0.41, "prophetx")) < 1e-4 and abs(a["e"] - (0.5 - a["c"])) < 1e-4, a
     d = q["d"]
     assert abs(d["c"] - M.all_in_prob(0.73, "polymarket")) < 1e-4 and d["av"] == 36 and len(d["lv"]) == 2, d      # the book's top, not the bulk read's
-    assert abs(d["e"] - (0.8 - d["c"])) < 1e-4
+    assert abs(d["e"] - (0.8 - d["c"])) < 1e-4 and "t0" not in d                       # a top with real money needs no t0
     assert "lv" not in q["b"]                                                          # not a take row: top of book only
+    # fold: prices holding under a dollar are counted at the next price (a little dearer than true: the safe side)
+    assert FB.fold([(0.30, 0.02), (0.31, 0.5), (0.36, 100.0)]) == [(0.36, 100.52)]
+    assert FB.fold([(0.30, 10.0), (0.31, 0.5), (0.33, 20.0)]) == [(0.30, 10.0), (0.33, 20.5)]
+    assert FB.fold([(0.30, 10.0)]) == [(0.30, 10.0)] and FB.fold([(0.30, 0.5)]) == [(0.30, 0.5)] and FB.fold([]) == []
+    assert FB.fold([(0.30, 10.0), (0.4, 0.3)]) == [(0.30, 10.0), (0.4, 0.3)]           # dust at the end stays what it is
+    # the Polymarket case that made the page unreliable: a cent at a great price, the real money past the fair.
+    # The row is priced where the money is, so its edge is gone (the site drops it)
+    dusty = [(0.72, 0.02), (0.83, 400.0)]
+    d = FB.price({"rows": [{"k": "d", "v": "polymarket_us", "pm": "slug-x:short", "f": 0.8, "t": 0.03}]}, Bk(), depth={"d": dusty})["d"]
+    assert abs(d["c"] - M.all_in_prob(0.83, "polymarket")) < 1e-4 and d["e"] < 0 and d["av"] == 332 and len(d["lv"]) == 1, d
+    assert abs(d["t0"] - M.all_in_prob(0.72, "polymarket")) < 1e-4
+    # a book that is nothing but dust keeps its top price with av 0 (under a dollar on offer)
+    d = FB.price({"rows": [{"k": "d", "v": "polymarket_us", "pm": "slug-x:short", "f": 0.8, "t": 0.03}]}, Bk(), depth={"d": [(0.72, 0.02)]})["d"]
+    assert abs(d["c"] - M.all_in_prob(0.72, "polymarket")) < 1e-4 and d["av"] == 0 and round(d["lv"][0][1], 2) == 0.01, d
     # levels past the fair are not sent (nobody bets them), and at most 6 a row
     deep = [(round(0.41 + i * 0.02, 2), 10.0) for i in range(12)]
     q = FB.price({"rows": [{"k": "a", "v": "prophetx", "lid": "L1", "eid": 7, "f": 0.5, "t": 0.1}]}, Bk(), depth={"a": deep})
@@ -2542,33 +2559,41 @@ def test_take_alerts():
     now = 1798372800.0                                                                 # 2026-12-27T12:00:00Z
     k = r["k"]
     q = {k: {"c": 0.47, "am": 113, "av": 3, "e": 0.07, "ev": 0.149, "lv": [[0.47, 3.2], [0.485, 9.0], [0.50, 40.0], [0.53, 100.0]]}}
-    out, st = FB.take_alerts([r], q, {"s": {"zz": now - 100}}, now)
+    out, st = FB.take_alerts([r], q, {"s": {"zz": now - 100}}, now, ahead_h=12)
     assert len(out) == 1, out
     a = out[0]
-    assert a["k"] == k and a["stake"] == 12.2 and abs(a["edge"] - 0.07) < 1e-9, a      # the levels still 5+ points under the fair
-    assert a["title"].startswith("TAKE +7.0 pts") and "ProphetX" in a["title"], a["title"]
+    avg = 12.2 / (3.2 / 0.47 + 9.0 / 0.485)
+    assert a["k"] == k and a["stake"] == 12.2 and abs(a["edge"] - (0.54 - avg)) < 1e-9, a      # the levels still 5+ points under the fair,
+    assert a["title"].startswith("TAKE +5.9 pts") and "ProphetX" in a["title"], a["title"]      # and the edge is at the price the stake gets
+    # starting soon only (Dec 27): the game is 8 hours off, so the default window (3 h) holds it; a game inside the window goes
+    assert FB.TAKE_AHEAD_H == 3 and FB.TAKE_SIZE == 10.0
+    assert FB.take_alerts([r], q, {"s": {"zz": now - 100}}, now)[0] == []
+    assert len(FB.take_alerts([dict(r, cm="2026-12-27T14:30:00Z")], q, {"s": {"zz": now - 100}}, now)[0]) == 1
+    assert len(FB.take_alerts([r], q, {"s": {"zz": now - 100}}, now, ahead_h=0)[0]) == 1          # 0 = any start
     assert "P. Rowan Over 1.5 shots on goal" in a["body"] and "$12" in a["body"] and "Alder @ Birch" in a["body"] and "Off by rule: Taking at ProphetX" in a["body"], a["body"]
     assert a["link"] and "lineID=L9" in a["link"], a["link"]
-    out2, st2 = FB.take_alerts([r], q, st, now + 60)
+    out2, st2 = FB.take_alerts([r], q, st, now + 60, ahead_h=12)
     assert out2 == [] and st2["n"] == 1                                               # once
-    assert FB.take_alerts([r], q, st, now + 13 * 3600)[0] == []                       # and the day's game has started by then
-    # not sent: under the bar, size not read, too little behind it, started, the venue no longer offers it
-    for bad in ({"c": 0.50, "am": 100, "av": 50, "e": 0.04}, {"c": 0.47, "am": 113, "e": 0.07}, {"c": 0.47, "am": 113, "av": 1, "e": 0.07}, 0):
-        assert FB.take_alerts([r], {k: bad}, {"s": {"zz": 1}}, now)[0] == [], bad
+    assert FB.take_alerts([r], q, st, now + 13 * 3600, ahead_h=12)[0] == []           # and the day's game has started by then
+    # not sent: under the bar, size not read, too little behind it (a cent of dust on top), started, the venue no longer offers it
+    for bad in ({"c": 0.50, "am": 100, "av": 50, "e": 0.04}, {"c": 0.47, "am": 113, "e": 0.07}, {"c": 0.47, "am": 113, "av": 9, "e": 0.07},
+                {"c": 0.40, "am": 150, "av": 0, "e": 0.14, "lv": [[0.40, 0.01], [0.52, 300.0]]}, 0):
+        assert FB.take_alerts([r], {k: bad}, {"s": {"zz": 1}}, now, ahead_h=12)[0] == [], bad
     assert FB.take_alerts([dict(r, cm="2026-12-27T12:03:00Z")], q, {"s": {"zz": 1}}, now)[0] == []
-    assert len(FB.take_alerts([r], {k: {"c": 0.47, "am": 113, "av": 6, "e": 0.07}}, {"s": {"zz": 1}}, now)[0]) == 1     # top of book only: its dollars
+    assert len(FB.take_alerts([r], {k: {"c": 0.47, "am": 113, "av": 16, "e": 0.07}}, {"s": {"zz": 1}}, now, ahead_h=12)[0]) == 1     # top of book only: its dollars
     # the first look (no state yet) seeds without sending
-    out, st = FB.take_alerts([r], q, {}, now)
-    assert out == [] and FB.take_alerts([r], q, st, now + 60)[0] == []
+    out, st = FB.take_alerts([r], q, {}, now, ahead_h=12)
+    assert out == [] and FB.take_alerts([r], q, st, now + 60, ahead_h=12)[0] == []
     # a few a pass (biggest edge first), a cap a day, and the bar and size are settings
     rows = [dict(r, k=f"k{i}", lb=f"P{i} Over 1.5") for i in range(6)]
     qq = {f"k{i}": {"c": round(0.49 - i / 100, 2), "am": 110, "av": 20, "e": 0.05 + i / 100} for i in range(6)}
-    out, st = FB.take_alerts(rows, qq, {"s": {"zz": 1}}, now)
+    out, st = FB.take_alerts(rows, qq, {"s": {"zz": 1}}, now, ahead_h=12)
     assert [a["k"] for a in out] == ["k5", "k4", "k3"] and st["n"] == 3
-    assert FB.take_alerts(rows, qq, dict(st, n=FB.TAKE_DAY_MAX), now)[0] == []
-    assert [a["k"] for a in FB.take_alerts(rows, qq, {"s": {"zz": 1}}, now, min_edge=0.095)[0]] == ["k5"]
-    assert FB.take_alerts(rows, qq, {"s": {"zz": 1}}, now, min_size=25)[0] == []
-    assert FB.take_alerts(rows, qq, dict(st, d="2026-12-26", n=FB.TAKE_DAY_MAX), now)[1]["n"] == 3      # a new Pacific day starts the count again
+    assert FB.take_alerts(rows, qq, dict(st, n=FB.TAKE_DAY_MAX), now, ahead_h=12)[0] == []
+    assert [a["k"] for a in FB.take_alerts(rows, qq, {"s": {"zz": 1}}, now, min_edge=0.095, ahead_h=12)[0]] == ["k5"]
+    assert FB.take_alerts(rows, qq, {"s": {"zz": 1}}, now, min_size=25, ahead_h=12)[0] == []
+    assert len(FB.take_alerts(rows, qq, {"s": {"zz": 1}}, now, min_size=2, ahead_h=12)[0]) == 3
+    assert FB.take_alerts(rows, qq, dict(st, d="2026-12-26", n=FB.TAKE_DAY_MAX), now, ahead_h=12)[1]["n"] == 3      # a new Pacific day starts the count again
 
 
 def test_take_minute():
@@ -2578,10 +2603,11 @@ def test_take_minute():
     import fastbooks as FB
     import rt
     import run as R
-    from datetime import datetime, timezone
+    import urllib.error
+    from datetime import datetime, timedelta, timezone
     row = {"k": "g1|m|Over|1.5|A|prophetx", "v": "prophetx", "f": 0.54, "lid": "L9", "eid": 77, "t": 0.06, "lb": "A Over 1.5", "mu": "Alder @ Birch",
-           "cm": "2099-01-01T00:00:00Z"}
-    q = {row["k"]: {"c": 0.47, "am": 113, "av": 9, "e": 0.07}}
+           "cm": (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    q = {row["k"]: {"c": 0.47, "am": 113, "av": 19, "e": 0.07}}
 
     class _Loop:
         src = {"rows": [row, {"k": "other", "v": "kalshi", "f": 0.5}]}
@@ -2605,6 +2631,23 @@ def test_take_minute():
         alerts._post = lambda cfg, title, body, **kw: posts.append((title, body, kw))
         alerts._quiet = lambda cfg, now: False
         R._TAKE.update(st=None, n=0)
+        # a post the phone service refuses is not marked sent: it goes again on the next pass, and the log says the status
+        logs, keep_log = [], R.log
+
+        def refuse(cfg, title, body, **kw):
+            raise urllib.error.HTTPError("https://x", 429, "Too Many", None, None)
+        alerts._post, R.log = refuse, logs.append
+        try:
+            assert R._take_minute() == 0 and json.loads(store["pre/takesent"])["s"] == {} and json.loads(store["pre/takesent"])["n"] == 0
+            assert any("429" in x and "ProphetX" in x for x in logs), logs
+            assert R._take_minute() == 0 and R._take_minute() == 0
+            assert R._take_minute() == 0 and len([x for x in logs if "429" in x]) == 3      # three tries, then it is left alone
+            assert len(json.loads(store["pre/takesent"])["s"]) == 1
+        finally:
+            R.log = keep_log
+        alerts._post = lambda cfg, title, body, **kw: posts.append((title, body, kw))
+        store["pre/takesent"] = json.dumps({"d": "2000-01-01", "n": 0, "s": {}})
+        R._TAKE.update(st=None, n=0, tries={})
         assert R._take_minute() == 1 and len(posts) == 1
         title, body, kw = posts[0]
         assert title.startswith("TAKE +7.0 pts: A Over 1.5") and kw["click"].endswith("/#/bet/live") and "lineID=L9" in kw["actions"] and "ProphetX slip" in kw["actions"]

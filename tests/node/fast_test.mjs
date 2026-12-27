@@ -40,6 +40,15 @@ assert.equal(applyEdges([e1], { at: T, q: { [fastKey(e1)]: { c: 0.56, am: -127, 
   assert.equal(mergeTakes({ at: T, q: { [k1]: 0 } }, tk, now).q[k1], 0);            // gone stays gone
   assert.equal(mergeTakes(box, { ...tk, at: new Date(Date.parse(T) - 400000).toISOString() }, now), box);   // an old takes piece is ignored
   assert.equal(mergeTakes(box, null, now), box); assert.equal(mergeTakes(null, tk, now), null);
+  // dust on top (Dec 27): the takes piece prices the row where the real money is and says what the raw top was (t0). The other
+  // writer still prices that top, so the same book is matched on t0 and the real price, edge and size replace the top's
+  const dusty = { at: TK, q: { [k1]: { c: 0.55, am: -122, av: 300, e: 0.01, ev: 0.018, t0: 0.5, lv: [[0.55, 300.2]] } } };
+  const md = mergeTakes(box, dusty, now).q[k1];
+  assert.deepEqual([md.c, md.am, md.av, md.e], [0.55, -122, 300, 0.01]); assert.deepEqual(md.lv, [[0.55, 300.2]]);
+  assert.equal(mergeTakes({ at: T, q: { [k1]: { c: 0.53, am: -113, av: 5, e: 0.03 } } }, dusty, now).q[k1].c, 0.53);   // the top itself moved: the newer read stands
+  // and a book that was read and holds under a dollar is not a bet anywhere on the site
+  assert.equal(applyEdges([e1], { at: T, q: { [k1]: { c: 0.5, am: 100, av: 0, e: 0.06, ev: 0.12, lv: [[0.5, 0.01]] } } }).length, 0);
+  assert.equal(applyEdges([e1], { at: T, q: { [k1]: { c: 0.5, am: 100, av: 0, e: 0.06, ev: 0.12 } } }).length, 1);   // size not read is not the same as no size
 }
 
 const arb = { key: "k1", kind: "arb", profit: 0.035, stakes: [0.38, 0.62], maxStake: 100,

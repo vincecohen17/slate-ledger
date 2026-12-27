@@ -18,7 +18,7 @@ import json
 import os
 import time
 import zlib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import build
 import oddsmath as M
@@ -134,10 +134,30 @@ def books(src, now, skip=(), log=print):
     return bk
 
 
+DUST = 1.0                      # dollars: a price holding less than this is not a price anyone can bet (Dec 27)
+
+
+def fold(levels, min_d=DUST):
+    """[(price, $1 contracts)] best first -> the same book with every price that holds under min_d dollars folded into the next
+    one (its contracts counted at that dearer price: the safe side). Polymarket's best offer is often a cent or two left from
+    a part fill, with the real money several cents away; priced at the top, such a row showed an edge nobody could bet.
+    Dust with nothing behind it stays as it is."""
+    out, carry = [], 0.0
+    for i, (p, n) in enumerate(levels):
+        n += carry
+        if p * n < min_d and i < len(levels) - 1:
+            carry = n
+            continue
+        out.append((p, round(n, 4)))
+        carry = 0.0
+    return out
+
+
 def price(src, bk, depth=None):
     """depth = {row key: [(price, $1 contracts)]} for take rows whose book was read: published all-in as lv [[cost, dollars]],
-    the top level giving the price and the size (Polymarket's bulk read carries no size). A book whose top no longer matches
-    the price just read is stale and left out; levels dearer than the fair are not sent."""
+    with dust folded away (fold), so the first level is the price and the size a taker really gets (Polymarket's bulk read
+    carries no size). t0 = the raw top's cost where folding moved the price (the site matches books on it). A book whose top
+    no longer matches the price just read is stale and left out; levels dearer than the fair are not sent."""
     out = {}
     for r in src.get("rows") or []:
         v = r["v"]
@@ -150,7 +170,9 @@ def price(src, bk, depth=None):
         lv = (depth or {}).get(r["k"]) if r.get("t") else None
         if lv and (p is None or abs(lv[0][0] - p) > (0.0101 if v == "polymarket_us" else 0.0006)):
             lv = None
+        top = lv[0][0] if lv else None
         if lv:
+            lv = fold(lv)
             p, dollars = lv[0][0], lv[0][0] * lv[0][1]
         if p is None:
             out[r["k"]] = 0
@@ -162,12 +184,15 @@ def price(src, bk, depth=None):
         if lv:
             rows = [[build._price_entry(1 / lp, fee, None)["cost"], round(lp * lq, 2)] for lp, lq in lv]
             out[r["k"]]["lv"] = [x for i, x in enumerate(rows) if i == 0 or fair is None or x[0] <= fair + 1e-9][:LV_MAX]
+            if abs(top - p) > 1e-9:
+                out[r["k"]]["t0"] = build._price_entry(1 / top, fee, None)["cost"]
     return out
 
 
 # ---- phone alerts for new takes (Dec 27). Pure: the watcher posts what this returns and keeps the state.
-TAKE_EDGE, TAKE_SIZE = 0.05, 2.0        # the bar: points over the fair, and dollars on offer while the price is still that far under it
+TAKE_EDGE, TAKE_SIZE = 0.05, 10.0       # the bar: points over the fair, and dollars on offer while the price is still that far under it
 TAKE_A_PASS, TAKE_DAY_MAX, TAKE_AGAIN_H = 3, 40, 12
+TAKE_AHEAD_H = 3                        # only games starting this soon (Dec 27, Vince: big edges from the night before are gone by game time)
 
 
 def _odds3(p):
@@ -175,28 +200,31 @@ def _odds3(p):
     return f"{'+' if am > 0 else ''}{am} · {100 * p:.1f}% · {dec:.2f}x"
 
 
-def take_alerts(rows, q, state, now, min_edge=TAKE_EDGE, min_size=TAKE_SIZE, mute=False):
+def take_alerts(rows, q, state, now, min_edge=TAKE_EDGE, min_size=TAKE_SIZE, mute=False, ahead_h=TAKE_AHEAD_H):
     """rows = the fast source's take rows, q = the pass's prices, state = {d Pacific day, n sent today, s {key hash: when}},
     now = epoch seconds. Returns ([{k, title, body, link, stake, edge}], new state). A take alerts once (again after
-    TAKE_AGAIN_H) when it is min_edge+ over the fair with min_size+ dollars at that bar and its game is 5+ minutes away;
-    unread size never alerts. An empty state (the first look) or mute (quiet hours) only marks what is there."""
+    TAKE_AGAIN_H) when min_size+ dollars sit min_edge+ under the fair and its game starts 5+ minutes from now and inside
+    ahead_h hours (0 = any start). The edge it reports is at the blended price of those dollars, not the top of the book.
+    Unread size never alerts. An empty state (the first look) or mute (quiet hours) only marks what is there."""
     first = not state or mute                          # never run before, or told to stay quiet: mark, send nothing
     day = datetime.fromtimestamp(now - 8 * 3600, timezone.utc).strftime("%Y-%m-%d")
     st = {"d": day, "n": (state or {}).get("n", 0) if (state or {}).get("d") == day else 0,
           "s": {h: t for h, t in ((state or {}).get("s") or {}).items() if now - t < TAKE_AGAIN_H * 3600}}
     soon = datetime.fromtimestamp(now + 300, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    late = datetime.fromtimestamp(now + ahead_h * 3600, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if ahead_h else "9"
     cands = []
     for r in rows or []:
         x = (q or {}).get(r.get("k"))
         f = r.get("f")
-        if not r.get("t") or not isinstance(x, dict) or not f or (r.get("cm") or "9") <= soon:
+        if not r.get("t") or not isinstance(x, dict) or not f or (r.get("cm") or "9") <= soon or (ahead_h and (r.get("cm") or "9") > late):
             continue
         lv = x.get("lv") or ([[x["c"], x["av"]]] if x.get("av") else [])
         ok = [l for l in lv if f - l[0] >= min_edge - 1e-9]
         stake = round(sum(l[1] for l in ok), 2)
-        if f - x["c"] < min_edge - 1e-9 or stake < min_size:
+        if stake < min_size:
             continue
-        cands.append((f - x["c"], r, x, ok, stake))
+        avg = stake / sum(l[1] / l[0] for l in ok)           # dollars over contracts: the price those dollars get
+        cands.append((f - avg, r, x, ok, stake))
     out = []
     for edge, r, x, ok, stake in sorted(cands, key=lambda c: -c[0]):
         h = rt_hash(r["k"])
@@ -210,9 +238,9 @@ def take_alerts(rows, q, state, now, min_edge=TAKE_EDGE, min_size=TAKE_SIZE, mut
         st["s"][h] = now
         name = C.book(r["v"]).get("name") or r["v"]
         lab = r.get("lb") or r["k"]
-        avg = sum(l[1] for l in ok) / sum(l[1] / l[0] for l in ok)          # dollars over contracts: the blended price
-        body = (f"{lab} at {name}: {_odds3(x['c'])}, fair {100 * r['f']:.1f}%. "
-                f"${stake:,.0f} sits {100 * min_edge:.0f}+ pts under the fair" + (f" over {len(ok)} prices (average {_odds3(avg)})" if len(ok) > 1 else "") + ". "
+        avg = r["f"] - edge
+        body = (f"{lab} at {name}: {_odds3(avg)}, fair {100 * r['f']:.1f}%. "
+                f"${stake:,.0f} sits {100 * min_edge:.0f}+ pts under the fair" + (f" over {len(ok)} prices (best {_odds3(ok[0][0])})" if len(ok) > 1 else "") + ". "
                 + (f"{r['mu']}" if r.get("mu") else "") + (f", {_pt_time(r['cm'])}." if r.get("cm") else ".")
                 + (f" {'Off by rule' if r.get('pol') else 'Has lost to its fair'}: {r['mt']}." if r.get("mt") else ""))
         ref = {"book": r["v"], **{a: r[a] for a in ("kt", "nid", "lid", "vl") if r.get(a)}}
@@ -340,7 +368,9 @@ class Loop:
             self.cool["polymarket_us"] = time.time() + COOL_S
         take, n_dp = [r for r in src["rows"] if r.get("t")], 0
         if take:                        # the book behind each take (Live takes): never-read and oldest-read first, biggest edge first
-            order = sorted(take, key=lambda r: (self.dseen.get(r["k"], 0), -(r.get("t") or 0)))
+            soon = (now + timedelta(hours=TAKE_AHEAD_H)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            # a game starting soon counts as read two minutes earlier than it was: its books go first when a venue's calls run short
+            order = sorted(take, key=lambda r: (self.dseen.get(r["k"], 0) - (120 if (r.get("cm") or "9") <= soon else 0), -(r.get("t") or 0)))
             try:
                 got = bk.load_depth(order, budget=self.depth_s, skip=tuple(self.cool))
             except Exception as e:
@@ -385,12 +415,28 @@ class Loop:
         detail = tally(by, why)
         if take:
             detail += f"; {len([1 for r in take if isinstance(q.get(r['k']), dict) and q[r['k']].get('lv')])} of {len(take)} takes with their book ({n_dp} read this pass)"
+            detail += "; " + real_size(take, q)
         nw = len([1 for r in rows if r.get("w")])
         if nw:
             detail += f"; minute scan {nw} watched, {len(self.arbs)} crossing" + (" (scan only)" if scan_only else "")
             if n_bv or own:
                 detail += f"; Bovada {n_bv} page(s) read, {len(own)} sides at its own price"
         return len([1 for x in q.values() if x]), len([1 for x in q.values() if not x]), round(time.time() - t0, 1), detail
+
+
+def real_size(take, q, bar=TAKE_EDGE, size=TAKE_SIZE):
+    """counts for the log: of the takes whose book was read, how many hold size+ dollars bar+ points under the fair, how many
+    had their top price folded away as dust, by venue (v: real / dust-topped / read)"""
+    by = {}
+    for r in take:
+        x = q.get(r["k"])
+        if not isinstance(x, dict) or not x.get("lv") or not r.get("f"):
+            continue
+        b = by.setdefault(r["v"], [0, 0, 0])
+        b[2] += 1
+        b[1] += 1 if x.get("t0") else 0
+        b[0] += 1 if sum(l[1] for l in x["lv"] if r["f"] - l[0] >= bar - 1e-9) >= size else 0
+    return f"${size:.0f}+ at {100 * bar:.0f}+ pts: " + (", ".join(f"{v} {a} (dust on top {d}) of {n}" for v, (a, d, n) in sorted(by.items())) or "none read")
 
 
 def publish_source(edges, opps, data_dir, now_iso, log=print, watch=None):

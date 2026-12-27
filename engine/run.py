@@ -1015,7 +1015,8 @@ def _fast_pass():
     return r
 
 
-_TAKE = {"st": None, "n": 0}     # take alerts: what was sent (kept in RTDB pre/takesent, so the next watcher knows), a pass counter
+_TAKE = {"st": None, "n": 0, "tries": {}}     # take alerts: what was sent (kept in RTDB pre/takesent, so the next watcher knows), a pass counter, failed posts a take
+TAKE_TRIES = 3
 
 
 def _take_minute():
@@ -1043,15 +1044,24 @@ def _take_minute():
     now = datetime.now(timezone.utc)
     out, st = fastbooks.take_alerts(rows, q, _TAKE["st"], now.timestamp(), min_edge=cfg.get("takeMinEdge", fastbooks.TAKE_EDGE),
                                     min_size=cfg.get("takeMinSize", fastbooks.TAKE_SIZE),
-                                    mute=alerts._quiet(cfg, now) and not cfg.get("takesAnyHour"))
-    sent = 0
+                                    mute=alerts._quiet(cfg, now) and not cfg.get("takesAnyHour"),
+                                    ahead_h=cfg.get("takeAheadH", fastbooks.TAKE_AHEAD_H))
+    sent, tries = 0, _TAKE.setdefault("tries", {})
     for a in out:
         try:
             alerts._post(cfg, a["title"], a["body"], tags="dart", priority=3, click=cfg.get("click", "https://slate-ledger.web.app") + "/#/bet/live",
                          actions=alerts._acts([(a["button"], a["link"])]))
             sent += 1
         except Exception as e:
-            log(f"watch: take alert not sent ({type(e).__name__})")
+            # Dec 27: four of five failed with an HTTP error and were lost for 12 h (marked sent before the post). The status
+            # code says why (429 = the phone service's rate limit on this runner's address, 400 = it refused the content);
+            # a failed one is un-marked so the next pass tries again, TAKE_TRIES times at most
+            h = fastbooks.rt_hash(a["k"])
+            tries[h] = tries.get(h, 0) + 1
+            log(f"watch: take alert not sent ({'HTTP ' + str(e.code) if getattr(e, 'code', None) else type(e).__name__}, {a.get('name')}, try {tries[h]})")
+            if tries[h] < TAKE_TRIES:
+                st["s"].pop(h, None)
+                st["n"] = max(0, st["n"] - 1)
     if st != _TAKE["st"]:
         _TAKE["st"] = st
         ref.set(json.dumps(st, separators=(",", ":")))

@@ -37,7 +37,7 @@ const all = [
   e("est", 0.40, 0.50, { est: true }), e("soft", 0.40, 0.50, { fairWeight: 1 }), e("started", 0.40, 0.50, { commence: past }),
   e("feed", 0.40, 0.70), e("live", 0.40, 0.50, { live: true }),
 ];
-const F = { minEv: 0.05, sort: "edge", venue: "All", league: "All", sized: false };
+const F = { minEv: 0.05, sort: "edge", venue: "All", league: "All", minSize: 0, within: 0 };
 let r = liveRows(all, F);
 assert.deepEqual(r.rows.map((x) => x.id), ["big", "poly", "mid"]);       // biggest edge first; the 2% one is under the threshold
 assert.equal(r.total, 4); assert.equal(r.hidden, 1);
@@ -49,12 +49,44 @@ assert.equal(r.rows.find((x) => x.id === "poly").sized, false);
 assert.equal(liveRows(all, { ...F, minEv: 0.02 }).rows.find((x) => x.id === "mid").fill.stake, 80);
 assert.deepEqual(liveRows(all, { ...F, minEv: 0.02 }).rows.map((x) => x.id), ["big", "poly", "mid", "small"]);
 // only ones with money behind them; by venue; by what the stake is worth
-assert.deepEqual(liveRows(all, { ...F, sized: true }).rows.map((x) => x.id), ["mid"]);
+assert.deepEqual(liveRows(all, { ...F, minSize: 10 }).rows.map((x) => x.id), ["mid"]);
 assert.deepEqual(liveRows(all, { ...F, venue: "novig" }).rows.map((x) => x.id), ["mid"]);
 assert.deepEqual(liveRows(all, { ...F, minEv: 0.02, sort: "exp" }).rows.map((x) => x.id), ["small", "mid", "big", "poly"]);
 assert.deepEqual(liveRows(all, { ...F, sort: "ev" }).rows.map((x) => x.id), ["big", "poly", "mid"]);
 assert.equal(liveRows(null, F).rows.length, 0);
 assert.equal(liveRows(all, { ...F, sort: "nope" }).rows.length, 3);     // an unknown sort falls back
+
+// Dec 27 (Vince: "most bets on that screen at like 0.01 of volume ... focus on picks that are starting soon"):
+// a row is a bet only when the book holds real money at the EV bar, it is priced at what that money gets, and the default
+// view is games starting soon
+{
+  const t0 = Date.now(), at = (h) => new Date(t0 + h * 3600e3).toISOString();
+  const rows = [
+    e("deep", 0.40, 0.50, { lv: [[0.40, 4], [0.45, 60], [0.49, 500]], commence: at(1) }),          // $64 at 5%+ EV
+    e("thin", 0.38, 0.50, { lv: [[0.38, 3]], commence: at(1), book: "polymarket_us" }),            // a great price with $3 behind it
+    e("unread", 0.40, 0.50, { commence: at(2), book: "polymarket_us" }),                           // book not read
+    e("late", 0.40, 0.50, { lv: [[0.40, 200]], commence: at(9) }),                                  // real, but tonight
+    e("soonest", 0.44, 0.50, { lv: [[0.44, 80]], commence: at(0.5), book: "kalshi" }),
+    e("low", 0.49, 0.50, { lv: [[0.49, 900]], commence: at(1) }),                                  // under the EV bar
+  ];
+  const D = { minEv: 0.05, sort: "edge", venue: "All", league: "All" };                            // the defaults: $10+, within 3 h
+  let r = liveRows(rows, D, t0);
+  assert.deepEqual(r.rows.map((x) => x.id), ["soonest", "deep"]);      // by the edge the stake really gets: 6.0 pts against deep's blended 5.3
+  assert.equal(r.thin, 2); assert.equal(r.later, 1); assert.equal(r.total, 6); assert.equal(r.hidden, 1);
+  const deep = r.rows[1];
+  assert.equal(deep.fill.stake, 64);                                                               // the price is what the $64 gets, not the $4 on top
+  near(deep.cost, 64 / (4 / 0.40 + 60 / 0.45)); near(deep.edge, 0.5 - deep.cost); near(deep.ev, 0.5 / deep.cost - 1);
+  assert.ok(deep.startsIn > 3500e3 && deep.startsIn < 3700e3);
+  assert.deepEqual(liveRows(rows, { ...D, sort: "ev" }, t0).rows.map((x) => x.id), ["soonest", "deep"]);
+  assert.deepEqual(liveRows(rows, { ...D, within: 0, sort: "soon" }, t0).rows.map((x) => x.id), ["soonest", "deep", "late"]);
+  assert.deepEqual(liveRows(rows, { ...D, within: 0 }, t0).rows.map((x) => x.id), ["late", "soonest", "deep"]);
+  assert.deepEqual(liveRows(rows, { ...D, within: 0.75 }, t0).rows.map((x) => x.id), ["soonest"]);
+  assert.deepEqual(liveRows(rows, { ...D, minSize: 0 }, t0).rows.map((x) => x.id).sort(), ["deep", "soonest", "thin", "unread"]);
+  assert.deepEqual(liveRows(rows, { ...D, minSize: 70 }, t0).rows.map((x) => x.id), ["soonest"]);
+  assert.equal(liveRows(rows, { ...D, minSize: 70 }, t0).thin, 3);
+  r = liveRows(rows, { ...D, venue: "kalshi" }, t0);                                                // the counts follow the venue filter
+  assert.deepEqual(r.rows.map((x) => x.id), ["soonest"]); assert.equal(r.thin, 0); assert.equal(r.later, 0);
+}
 
 // new = first seen in the last few minutes (the page marks them)
 const now = Date.now();

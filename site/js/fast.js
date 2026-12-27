@@ -18,7 +18,8 @@ export function mergeTakes(fast, takes, now = Date.now(), maxMs = 180000) {
   for (const [k, t] of Object.entries(takes.q)) {
     const f = q[k];
     if (f === undefined) q[k] = t;
-    else if (f && t && t.lv && Math.abs(f.c - t.c) < 0.0006) q[k] = { ...f, av: t.av ?? f.av, lv: t.lv };
+    else if (f && t && t.lv && Math.abs(f.c - (t.t0 ?? t.c)) < 0.0006)       // the same book (t0: its raw top, where dust was folded away)
+      q[k] = t.t0 != null ? { ...t } : { ...f, av: t.av ?? f.av, lv: t.lv };
   }
   return { ...fast, q };
 }
@@ -28,6 +29,7 @@ export function applyEdges(edges, fast) {
     const f = q[fastKey(e)];
     if (f === undefined) { out.push(e); continue; }
     if (!f || (f.e != null && f.e < MIN_EDGE)) continue;            // the venue no longer offers it, or the price caught up
+    if (f.lv && f.lv.reduce((s, l) => s + l[1], 0) < 1) continue;   // its book was read and holds under a dollar: not a bet (Dec 27)
     out.push({ ...e, am: f.am, cost: f.c, edge: f.e ?? e.edge, ev: f.ev ?? e.ev, avail: f.av ?? e.avail, ...(f.lv ? { lv: f.lv } : {}), fastAt: fast.at, was: { am: e.am, edge: e.edge } });     // lv: the book's next prices, where the pass read them (Live takes)
   }
   return out;

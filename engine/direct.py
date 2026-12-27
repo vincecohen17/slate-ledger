@@ -43,7 +43,7 @@ def _tail(link):
 
 
 # ---- the book behind a price (Live takes, Dec 27): [(implied price a taker pays, $1 contracts on offer there)], best price first
-DEPTH_LV = 8
+DEPTH_LV = 15           # deep enough to reach the real money behind a few cents of dust (Polymarket)
 DEPTH_CAP = {"kalshi": 25, "novig": 12, "polymarket_us": 80}      # book calls a venue a pass (the rest come round next pass)
 
 

@@ -1028,6 +1028,20 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   the watcher stands down from both.
   These alerts are NOT proven-only (his ask): every take is a muted kind on the Dec 27 board (95 of 95), so read the
   Methods board's take record before trusting them. Not built: a record of alerted takes; the Live screen row for sportsbook edges.
+- Live takes, real money and starting soon (Dec 27, later; Vince: "unreliable because of lack of Polymarket order book depth which leaves
+  most bets on that screen at like 0.01 of volume", "focus to be on picks that are starting soon ... big edges from night before disappear
+  before game time"). Cause: Polymarket's best offer is often a cent or two left from a part fill, and the row was priced at that top.
+  fastbooks.fold (DUST $1) folds any price holding under a dollar into the next one before publishing, so a take's c / e / av and lv[0] are
+  where the real money is (t0 = the raw top's cost where that moved it; fast.js mergeTakes matches the other writer's top on t0 and then
+  takes the piece's price, so a row whose money sits past the fair loses its edge everywhere on the site); applyEdges drops a row whose
+  read book holds under $1; direct.DEPTH_LV 8 -> 15. takelive.liveRows: minSize (dollars at the EV bar, default $10; 0 = any, unread too)
+  and within (hours to the start, default 3; 0 = any), a row's cost / edge / ev are the blend its stake gets, counts thin / later /
+  hidden, sort "soon"; the page (sessionStorage sl.livetakes2) has Starts and Money there dropdowns and "show" links for what was cut.
+  Alerts: TAKE_SIZE $2 -> $10, TAKE_AHEAD_H 3 (cfg takeAheadH; 0 = any start), the title's edge is at the blended price of the dollars at
+  the bar. Four of the morning's five take alerts failed with an HTTP error and were lost (marked sent before the post): a failed post is
+  now un-marked and tried again (TAKE_TRIES 3) and the log carries the status ("take alert not sent (HTTP 429, Kalshi, try 1)"); the
+  cause is not known until that line is read. Depth reads take soon-starting rows first. Log: "$10+ at 5+ pts: polymarket_us a (dust on
+  top d) of n, ..." (fastbooks.real_size) says how many takes are real per venue: read it before trusting the page's counts.
 - Bets logging themselves, stage 1 (`engine/acctbets.py`, Dec 27, Vince: "Build it for all of them and is it not also buildable for Novig?").
   A DRY RUN: reads only, nothing written to the ledger. Routes that answer his keys (probed Dec 27): Kalshi /portfolio/fills, Polymarket US
   /v1/portfolio/activities (ACTIVITY_TYPE_TRADE: trade.aggressorExecution.order {marketSlug, intent ORDER_INTENT_BUY_LONG|SHORT, insertTime},

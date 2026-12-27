@@ -932,6 +932,7 @@ table.st th[data-dir="a"]::after { content: " ▲"; font-size: 9px; } table.st t
 
 /* Bet > Live takes: one compact row a price, the book under a fold */
 .lt-head { margin: 0 2px 8px; }
+button.link { background: none; border: 0; padding: 0 2px; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
 .lt-list { display: flex; flex-direction: column; gap: 6px; }
 .lt-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
 .lt-row.new { border-color: var(--pos, #1a8f4c); }
