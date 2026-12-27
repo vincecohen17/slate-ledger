@@ -1,6 +1,6 @@
 // Live data from Firestore. Engine docs carry their body as a JSON string in `payload`.
 import { db, rtdb, doc, collection, onSnapshot, query, where, setDoc, deleteDoc, rref, onValue, rupdate } from "./fb.js";
-import { fastOk, applyEdges, applyOpps, scanMerge, liftMoving } from "./fast.js";
+import { fastOk, applyEdges, applyOpps, scanMerge, liftMoving, mergeTakes } from "./fast.js";
 
 export const S = {
   games: new Map(), status: null, edges: [], reports: null,
@@ -59,10 +59,10 @@ function listen(path, fn) {
 }
 const ents = (o) => Object.entries(o || {});
 
-const RAW = { edges: [], opps: [], fast: null, arbfast: null, arbsent: null };      // the board's own edges and arbs, the latest fast read, the minute scan's finds
+const RAW = { edges: [], opps: [], fast: null, takes: null, arbfast: null, arbsent: null };      // the board's own edges and arbs, the latest fast read, the minute scan's finds
 function applyFast() {
   const ok = fastOk(RAW.fast, S.status?.updated);
-  S.edges = ok ? applyEdges(RAW.edges, RAW.fast) : RAW.edges;
+  S.edges = ok ? applyEdges(RAW.edges, mergeTakes(RAW.fast, RAW.takes)) : RAW.edges;      // takes: the book behind each exchange take
   const opps = ok ? applyOpps(RAW.opps, RAW.fast) : RAW.opps;
   S.opps = scanMerge(RAW.arbfast, opps, Date.now(), RAW.arbsent);     // the minute scan's finds first: alerted and re-checked ones, then ones the board does not list yet
   S.scanAt = RAW.arbfast?.at || null; S.scanN = RAW.arbfast?.n ?? null;
@@ -185,6 +185,7 @@ export function start() {
   listen("pre/opps", async (v) => { RAW.opps = liftMoving(v ? (await dec("pre/opps", v)).items || [] : []); applyFast(); });
   // exchange prices re-read from the venues between engine runs (engine fastbooks.py): laid over the edges and arbs
   listen("pre/fast", async (v) => { RAW.fast = v ? await dec("pre/fast", v) : null; applyFast(); });
+  listen("pre/takes", async (v) => { RAW.takes = v ? await dec("pre/takes", v) : null; applyFast(); });
   // the minute scan (engine arbscan.py): arbs opening on the rows closest to one, from the exchanges' own books every pass
   listen("pre/arbfast", async (v) => { RAW.arbfast = v ? await dec("pre/arbfast", v) : null; applyFast(); });
   listen("pre/arbsent", async (v) => { RAW.arbsent = v ? await dec("pre/arbsent", v) : null; applyFast(); });       // the ones alerted after a live re-check

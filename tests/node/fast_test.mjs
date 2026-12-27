@@ -1,6 +1,6 @@
 // node tests/node/fast_test.mjs : fast prices laid over the board, and bet-slip links built from a venue's own ids
 import assert from "node:assert/strict";
-import { fastKey, fastOk, applyEdges, applyOpps, slipLink, legEv, valueLeg, liveRef } from "../../site/js/fast.js";
+import { fastKey, fastOk, applyEdges, applyOpps, slipLink, legEv, valueLeg, liveRef, mergeTakes } from "../../site/js/fast.js";
 
 const T = "2026-12-17T20:00:00Z", now = Date.parse(T) + 30000;
 const e1 = { gameId: "g2", market: "player_points", side: "Over", point: 20.5, player: "P", book: "novig", am: -110, cost: 0.53, fair: 0.56, edge: 0.03, avail: 80 };
@@ -25,6 +25,22 @@ assert.equal(e1.am, -110);                                       // the board's 
 assert.equal(out[0].lv, undefined);                              // no book read for it: no levels
 assert.deepEqual(applyEdges([e1], { at: T, q: { [fastKey(e1)]: { c: 0.5, am: 100, av: 24, e: 0.06, ev: 0.12, lv: [[0.5, 24], [0.52, 90]] } } })[0].lv, [[0.5, 24], [0.52, 90]]);   // the book's next prices ride along
 assert.equal(applyEdges([e1], { at: T, q: { [fastKey(e1)]: { c: 0.56, am: -127, av: 10, e: 0.0, ev: 0 } } }).length, 0);   // edge gone
+// the takes piece (the watcher's book reads while another writer keeps the main prices) is laid over the fast read
+{
+  const k1 = fastKey(e1), now = Date.parse(T) + 30000, TK = new Date(Date.parse(T) - 20000).toISOString();
+  const box = { at: T, q: { [k1]: { c: 0.5, am: 100, av: 24, e: 0.06, ev: 0.12 }, other: { c: 0.4, am: 150 } } };
+  const tk = { at: TK, q: { [k1]: { c: 0.5, am: 100, av: 24, e: 0.06, ev: 0.12, lv: [[0.5, 24.4], [0.52, 90]] }, pm: { c: 0.3, am: 233, av: 7, e: 0.05, lv: [[0.3, 7.1]] } } };
+  const m = mergeTakes(box, tk, now);
+  assert.deepEqual(m.q[k1].lv, [[0.5, 24.4], [0.52, 90]]);         // same top price: the book rides along
+  assert.equal(m.q.pm.av, 7);                                      // a side the main read does not price: the takes piece prices it
+  assert.equal(m.q.other.c, 0.4); assert.equal(m.at, T);
+  assert.equal(box.q[k1].lv, undefined);                           // nothing mutated
+  const moved = mergeTakes({ at: T, q: { [k1]: { c: 0.53, am: -113, av: 5, e: 0.03 } } }, tk, now);
+  assert.equal(moved.q[k1].c, 0.53); assert.equal(moved.q[k1].lv, undefined);      // the newer read moved: its price, no stale book
+  assert.equal(mergeTakes({ at: T, q: { [k1]: 0 } }, tk, now).q[k1], 0);            // gone stays gone
+  assert.equal(mergeTakes(box, { ...tk, at: new Date(Date.parse(T) - 400000).toISOString() }, now), box);   // an old takes piece is ignored
+  assert.equal(mergeTakes(box, null, now), box); assert.equal(mergeTakes(null, tk, now), null);
+}
 
 const arb = { key: "k1", kind: "arb", profit: 0.035, stakes: [0.38, 0.62], maxStake: 100,
   legs: [{ book: "bovada", am: 175, dec: 2.75 }, { book: "novig", am: -147, dec: 1.6807, avail: 80 }] };

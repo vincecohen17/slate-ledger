@@ -1917,7 +1917,9 @@ def test_minute_arb_scan():
         assert store2["pre/fast"] == "theirs" and store2["pre/fastAt"].startswith("box|")
         got2 = FB.unz(store2["pre/arbfast"])
         assert len(got2["arbs"]) == 1 and got2["by"] == "watch" and asked == [[r["k"] for r in src["rows"]]] and "scan only" in res2[3], res2
-        assert not lp2.scan_stale()                                          # fresh now: the next minute's check sees a live scan
+        assert store2["pre/arbfastAt"].startswith("watch|") and lp2.scan_stale()      # its own stamp: it keeps the scan, so every pass (Dec 27)
+        store2["pre/arbfastAt"] = "box|" + store2["pre/arbfastAt"].split("|", 1)[1]
+        assert not lp2.scan_stale()                                          # another writer's fresh scan: stand down
         store2["pre/arbfastAt"] = "box|2026-12-23T01:00:00Z"
         assert lp2.scan_stale()
     finally:
@@ -2624,6 +2626,57 @@ def test_take_minute():
         R._FAST[0], alerts._cfg, alerts._post, rt.ref, alerts._quiet = keep[0], keep[2], keep[3], keep[4], keep[5]
         R._TAKE.clear()
         R._TAKE.update(keep[1])
+
+
+def test_takes_piece():
+    """Dec 27: while another writer (the always-on box, on older code) keeps pre/fast, the watcher's scan-only pass also reads
+    the take rows with their books and publishes them as their own piece (pre/takes), which the site lays over the fast read
+    and the alert step prices from; and the watcher counts as the scan's keeper, so its scan runs every pass, not every other"""
+    import direct as D
+    import fastbooks as FB
+    import rt
+    store = {}
+
+    class _Ref:
+        def __init__(self, p):
+            self.p = p
+
+        def get(self):
+            return store.get(self.p)
+
+        def update(self, d):
+            store.update({f"{self.p}/{k}": v for k, v in d.items()})
+    e = {"gameId": "g1", "market": "player_shots_on_goal", "side": "Over", "point": 1.5, "player": "P. Rowan", "book": "prophetx", "lid": "L9",
+         "vl": "https://www.prophetx.co/x/a-b-77", "fair": 0.54, "edge": 0.06, "fairWeight": 4, "label": "P. Rowan Over 1.5", "commence": "2099-01-01T00:00:00Z"}
+    plain = dict(e, side="Under", lid="L8", fairWeight=1)                              # an edge that is not a take
+    store["pre/fastsrc"], store["pre/fastsrcAt"] = rt.z(FB.source([e, plain], [])), "s1"
+
+    def books(src, now, skip=(), log=print):
+        bk = D.Books()
+        bk.ok["prophetx"], bk.px_ev = True, {77}
+        bk.px = {"L9": {"lv": [(0.45, 10.0), (0.47, 30.0)]}, "L8": {"lv": [(0.5, 10.0)]}}
+        books.rows = [r["k"] for r in src["rows"]]
+        return bk
+    keep = (FB.books, rt.ref)
+    try:
+        FB.books, rt.ref = books, (lambda path, d=None: _Ref(path))
+        lp = FB.Loop("/nonexistent", log=lambda *_: None, who="watch")
+        r = lp.step(scan_only=True)
+        assert r and books.rows == [FB.key(e)], books.rows                             # only the take row is read (no watched rows here)
+        assert "pre/fast" not in store and "pre/fastAt" not in store                   # the other writer's piece is left alone
+        tk = FB.unz(store["pre/takes"])
+        assert tk["by"] == "watch" and list(tk["q"]) == [FB.key(e)] and len(tk["q"][FB.key(e)]["lv"]) == 2, tk
+        assert lp.prices() == tk["q"]                                                  # what the alert step prices from
+        assert "1 of 1 takes with their book" in r[3], r[3]
+        assert lp.scan_stale() is True                                                 # its own stamp: it is the keeper, so it runs again next pass
+        store["pre/arbfastAt"] = "box|" + store["pre/arbfastAt"].split("|", 1)[1]
+        assert lp.scan_stale() is False                                                # another writer keeps the scan
+        store["pre/takesAt"] = store["pre/arbfastAt"]
+        assert lp.takes_stale() is False
+        store["pre/takesAt"] = "box|2026-01-01T00:00:00Z"
+        assert lp.takes_stale() is True
+    finally:
+        FB.books, rt.ref = keep
 
 
 if __name__ == "__main__":

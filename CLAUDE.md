@@ -1015,7 +1015,18 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   the fair with cfg takeMinSize ($2)+ still at that bar, game 5+ min away, each once per 12 h, 3 a pass, 40 a Pacific day, title
   "TAKE +x pts: ...", slip button, opens #/bet/live; muted ones say why. Unread size never alerts; the first look and quiet hours only
   mark what is there (cfg takesAnyHour: true sends at night; takes: false turns it off). Sent state in RTDB pre/takesent (so the next
-  watcher knows). These alerts are NOT proven-only (his ask): every take is a muted kind on the Dec 27 board (95 of 95), so read the
+  watcher knows).
+  Who publishes the books (Dec 27, found an hour after shipping: no book reached the site). The always-on box is still on its Dec 17
+  code and writes pre/fast every 20 s, so the watcher stands down from the main pass (other_writer) and its depth read never ran, and
+  anything it wrote to pre/fast would have been overwritten. Now the watcher's scan-only pass (the one that keeps the minute scan while
+  the box is the price writer) also reads the take rows and their books and publishes them apart: RTDB pre/takes {at, by, q {key: price
+  entry with lv}} + pre/takesAt; site store.js listens and fast.js mergeTakes lays it over the fast read (same top price: the book rides
+  along; the main read moved: its price, no book; a side the main read does not price, e.g. Polymarket on the old box: priced from the
+  takes piece; older than 3 min: ignored). Loop.prices() hands the alert step those prices. Loop._stale: a piece whose stamp is our own
+  is ours to keep, so the watcher's scan now runs every pass; it had read its own 60 s old stamp as fresh and scanned every other
+  minute since Dec 23 (log lines 20 minutes apart = 10 scans). Once the box runs current code it publishes lv in pre/fast itself and
+  the watcher stands down from both.
+  These alerts are NOT proven-only (his ask): every take is a muted kind on the Dec 27 board (95 of 95), so read the
   Methods board's take record before trusting them. Not built: a record of alerted takes; the Live screen row for sportsbook edges.
 - Fast books (`engine/fastbooks.py`, Dec 17): exchange prices kept current between full runs. Each pre-game run publishes RTDB
   pre/fastsrc (+ pre/fastsrcAt): the published edges (first 400) and arb legs at Kalshi / Novig / ProphetX with their ids and fair

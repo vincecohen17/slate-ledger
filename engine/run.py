@@ -1002,7 +1002,7 @@ def _fast_pass():
     if _FAST[0].other_writer():
         # the box keeps the prices; if nobody keeps the minute scan (a box on code from before it), this watcher reads the
         # watched rows itself, once a minute, and writes only the scan's piece
-        if _FAST[0].scan_stale():
+        if _FAST[0].scan_stale() or _FAST[0].takes_stale():
             r = _FAST[0].step(scan_only=True)
             _FAST[1] += 1
             if r and _FAST[1] % 10 == 1:

@@ -9,6 +9,19 @@ export const fastOk = (fast, boardAt, now = Date.now()) => !!(fast && fast.q && 
   (!boardAt || Date.parse(fast.at) > Date.parse(boardAt));
 
 const MIN_EDGE = 0.005;
+// The takes piece (pre/takes): the watcher's read of every exchange take with the book behind it, published apart while another
+// writer keeps the main prices. Laid over the fast read: a take the main read prices the same gets its book; one it moved on keeps
+// the newer price and no book; one it does not price at all is priced from the takes piece. Returns fast itself when nothing applies.
+export function mergeTakes(fast, takes, now = Date.now(), maxMs = 180000) {
+  if (!fast || !fast.q || !takes || !takes.q || !takes.at || now - Date.parse(takes.at) > maxMs) return fast;
+  const q = { ...fast.q };
+  for (const [k, t] of Object.entries(takes.q)) {
+    const f = q[k];
+    if (f === undefined) q[k] = t;
+    else if (f && t && t.lv && Math.abs(f.c - t.c) < 0.0006) q[k] = { ...f, av: t.av ?? f.av, lv: t.lv };
+  }
+  return { ...fast, q };
+}
 export function applyEdges(edges, fast) {
   const q = fast?.q || {}, out = [];
   for (const e of edges || []) {

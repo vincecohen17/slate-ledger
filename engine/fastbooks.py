@@ -278,13 +278,22 @@ class Loop:
         except Exception:
             return False
 
-    def scan_stale(self, max_s=90):
-        """nobody refreshed the minute scan's piece (pre/arbfast) in the last max_s seconds"""
+    def _stale(self, path, max_s):
+        """nobody ELSE refreshed this piece in the last max_s seconds. Our own stamp counts as stale: we are its keeper, so we
+        write it again this pass (Dec 27: the watcher read its own 60 s old stamp as fresh and scanned every other minute)"""
         try:
-            at = (self._ref("pre/arbfastAt").get() or "|").split("|", 1)[1]
-            return (datetime.now(timezone.utc) - datetime.fromisoformat(at.replace("Z", "+00:00"))).total_seconds() > max_s
+            who, at = (self._ref(path).get() or "|").split("|", 1)
+            return who == self.who or (datetime.now(timezone.utc) - datetime.fromisoformat(at.replace("Z", "+00:00"))).total_seconds() > max_s
         except Exception:
             return True
+
+    def scan_stale(self, max_s=90):
+        """the minute scan's piece (pre/arbfast) is ours to keep"""
+        return self._stale("pre/arbfastAt", max_s)
+
+    def takes_stale(self, max_s=90):
+        """the takes' books (pre/takes) are ours to keep: the main writer is not publishing them"""
+        return self._stale("pre/takesAt", max_s)
 
     def load_src(self):
         """the rows the last full run published (re-read only when its stamp changed); False when there are none"""
@@ -321,14 +330,15 @@ class Loop:
             if v == "novig":
                 novig.STATE.update(stop=False, errors=0)
         now = datetime.now(timezone.utc)
-        src = self.src if not scan_only else {**self.src, "rows": [r for r in self.src["rows"] if r.get("w")]}
+        # scan only: the watched rows and the takes (another writer keeps pre/fast, e.g. the box on code from before either existed)
+        src = self.src if not scan_only else {**self.src, "rows": [r for r in self.src["rows"] if r.get("w") or r.get("t")]}
         src = src if not scan_only else {**src, "eids": sorted({r["eid"] for r in src["rows"] if r.get("eid")})}
         if not src["rows"]:
             return None
         bk = books(src, now, skip=tuple(self.cool), log=self.log)
         if getattr(bk, "_pm_stop", False):            # the Polymarket gateway said slow down
             self.cool["polymarket_us"] = time.time() + COOL_S
-        take, n_dp = ([] if scan_only else [r for r in src["rows"] if r.get("t")]), 0
+        take, n_dp = [r for r in src["rows"] if r.get("t")], 0
         if take:                        # the book behind each take (Live takes): never-read and oldest-read first, biggest edge first
             order = sorted(take, key=lambda r: (self.dseen.get(r["k"], 0), -(r.get("t") or 0)))
             try:
@@ -348,8 +358,8 @@ class Loop:
             if getattr(bk, "_pm_stop", False):
                 self.cool["polymarket_us"] = time.time() + COOL_S
         q = price(src, bk, depth={k: x[1] for k, x in self.dcache.items()})
-        if not scan_only:
-            self.last_q, self.last_q_at = q, time.time()
+        tq = {r["k"]: q[r["k"]] for r in take if r["k"] in q}          # the takes' own prices, with their books
+        self.last_q, self.last_q_at = (tq if scan_only else q), time.time()
         iso = now.isoformat().replace("+00:00", "Z")
         import arbscan
         own, n_bv = {}, 0
@@ -362,6 +372,8 @@ class Loop:
         scan = {"arbfast": rt.z({"at": iso, "by": self.who, "n": len([1 for r in src["rows"] if r.get("w")]), "arbs": self.arbs}),
                 "arbfastAt": f"{self.who}|{iso}"}
         # written every pass: the time moves, and the site shows how fresh the read is
+        if scan_only and take:          # the takes as their own piece: the site lays it over the other writer's prices
+            scan.update({"takes": rt.z({"at": iso, "by": self.who, "q": tq}), "takesAt": f"{self.who}|{iso}"})
         self._ref("pre").update(scan if scan_only else {
             "fast": rt.z({"at": iso, "src": self.src_at, "by": self.who, "ok": [v for v in VENUES if bk.ok.get(v)], "q": public(q)}), **scan,
             "fastAt": f"{self.who}|{iso}"})
