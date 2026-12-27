@@ -2010,6 +2010,11 @@ def main():
             acctprobe.poly_market_probe(DATA_DIR, log=log)
         except Exception as e:
             log(f"acctprobe failed: {type(e).__name__}: {str(e)[:160]}")
+        try:        # Dec 27: bets logging themselves, stage 1 = a dry run against the bets logged by hand (GETs only, nothing written to the ledger)
+            import acctbets
+            acctbets.dry(DATA_DIR, log=log)
+        except Exception as e:
+            log(f"acct bets dry run failed: {type(e).__name__}: {str(e)[:160]}")
         if os.environ.get("PROBE_ALL"):
             for mod in (novig, prophetx, kalshi):
                 try:

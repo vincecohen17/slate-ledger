@@ -2679,6 +2679,85 @@ def test_takes_piece():
         FB.books, rt.ref = keep
 
 
+def test_acctbets():
+    """Auto-logging bets from the exchanges' own account reads (Dec 27), stage 1 = a dry run that places and writes nothing:
+    each venue's fills become one shape (venue, id, key = the venue's own market id, stake all-in, pay, at), the board's
+    quotes index those ids to the bet's name, and each fill is matched to a bet already logged by hand or listed as new"""
+    import acctbets as AB
+    # ProphetX wagers: matched stake at American odds; an unmatched order is not a bet
+    px = AB.fills_prophetx({"data": {"wagers": [
+        {"wager_id": "w1", "line_id": "L9", "matched_stake": 0.72, "odds": 138, "created_at": "2026-12-27T10:24:36Z", "status": "open", "winning_status": "tbd"},
+        {"wager_id": "w2", "line_id": "L7", "matched_stake": 10, "odds": -125, "created_at": "2026-12-27T09:00:00Z", "status": "settled", "winning_status": "won", "profit": 8},
+        {"wager_id": "w3", "line_id": "L6", "matched_stake": 0, "odds": 150, "created_at": "2026-12-27T09:00:00Z"}]}})
+    assert [f["id"] for f in px] == ["w1", "w2"] and px[0]["key"] == "L9" and px[0]["stake"] == 0.72 and abs(px[0]["pay"] - 0.72 * 2.38) < 1e-6
+    assert abs(px[1]["pay"] - 18) < 1e-6 and px[1]["result"] == "won" and px[0]["result"] is None and px[0]["venue"] == "prophetx"
+    # Novig fills: qty x 0.01 = what it pays, cost + fee = what it cost; fills of one order are one bet
+    nv = AB.fills_novig({"sub": {"items": [
+        {"fillId": "f1", "orderId": "o1", "outcomeId": "N1", "qty": 6000, "cost": "29.50", "fee": "0.45", "ts": 1798336448913},
+        {"fillId": "f2", "orderId": "o1", "outcomeId": "N1", "qty": 4812, "cost": "19.6946", "fee": "0.35434", "ts": 1798336449000},
+        {"fillId": "f3", "orderId": "o2", "outcomeId": "N2", "qty": 5739, "cost": "9.7563", "fee": "0.24294", "ts": 1798336448913}]}})
+    assert len(nv) == 2 and nv[0]["id"] == "o1" and nv[0]["key"] == "N1" and abs(nv[0]["stake"] - 49.99894) < 1e-6 and abs(nv[0]["pay"] - 108.12) < 1e-9
+    assert nv[0]["at"].startswith("2026-12-2") and nv[0]["venue"] == "novig"
+    # Kalshi fills: buys only; price of the side bought x contracts + fee; a contract pays $1
+    ka = AB.fills_kalshi({"fills": [
+        {"action": "buy", "order_id": "k1", "ticker": "T-1", "side": "yes", "count_fp": "25.00", "yes_price_dollars": "0.5500", "no_price_dollars": "0.4500",
+         "fee_cost": "0.4332", "created_time": "2026-11-23T00:37:03.060019Z"},
+        {"action": "buy", "order_id": "k2", "ticker": "T-2", "side": "no", "count_fp": "1.00", "yes_price_dollars": "0.0600", "no_price_dollars": "0.9400",
+         "fee_cost": "0.0040", "created_time": "2026-11-23T01:00:00Z"},
+        {"action": "sell", "order_id": "k3", "ticker": "T-2", "side": "no", "count_fp": "1.00", "no_price_dollars": "0.95", "fee_cost": "0", "created_time": "2026-11-23T02:00:00Z"}]})
+    assert [(f["key"], round(f["stake"], 4), f["pay"]) for f in ka] == [("T-1:yes", 14.1832, 25.0), ("T-2:no", 0.944, 1.0)], ka
+    # Polymarket trades: buys of a side; shares x price plus its fee; tiny dust fills are dropped
+    trade = lambda slug, intent, sh, px_, oid: {"type": "ACTIVITY_TYPE_TRADE", "trade": {"id": "t" + oid, "aggressorExecution": {"order": {
+        "id": oid, "marketSlug": slug, "intent": intent, "insertTime": "2026-12-27T10:09:31.956Z"}, "lastShares": str(sh), "lastPx": {"value": str(px_)}}}}
+    pm = AB.fills_polymarket({"activities": [trade("slug-a", "ORDER_INTENT_BUY_LONG", 40, 0.70, "a"), trade("slug-b", "ORDER_INTENT_BUY_SHORT", 10, 0.30, "b"),
+                                             trade("slug-c", "ORDER_INTENT_BUY_LONG", 0.01, 0.55, "c"), trade("slug-a", "ORDER_INTENT_SELL_LONG", 5, 0.8, "d"),
+                                             {"type": "ACTIVITY_TYPE_POSITION_RESOLUTION"}]})
+    assert [(f["key"], f["pay"]) for f in pm] == [("slug-a:long", 40.0), ("slug-b:short", 10.0)], pm
+    assert abs(pm[0]["stake"] - 40 * M.all_in_prob(0.70, "polymarket")) < 1e-6 and abs(pm[1]["stake"] - 10 * M.all_in_prob(0.70, "polymarket")) < 1e-6
+
+    # the board's quotes name each id
+    g = {"id": "g1", "league": "NHL", "away": "Alder", "home": "Birch", "commence": "2026-12-28T00:10:00Z", "links": {},
+         "lines": [{"market": "h2h", "point": None, "isMain": True, "fair": {"Alder": 0.45, "Birch": 0.55}, "fairAm": {"Alder": 122, "Birch": -122}, "fairWeight": 5,
+                    "quotes": [{"book": "novig", "name": "Novig", "venue": True, "stale": False,
+                                "prices": {"Alder": {"am": 130, "cost": 0.44, "edge": 0.01, "nid": "N1"}, "Birch": {"am": -140, "cost": 0.59, "edge": -0.04, "nid": "N2"}}}]}]}
+    p = {"id": "g1", "league": "NHL", "away": "Alder", "home": "Birch", "commence": "2026-12-28T00:10:00Z", "market": "player_shots_on_goal", "links": {},
+         "rows": [{"player": "P. Rowan", "team": "BIR", "point": 1.5, "fair": {"Over": 0.48, "Under": 0.52}, "fairAm": {"Over": 108, "Under": -108}, "fairWeight": 4,
+                   "quotes": [{"book": "prophetx", "name": "ProphetX", "venue": True, "stale": True,
+                               "prices": {"Over": {"am": 138, "cost": 0.42, "edge": 0.06, "lid": "L9"}}}]}]}
+    idx = AB.index([g], [p])
+    a = idx[("novig", "N1")]
+    assert a["gameId"] == "g1" and a["market"] == "h2h" and a["side"] == "Alder" and a["label"] == "Alder ML" and a["fair"] == 0.45 and a["matchup"] == "Alder @ Birch"
+    b = idx[("prophetx", "L9")]                                                       # a stale quote still names its id
+    assert b["player"] == "P. Rowan" and b["point"] == 1.5 and b["side"] == "Over" and b["label"] == "P. Rowan Over 1.5 shots on goal" and b["team"] == "BIR"
+    assert ("novig", "N2") in idx and len(idx) == 3
+
+    # the bet a fill would log, in the ledger's own shape
+    d = AB.to_doc(px[0], b)
+    assert d["id"] == "auto-prophetx-w1" and d["venue"] == "prophetx" and d["venueName"] == "ProphetX" and d["stake"] == 0.72 and abs(d["dec"] - 2.38) < 1e-6
+    assert d["am"] == 138 and d["status"] == "pending" and d["source"] == "auto" and d["auto_log"] is True and d["createdAt"] == "2026-12-27T10:24:36Z"
+    assert d["gameId"] == "g1" and d["market"] == "player_shots_on_goal" and d["side"] == "Over" and d["point"] == 1.5 and d["player"] == "P. Rowan"
+    assert d["legs"] == [{k: d[k] for k in ("gameId", "league", "commence", "matchup", "market", "side", "point", "player", "team", "label")} | {"fair": 0.48}]
+    assert d["fairAtLog"] == 0.48 and d["date"] == "2026-12-27"                       # the Pacific day it was placed
+    # matching a fill to a bet already logged by hand: same venue and the same named bet, or (no name) the stake and the time
+    hand = [{"id": "mwclpx1", "venue": "prophetx", "gameId": "g1", "market": "player_shots_on_goal", "side": "Over", "point": 1.5, "player": "P. Rowan",
+             "stake": 0.72, "createdAt": "2026-12-27T10:24:00Z"},
+            {"id": "mwclnv1", "venue": "novig", "gameId": "g9", "market": "spreads", "side": "Kings", "point": 2.5, "stake": 199.99, "createdAt": "2026-12-27T01:50:00Z"},
+            {"id": "mwclpx2", "venue": "prophetx", "gameId": "g1", "market": "player_shots_on_goal", "side": "Over", "point": 2.5, "player": "P. Rowan",
+             "stake": 5, "createdAt": "2026-12-27T10:00:00Z"}]
+    assert AB.match(px[0], b, hand) == "mwclpx1"
+    assert AB.match(dict(px[0], stake=40), b, hand) == "mwclpx1"                      # the same bet topped up is still that bet
+    assert AB.match(px[0], dict(b, point=3.5), hand) is None                           # another number: a new bet
+    f = {"venue": "novig", "id": "o9", "key": "zz", "stake": 199.99, "pay": 248.5, "at": "2026-12-27T01:53:00Z", "result": None}
+    assert AB.match(f, None, hand) == "mwclnv1"                                       # not on the board any more: stake and time
+    assert AB.match(dict(f, at="2026-12-27T09:00:00Z"), None, hand) is None and AB.match(dict(f, stake=150), None, hand) is None
+    assert AB.match(px[0], b, hand, used={"mwclpx1"}) is None                          # a hand bet answers one fill
+    # the dry run's report: every fill once, what it is and what would happen; counts for the log
+    rep = AB.report([px[0], f, nv[0], dict(ka[0], at="2026-12-27T00:00:00Z")], idx, hand)
+    assert [r["what"] for r in rep["rows"]] == ["matched", "matched", "new", "unmapped"], rep["rows"]
+    assert rep["rows"][2]["doc"]["label"] == "Alder ML" and rep["rows"][0]["hand"] == "mwclpx1" and "doc" not in rep["rows"][3]
+    assert rep["counts"] == {"prophetx": {"matched": 1}, "novig": {"matched": 1, "new": 1}, "kalshi": {"unmapped": 1}}
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):
