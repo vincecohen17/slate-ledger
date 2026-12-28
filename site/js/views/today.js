@@ -9,6 +9,8 @@ import { provenFor, kindOf } from "../proven.js";
 import { legEv, bookWhere } from "../fast.js";
 import { foundList } from "../found.js";
 import { accountOf } from "../wallet.js";
+import { REGIONS, regionState, venueOk } from "../region.js";
+import { saveSettings } from "../store.js";
 
 const OPEN = ["open", "pending", undefined, null];
 const arbMin = () => S.settings?.arbMin ?? 0.03;
@@ -48,7 +50,7 @@ function edgeRow({ e, rec }) {
 
 // discounted pick'em lines (engine discounts.py): a promo line under the app's usual one, priced from the player's sharp line
 const statName = (mk) => (mk || "").replace(/^(player|batter|pitcher)_/, "").replace(/_/g, " ").replace("yds", "yards").replace("reception", "receiving");
-export const todayDisc = () => (S.disc?.items || []).filter(soon);
+export const todayDisc = () => (S.disc?.items || []).filter((d) => soon(d) && venueOk(S.region, d.book));
 function discRow(d) {
   const href = d.book === "prizepicks" && d.pp ? `https://app.prizepicks.com/?projections=${d.pp}` : `#/game/${d.gameId}`;
   return `<a class="card td-edge" href="${href}"${href.startsWith("http") ? ` target="_blank" rel="noopener"` : ""}>
@@ -96,7 +98,10 @@ export function renderToday(el) {
   const disc = todayDisc();
   const nFound = foundList(S.found, { wallet: [...S.wallet.values()], promos: [...S.promos.values()], skip: S.settings?.foundSkip || {}, accountOf }).todo.length;
   const proj = pend.length ? projectedCard({ items: pend, title: "Projected profit on open bets", dayOf: gameDay, today: todayPT(), settledToday }) : "";
+  const rg = regionState(S.settings, S.status);
   el.innerHTML = `
+    <div class="rg-bar"><span class="muted">Where you are</span>${Object.entries(REGIONS).map(([k, r]) => `<button class="chip ${rg.want === k ? "on" : ""}" data-region="${k}">${r.name}</button>`).join("")}</div>
+    ${rg.line ? `<div class="td-none rg-note">${esc(rg.line)}</div>` : ""}
     ${head(`Arbs now${act.length ? ` (${act.length})` : ""}`, "#/bet/arbs", act.length > 3 ? `All ${act.length}` : "Arbs & middles")}
     ${act.length ? `<div class="td-arbs">${act.slice(0, 3).map(arbCard).join("")}</div>` : ""}
     ${act.length && !small.length && !unv ? "" : none(`${act.length ? "" : `No arb at ${(arbMin() * 100).toFixed(0)}%+ or no-risk middle clears every check right now. `}${[
@@ -118,4 +123,7 @@ export function renderToday(el) {
       <a class="card td-link" href="#/promos"><span><b>${promos.length}</b> promo${promos.length === 1 ? "" : "s"} waiting${nFound ? ` · <b class="pos">${nFound} new from email</b>` : ""}</span><span class="muted">→</span></a>
       <a class="card td-link" href="#/picks"><span><b>${picks.length}</b> open pick${picks.length === 1 ? "" : "s"}</span><span class="muted">→</span></a>
     </div>`;
+  el.querySelectorAll("[data-region]").forEach((b) => b.onclick = () => {          // his own switch; the engine follows on its next run
+    if (b.dataset.region !== rg.want) saveSettings({ region: b.dataset.region });
+  });
 }

@@ -14,6 +14,7 @@ import { renderFinal, findFinal } from "./views/final.js";
 import { renderToday } from "./views/today.js";
 import { renderResearch } from "./views/research.js";
 import { navOf } from "./nav.js";
+import { regionState } from "./region.js";
 
 const app = $("#app");
 // five destinations (Today, Bet, Promos, Ledger, Research); the older screens keep their links and sit under Research
@@ -49,7 +50,9 @@ function renderStatus() {
   if (!s) { $("#status").innerHTML = `<span class="muted">waiting for first pull</span>`; return; }
   const old = Date.now() - new Date(s.updated) > 30 * 60000;
   const waiting = S.refreshAsked && S.refreshAsked > s.updated && Date.now() - new Date(S.refreshAsked) < 15 * 60000;
+  const rg = regionState(S.settings, s);
   $("#status").innerHTML = `<span title="Prices update every few minutes while the site is open"><i class="dot ${old ? "old" : ""}"></i>prices ${ago(s.updated)}</span>
+    ${rg.away || rg.pending ? `<a class="pill warn" href="#/today" title="${esc(rg.line)}">${esc(rg.want)}${rg.pending ? " soon" : ""}</a>` : ""}
     ${(s.feedDown || []).length ? `<span class="pill neg" title="The odds feed is sending no prices from ${esc(s.feedDown.map((d) => d.name).join(", "))} (${esc([...new Set(s.feedDown.flatMap((d) => d.leagues || []))].join(", "))}). Those lines are missing from edges and arbs until the feed has them again.">${esc(s.feedDown.map((d) => d.name).join(", "))} missing from the feed since ${esc(new Date(s.feedDown[0].since).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))}</span>` : ""}
     ${S.fsLimit ? `<span class="pill neg" title="Firebase's free plan allows 20,000 writes a day and today's are used up. Prices and stats still update in the engine; the site shows them again when the allowance resets at midnight Pacific.">Firebase daily limit · resumes midnight PT</span>` : ""}
     <button class="btn sm ghost" id="rf" title="${S.instant ? "Pull fresh prices now (about a minute)" : "Ask for fresh prices now (next engine run, usually within 5 minutes)"}" ${waiting ? "disabled" : ""}>${waiting ? (S.instant ? "refreshing…" : "refresh queued") : "↻ refresh"}</button>

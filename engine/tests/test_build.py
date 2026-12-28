@@ -2,6 +2,7 @@ import json
 """Self-tests on synthetic data (no real odds in this public repo)."""
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+os.environ["SL_REGION"] = "CA"          # the tests are written for the California venues, whatever the data repo's region file says (the workflow runs them beside it)
 import build, oddsmath as M
 import config as C
 
@@ -2999,6 +3000,106 @@ def test_acctbets_sync():
         assert "bets/mwclh1" not in db.docs and "bets/mwclh2" in db.docs
         assert db.docs["bets/auto-kalshi-k1"]["group"] == {"id": "a1", "kind": "arb", "i": 0} and "from his slip" in db.docs["bets/auto-kalshi-k1"]["note"]
         assert set(json.load(open(os.path.join(dd, "latest", "inbox_state.json")))["done"]) == {"h1", "h2"}
+
+
+def test_region_mode():
+    """Nevada mode: only the books he can use there are venues, the fair still uses every book, and nothing built for the
+    California apps (pick'em edges, discounted lines, the minute scan) is listed"""
+    import copy, tempfile
+    import arbscan as AS, discounts, region as RG
+    ca = copy.deepcopy(C.BOOKS)
+    nv = C.apply_region(copy.deepcopy(C.BOOKS), "NV")
+    assert [k for k, b in nv.items() if b.get("venue")] == ["betmgm"]
+    assert C.apply_region(copy.deepcopy(C.BOOKS), "CA") == ca and C.apply_region(copy.deepcopy(C.BOOKS), "mars") == ca
+    assert all(nv[k]["weight"] == ca[k]["weight"] for k in ca)                      # the fair is built from the same books either way
+    # where the region comes from: the environment, else the data repo's config/region.json, else California
+    with tempfile.TemporaryDirectory() as dd:
+        assert C.region_of({}, dd) == "CA"
+        os.makedirs(os.path.join(dd, "config"))
+        fn = os.path.join(dd, "config", "region.json")
+        json.dump({"region": "NV"}, open(fn, "w"))
+        assert C.region_of({}, dd) == "NV" and C.region_of({"SL_REGION": "CA"}, dd) == "CA" and C.region_of({"SL_REGION": "nv"}, dd) == "NV"
+        json.dump({"region": "mars"}, open(fn, "w"))
+        assert C.region_of({}, dd) == "CA"
+        open(fn, "w").write("not json")
+        assert C.region_of({}, dd) == "CA"
+    # the books the sweeps name
+    assert {"bovada", "novig", "kalshi", "prophetx", "polymarket_us"} <= set(C.sweep_books("CA"))
+    nvs = C.sweep_books("NV")
+    assert "betmgm" in nvs and {"pinnacle", "betonlineag", "lowvig"} <= set(nvs) and len(nvs) <= 10
+    assert not {"bovada", "novig", "kalshi", "prophetx", "polymarket_us"} & set(nvs)
+    nvl = C.sharp_lines_books("NV")
+    assert "betmgm" in nvl and "bovada" not in nvl and len(nvl) <= 10 and "pinnacle" in nvl
+    assert "bovada" in C.sharp_lines_books("CA") and "betmgm" not in C.sharp_lines_books("CA")
+
+    doc = {"id": "g1", "league": "NBA", "sport": "basketball_nba", "home": "Warriors", "away": "Mavericks", "commence": "2026-12-29T03:40:00Z",
+           "market": "player_points", "links": {}, "rows": [{
+               "player": "Dan Gafford", "point": 10.5, "outcomes": ["Over", "Under"], "fair": {"Over": 0.62, "Under": 0.38}, "fairWeight": 6,
+               "quotes": [], "mean": 12.0,
+               "dfs": [{"book": "prizepicks", "name": "PrizePicks", "side": "Over", "point": 10.5, "p": 0.62, "edge": 0.043,
+                        "disc": "main", "pOver": 0.66, "std": 14.5}]}]}
+    old = {k: C.BOOKS[k].get("venue") for k in ("prizepicks", "novig", "bovada")}
+    try:
+        assert [e["book"] for e in build.edges([], [doc])] == ["prizepicks"]                       # California: the pick'em edge is listed
+        assert [x["book"] for x in discounts.find([doc], "2026-12-28T00:00:00Z")] == ["prizepicks"]
+        for k in old:
+            C.BOOKS[k].pop("venue", None)
+        assert build.edges([], [doc]) == []                                                        # Nevada: PrizePicks is not a venue
+        assert discounts.find([doc], "2026-12-28T00:00:00Z") == []
+    finally:
+        for k, v in old.items():
+            if v:
+                C.BOOKS[k]["venue"] = v
+    # the minute scan starts from an exchange he can use: none in Nevada, so nothing is watched (and nothing alerts)
+    def quote(book, kind, over, under, venue, **ids):
+        pr = {"Over": {"cost": over, "am": 100, **({"nid": ids["nid"]} if ids.get("nid") else {})},
+              "Under": {"cost": under, "am": 100, **({"nid": ids["onid"]} if ids.get("onid") else {})}}
+        return {"book": book, "name": book.title(), "kind": kind, "venue": venue, "stale": False, "prices": pr}
+    def arb_doc(exch_venue):
+        row = {"player": "Dan Gafford", "point": 10.5, "outcomes": ["Over", "Under"], "fair": {"Over": 0.52, "Under": 0.48},
+               "quotes": [quote("novig", "exchange", 0.48, 0.54, exch_venue, nid="n-over", onid="n-under"), quote("betmgm", "book", 0.56, 0.49, True)]}
+        return dict(doc, rows=[row])
+    assert [x["book"] for x in AS.watch([], [arb_doc(True)], "2026-12-28T12:00:00Z")] == ["novig"]
+    assert AS.watch([], [arb_doc(False)], "2026-12-28T12:00:00Z") == []
+
+    # the switch on the site reaches the engine: settings/owner.region is copied to the data repo, where the next run reads it
+    class _Snap:
+        def __init__(self, d):
+            self.d = d
+        def to_dict(self):
+            return self.d
+    class _Ref:
+        def __init__(self, d):
+            self.d = d
+        def get(self, timeout=None):
+            return _Snap(self.d)
+    class _Db:
+        def __init__(self, d):
+            self.d, self.reads = d, 0
+        def document(self, path):
+            assert path == "settings/owner"
+            self.reads += 1
+            return _Ref(self.d)
+    from datetime import datetime, timezone
+    now = datetime(2026, 12, 28, 20, 0, tzinfo=timezone.utc)
+    with tempfile.TemporaryDirectory() as dd:
+        logs = []
+        fn = os.path.join(dd, "config", "region.json")
+        assert RG.sync(_Db({"bankroll": 500}), dd, now, log=logs.append) is None and not os.path.exists(fn)        # never set: nothing written
+        assert RG.sync(_Db({"region": "NV"}), dd, now, log=logs.append) == "NV"
+        saved = json.load(open(fn))
+        assert saved["region"] == "NV" and saved["by"] == "site" and saved["at"].startswith("2026-12-28T20:00")
+        assert RG.sync(_Db({"region": "NV"}), dd, now, log=logs.append) is None and json.load(open(fn)) == saved  # no change: not rewritten
+        assert RG.sync(_Db({"region": "mars"}), dd, now, log=logs.append) is None and json.load(open(fn)) == saved
+        assert RG.sync(_Db({"region": "CA"}), dd, now, log=logs.append) == "CA" and json.load(open(fn))["region"] == "CA"
+        assert RG.sync(None, dd, now, log=logs.append) is None
+        assert any("Nevada" in l for l in logs) and any("California" in l for l in logs)
+    assert RG.status(now.isoformat(), "CA") == {"region": "CA"}
+    assert RG.note("CA") == "" and "BetMGM" in RG.note("NV") and "Nevada app" in RG.note("NV")
+    stt = RG.stamp({"updated": "x", "regionName": "Nevada", "regionVenues": ["BetMGM"], "regionSince": "y"}, "/nonexistent", "CA")
+    assert stt == {"updated": "x", "region": "CA"}                                            # back home: the Nevada fields come off
+    st = RG.status("2026-12-28T19:00:00Z", "NV")
+    assert st["region"] == "NV" and st["regionName"] == "Nevada" and st["regionVenues"] == ["BetMGM"] and st["regionSince"] == "2026-12-28T19:00:00Z"
 
 
 if __name__ == "__main__":

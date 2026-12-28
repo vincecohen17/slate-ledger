@@ -24,7 +24,7 @@ def find(prop_docs, now_iso):
         for l in doc.get("rows") or []:
             for d in l.get("dfs") or []:
                 p = d.get("pOver")
-                if not d.get("disc") or p is None or d.get("std") is None:
+                if not d.get("disc") or p is None or d.get("std") is None or not C.book(d["book"]).get("venue"):
                     continue
                 edge = round(p - C.DFS_BREAKEVEN, 4)
                 if edge < MIN_EDGE:

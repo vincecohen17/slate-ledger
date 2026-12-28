@@ -66,7 +66,7 @@ def watch(game_docs, prop_docs, now_iso, near=NEAR, max_rows=MAX_ROWS):
         qs = [q for q in r.get("quotes") or [] if not q.get("stale")]
         for q in qs:
             v = q.get("book")
-            if v not in direct.VENUES:
+            if v not in direct.VENUES or not q.get("venue"):         # an exchange he can use where he is (none away from California)
                 continue
             for o in outs:
                 o2 = outs[1 - outs.index(o)]

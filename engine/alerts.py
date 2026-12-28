@@ -229,6 +229,8 @@ def send(data_dir, now, edges=(), opps=(), graded=(), log=print):
                                  + "\n" + _why_line(h, _kind(e))
                                  + (f"\n  {e['why']['t']}" if (e.get('why') or {}).get('k') in ('lag', 'move') else "")
                                  for k, e, h in good[:6])
+                import region
+                body += ("\n" + region.note()) if region.note() else ""
                 _post(cfg, f"{len(good)} new edge{'s' if len(good) > 1 else ''}", body, tags="chart_with_upwards_trend", click=click + "/#/bet/edges",
                       actions=edge_actions([e for _, e, _ in good[:6]]))
                 for k, e, h in good[:6]:

@@ -12,6 +12,7 @@ export const VENUES = [
   { key: "prophetx", name: "ProphetX", aliases: ["prophetx", "prophet x"] },
   { key: "fliff", name: "Fliff", aliases: ["fliff"] },
   { key: "bovada", name: "Bovada", aliases: ["bovada"] },
+  { key: "betmgm", name: "BetMGM", aliases: ["betmgm", "bet mgm", "mgm"] },
   { key: "courtside", name: "Courtside", aliases: ["courtside"] },
   { key: "prizepicks", name: "PrizePicks", dfs: true, aliases: ["prizepicks", "prize picks"] },
   { key: "underdog", name: "Underdog", dfs: true, aliases: ["underdog"] },

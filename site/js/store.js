@@ -1,6 +1,7 @@
 // Live data from Firestore. Engine docs carry their body as a JSON string in `payload`.
 import { db, rtdb, doc, collection, onSnapshot, query, where, setDoc, deleteDoc, rref, onValue, rupdate } from "./fb.js";
 import { fastOk, applyEdges, applyOpps, scanMerge, liftMoving, mergeTakes } from "./fast.js";
+import { regionOf, edgesFor, oppsFor } from "./region.js";
 
 export const S = {
   games: new Map(), status: null, edges: [], reports: null,
@@ -65,6 +66,8 @@ function applyFast() {
   S.edges = ok ? applyEdges(RAW.edges, mergeTakes(RAW.fast, RAW.takes)) : RAW.edges;      // takes: the book behind each exchange take
   const opps = ok ? applyOpps(RAW.opps, RAW.fast) : RAW.opps;
   S.opps = scanMerge(RAW.arbfast, opps, Date.now(), RAW.arbsent);     // the minute scan's finds first: alerted and re-checked ones, then ones the board does not list yet
+  S.region = regionOf(S.settings);          // where he is (settings/owner.region): away from California only that region's books are listed
+  S.edges = edgesFor(S.region, S.edges); S.opps = oppsFor(S.region, S.opps);
   S.scanAt = RAW.arbfast?.at || null; S.scanN = RAW.arbfast?.n ?? null;
   S.fastAt = ok ? RAW.fast.at : null;
 }
@@ -181,7 +184,7 @@ export function start() {
   watchCol("promos", S.promos, (d) => d.data());
   watchCol("promoreq", S.promoreq, (d) => d.data());       // promos described in words for Claude's promo desk
   watchCol("wallet", S.wallet, (d) => d.data());
-  subs.push(onSnapshot(doc(db, "settings", "owner"), (d) => { S.settings = { ...SETTINGS0, ...(d.exists() ? d.data() : {}) }; changed(); }, onErr));
+  subs.push(onSnapshot(doc(db, "settings", "owner"), (d) => { S.settings = { ...SETTINGS0, ...(d.exists() ? d.data() : {}) }; applyFast(); changed(); }, onErr));
   listen("pre/opps", async (v) => { RAW.opps = liftMoving(v ? (await dec("pre/opps", v)).items || [] : []); applyFast(); });
   // exchange prices re-read from the venues between engine runs (engine fastbooks.py): laid over the edges and arbs
   listen("pre/fast", async (v) => { RAW.fast = v ? await dec("pre/fast", v) : null; applyFast(); });

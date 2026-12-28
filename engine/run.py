@@ -756,6 +756,17 @@ def _acctsync():
         log(f"acct bets failed: {type(e).__name__}: {str(e)[:80]}")
 
 
+def _region_sync():
+    """the site's region switch -> the data repo's config/region.json, which the next run's config reads (region.py); one doc read"""
+    try:
+        import region
+        db = firestore_db()
+        if db:
+            region.sync(db, DATA_DIR, NOW, log=log)
+    except Exception as e:
+        log(f"region: sync failed ({type(e).__name__})")
+
+
 def _promodesk():
     """promo requests to Claude's desk and its answers back (promodesk.py); one Firestore query"""
     try:
@@ -1652,6 +1663,7 @@ def auto():
             log(f"watch: check failed ({type(e).__name__})")
     _promodesk()
     _acctsync()
+    _region_sync()
     st = load_state()
     try:
         st["historyLeft"] = max(0, C.HISTORY_RESERVE - json.load(open(os.path.join(DATA_DIR, "history", "state.json"))).get("spent", 0))
@@ -1991,6 +2003,7 @@ def main():
     if MODE == "rebuild":
         _promodesk()
         _acctsync()
+        _region_sync()
         return rebuild()
     if MODE == "live":
         return live()
@@ -2206,6 +2219,13 @@ def load_previews(days=3):
 
 def publish(game_docs, prop_docs, status, stamp):
     """Decorate, score, report, and write everywhere."""
+    try:                # which region's books this run treated as his venues (config.REGION); the site shows it
+        import region
+        region.stamp(status, DATA_DIR)
+        if C.REGION != "CA":
+            log(f"region {C.REGION}: venues {', '.join(k for k, b in C.BOOKS.items() if b.get('venue'))}")
+    except Exception as e:
+        log(f"region: stamp failed ({type(e).__name__})")
     by_sport = {}
     for g in game_docs:
         by_sport.setdefault(g["sport"], []).append(g)

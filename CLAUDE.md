@@ -1079,6 +1079,24 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   auto bet is under 12 h old; never his). Dec 27, 12:04 PM fix: the saved props board passed 70 MB, parts.fit_docs dropped the quotes' venue / name / kind labels and acctbets.index died on them ("acct bets failed: KeyError: 'venue'" on every run with a new fill, so nothing logged itself for an hour); index now puts the labels back from config. Fills whose market has left the board are counted in the log and listed in the state's unmapped
   (log them by hand). Not covered: Novig Parlay+ parlays, selling a position, a ProphetX order that fills further after it was logged, promo
   details. Switch: data repo config/acctbets.json {"off": true}. Log: "acct bets: n new fill(s): a logged, b already logged by hand, c not named".
+- Region switch (Dec 28, Vince: "build the Nevada mode with mgm only for now"). The venue flags in config.BOOKS are California's.
+  config.REGIONS {"CA", "NV": venues ("betmgm",)}; config.REGION is read once at import (env SL_REGION, else the data repo's
+  config/region.json {"region", "at", "by"}, else CA) and config.apply_region drops every venue flag and sets the region's own, so
+  everything that follows the flag follows the region: edges, best venue prices, arbs (one book = none), steam, alerts, the take
+  and minute-scan sources. sweep_books / sharp_lines_books(region) put BetMGM in the 10-minute prop sweep and the sharp lines sweep
+  in place of the California apps. Three places ignored the flag and now check it: arbscan.watch's exchange leg, pick'em edges in
+  build.edges, discounts.find. The fair is unchanged (every book still feeds it); open bets, grading, account reads, shadow / paper
+  records and maker suggestions run as before. `engine/region.py`: sync (each auto / refresh / rebuild run copies the site's
+  settings/owner.region to config/region.json when it changed: one doc read; the NEXT run uses it, and a watcher already running keeps
+  its region for up to 50 minutes), stamp (status.region / regionName / regionVenues / regionSince, in run.publish), note (a line on
+  edge alerts away from California). Site: `site/js/region.js` (no imports; node tests/node/region_test.mjs; keep REGIONS equal to
+  config's) regionOf / edgesFor / oppsFor / regionState / offNote; store.applyFast filters S.edges and S.opps by S.region at once, so
+  nothing he cannot bet there is listed while the engine catches up; Today has the "Where you are" switch and a note, the header a
+  pill (NV / "NV soon" until a run has used it), Bet > Arbs / Live / Take / Make say they are off there; lab.js VENUES has BetMGM
+  (log sheet, wallet, promos). The feed's price for a state-licensed book is its national one and the state's app can differ: the
+  note and the alert line say to check the app. Dry run on the Dec 28 1 AM board in NV: 18 BetMGM edges at 2%+ (2 at 5%+), no
+  arbs, no minute-scan rows. To add a book or a region: config.REGIONS and region.js REGIONS. Claude can also switch it by writing
+  config/region.json in the data repo when Vince says where he is.
 - Fast books (`engine/fastbooks.py`, Dec 17): exchange prices kept current between full runs. Each pre-game run publishes RTDB
   pre/fastsrc (+ pre/fastsrcAt): the published edges (first 400) and arb legs at Kalshi / Novig / ProphetX with their ids and fair
   (publish_source; latest/fastsrc_state.json). A pass (Loop.step) re-reads just those books through direct.Books (Kalshi by ticker,

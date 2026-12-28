@@ -966,7 +966,7 @@ def edges(game_docs, prop_docs, min_edge=C.EDGE_LEAN, min_weight=2.0):
             for x in out[n0:]:
                 x["player"], x["headshot"], x["last10"], x["point"] = l["player"], l.get("headshot"), l.get("last10"), l.get("point")
             for d in l.get("dfs", []):
-                if d.get("edge") is not None and d["edge"] >= 0.02:
+                if d.get("edge") is not None and d["edge"] >= 0.02 and C.book(d["book"]).get("venue"):     # an app he can use where he is (config.REGION)
                     mp = (l.get("model") or {}).get(d["side"])
                     be = d.get("be") or C.DFS_BREAKEVEN
                     logic = None if mp is None else "agrees" if mp >= be + 0.01 else "disagrees" if mp < be - 0.02 else "neutral"

@@ -9,6 +9,7 @@ import { takesHtml, bindTakes, takeItems } from "./takes.js";
 import { liveTakesHtml, bindLiveTakes, liveCount } from "./livetakes.js";
 import { teasersHtml } from "./teasers.js";
 import { tabOf, slugOf } from "../nav.js";
+import { offNote, venueOk } from "../region.js";
 import { legEv, valueLeg, verNote, bookWhere } from "../fast.js";
 
 const F = { league: "All", type: "All", min: 0.015, venue: "All", logic: "All", tab: "opps" };
@@ -134,11 +135,16 @@ export function renderEdges(el, slug) {
   const lg = S.liveGames || new Map(), seen = new Set();
   const liveE = [...(S.live?.edges || []), ...[...lg.values()].flatMap((d) => d.final ? [] : d.edges || [])].filter((e) => {
     const k = `${e.gameId || e.id}|${e.market}|${e.side}|${e.point}|${e.player || ""}|${e.book}`;
-    if (seen.has(k) || lg.get(e.gameId || e.id)?.final) return false; seen.add(k);
+    if (seen.has(k) || lg.get(e.gameId || e.id)?.final || !venueOk(S.region, e.book)) return false; seen.add(k);
     return (F.league === "All" || e.league === F.league) && (F.venue === "All" || e.bookName === F.venue) && e.edge >= F.min &&
       (F.type === "All" || (F.type === "Lines" && isLine(e)) || (F.type === "Props" && !isLine(e) && !e.pickem) || (F.type === "Pick'em" && e.pickem));
   }).sort((a, b) => (b.score ?? b.edge) - (a.score ?? a.edge));
   const tabs = `<div class="bar bet-tabs"><button class="chip ${F.tab === "opps" ? "on" : ""}" data-tab="opps">Arbs${nOpp ? ` <span class="pill pos">${nOpp}</span>` : ""}</button><button class="chip ${F.tab === "live" ? "on" : ""}" data-tab="live" title="Every exchange price beating the fair right now, with the book behind it">Live${(() => { const n = liveCount(); return n ? ` <span class="pill pos">${n}</span>` : ""; })()}</button><button class="chip ${F.tab === "edges" ? "on" : ""}" data-tab="edges">Edges</button><button class="chip ${F.tab === "takes" ? "on" : ""}" data-tab="takes">Take${(() => { const n = takeItems().filter((e) => (e.ev ?? 0) >= 0.03 && !e.muted).length; return n ? ` <span class="pill pos">${n}</span>` : ""; })()}</button><button class="chip ${F.tab === "makers" ? "on" : ""}" data-tab="makers">Make${S.reports?.makers?.nBarComp ? ` <span class="pill s">${S.reports.makers.nBarComp}</span>` : ""}</button><button class="chip ${F.tab === "teasers" ? "on" : ""}" data-tab="teasers">Teasers</button><span class="spacer"></span><a class="chip" href="#/lab" title="Build and price a parlay or a pick'em entry">Bet Lab →</a></div>`;
+  if (offNote(S.region, F.tab)) {                 // away from California: nothing to take, make or pair there
+    el.innerHTML = tabs + `<div class="empty"><h3>Off where you are</h3>${esc(offNote(S.region, F.tab))}<br><a href="#/bet/edges">Edges</a> lists what you can bet.</div>`;
+    bindTabs(el);
+    return;
+  }
   if (F.tab === "teasers") {
     el.innerHTML = tabs + teasersHtml();
     bindTabs(el);

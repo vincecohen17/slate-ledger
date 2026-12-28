@@ -134,6 +134,45 @@ BOOKS = {
 }
 DEFAULT_BOOK = {"kind": "other", "weight": 0.0}
 
+# Region (Dec 28). Where he is decides which books he can bet: the venue flags above are California's. In another region
+# only that region's books are venues (edges, arbs, alerts, sweeps and the site's lists all follow the flag); the fair is
+# still built from every book. The region is read once, when this module loads: SL_REGION, else the data repo's
+# config/region.json {"region": "NV"} (region.sync copies the site's switch there), else California.
+REGIONS = {"CA": {"name": "California"},
+           "NV": {"name": "Nevada", "venues": ("betmgm",)}}
+
+
+def apply_region(books, region):
+    """the book table with the region's venue flags; California (and any unknown region) leaves it as written"""
+    venues = (REGIONS.get(region) or {}).get("venues")
+    if not venues:
+        return books
+    for k, b in books.items():
+        b.pop("venue", None)
+        if k in venues:
+            b["venue"] = True
+    return books
+
+
+def region_of(env, data_dir):
+    r = (env.get("SL_REGION") or "").strip().upper()
+    if not r:
+        try:
+            import json, os
+            r = str(json.load(open(os.path.join(data_dir, "config", "region.json"))).get("region") or "").upper()
+        except Exception:
+            r = ""
+    return r if r in REGIONS else "CA"
+
+
+def _region():
+    import os
+    return region_of(os.environ, os.environ.get("DATA_DIR", "data"))
+
+
+REGION = _region()
+apply_region(BOOKS, REGION)
+
 def book(key, title=None):
     b = dict(DEFAULT_BOOK)
     b.update(BOOKS.get(key, {"name": title or key}))
@@ -272,8 +311,16 @@ EVENT_BOOKS = ["pinnacle", "betfair_ex_eu", "novig", "prophetx", "kalshi", "poly
 ARB_SKIP = ("fliff",)
 # Dec 25 (Vince: "updating pinnacle and sharp books more frequently and consistently"): the sweep carries the sharp books that price
 # props too (Pinnacle, BetOnline, LowVig), so the fair moves with them between full pulls: 10 books, still 1 unit a market.
-ARB_SWEEP_BOOKS = [k for k in EVENT_BOOKS if k in ("bovada", "novig", "prophetx", "kalshi", "polymarket_us", "draftkings", "fanduel",
-                                                   "pinnacle", "betonlineag", "lowvig")]
+def sweep_books(region):
+    """his venues in the region plus the sharp books that price props (and, away from California, DraftKings and FanDuel,
+    which the fair still weighs)"""
+    venues = (REGIONS.get(region) or {}).get("venues")
+    keep = (("bovada", "novig", "prophetx", "kalshi", "polymarket_us", "draftkings", "fanduel") if not venues
+            else tuple(venues) + ("draftkings", "fanduel")) + ("pinnacle", "betonlineag", "lowvig")
+    return [k for k in EVENT_BOOKS if k in keep]
+
+
+ARB_SWEEP_BOOKS = sweep_books(REGION)
 ARB_SWEEP_SPORTS = ("basketball_nba", "americanfootball_nfl", "icehockey_nhl")
 ARB_SWEEP_HRS = (0.25, 36)     # to 36 h since Dec 24 (as far as full pulls carry props); from 15 min before the start since Dec 25 (was 3 h)
 ARB_SWEEP_MIN = 10             # Dec 25: was 15
@@ -282,7 +329,12 @@ ARB_SWEEP_DAY_MAX = 35_000     # credits a Pacific day (refresh_state sweep {day
 # Sharp lines sweep (Dec 25): game lines (h2h / spreads / totals) from the sharp books and his sportsbooks, by name (under 10 books
 # = 1 unit a market, 3 credits a sport against 12 for a full pull), for any sport with a game inside SHARP_LINES_HRS whose lines are
 # over SHARP_LINES_MIN old when its full pull is not due. Merged into the cached lines; the exchanges are read from their own books.
-SHARP_LINES_BOOKS = ["pinnacle", "circasports", "betfair_ex_eu", "matchbook", "lowvig", "betonlineag", "bovada", "draftkings", "fanduel"]
+def sharp_lines_books(region):
+    venues = (REGIONS.get(region) or {}).get("venues")
+    return ["pinnacle", "circasports", "betfair_ex_eu", "matchbook", "lowvig", "betonlineag"] + (list(venues) if venues else ["bovada"]) + ["draftkings", "fanduel"]
+
+
+SHARP_LINES_BOOKS = sharp_lines_books(REGION)
 SHARP_LINES_HRS = 36
 SHARP_LINES_MIN = 5
 SHARP_LINES_DAY_MAX = 8_000    # credits a Pacific day (refresh_state sharpLines {day, used})
