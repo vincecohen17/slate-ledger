@@ -3101,6 +3101,22 @@ def test_region_mode():
     st = RG.status("2026-12-28T19:00:00Z", "NV")
     assert st["region"] == "NV" and st["regionName"] == "Nevada" and st["regionVenues"] == ["BetMGM"] and st["regionSince"] == "2026-12-28T19:00:00Z"
 
+def test_closemkt_leg_not_started():
+    """a parlay settled early on a lost leg: a later leg's game has no close yet, so nothing is measured or cached for it"""
+    import tempfile
+    from datetime import datetime, timezone
+    import closemkt as CMK
+    with tempfile.TemporaryDirectory() as dd:
+        os.makedirs(os.path.join(dd, "latest"))
+        leg = {"gameId": "g1", "market": "h2h", "side": "Home Team"}
+        r = CMK.bet_close(dd, [leg], 2.0, lambda g: "icehockey_nhl", lambda g: "2026-12-27T03:00:00Z",
+                          now=datetime(2026, 12, 26, 5, tzinfo=timezone.utc))
+        assert r["pending"] and r["clv"] is None and r["closeAge"] is None
+        assert json.load(open(os.path.join(dd, "latest", "closemkt_cache.json"))) == {}
+        r = CMK.bet_close(dd, [leg], 2.0, lambda g: "icehockey_nhl", lambda g: "2026-12-27T03:00:00Z",
+                          now=datetime(2026, 12, 27, 5, tzinfo=timezone.utc))
+        assert not r.get("pending") and r["legs"][0]["why"].startswith("no pull")
+
 
 if __name__ == "__main__":
     for n, f in list(globals().items()):

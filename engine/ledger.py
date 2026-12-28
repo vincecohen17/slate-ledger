@@ -442,7 +442,8 @@ def grade_bet(data_dir, legs, dec, fin_by_gid):
     age = max(ages) if live and all(a is not None for a in ages) else None
     m = market_close(data_dir, legs, dec, [g["y"] for g in out])
     return {"result": result, "clv": m.get("clv"), "closeFair": m.get("closeFair"), "legs": out, "closeAge": m.get("closeAge"),
-            "est": any(g.get("est") for g in live), "clvCal": None, "closeSrc": "market", "clvMktV": CMK.VERSION,
+            "est": any(g.get("est") for g in live), "clvCal": None, "closeSrc": "market",
+            "clvMktV": None if m.get("pending") else CMK.VERSION,
             "clvOurs": clv, "closeOurs": round(pc, 4) if clv is not None else None, "closeAgeOurs": age,
             "clvImp": m.get("clvImp"), "closeImp": m.get("closeImp"), "clvWhy": m.get("why")}
 
@@ -758,7 +759,7 @@ def grade_bets(db, data_dir, fin_by_gid, log=print):
                        "legs": leg_results(legs, g["legs"]), "closeEst": g.get("est") or None, "payX": g.get("payX"),
                        "at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")}}
         if not is_live(b, data_dir, legs):        # measured against the closing market consensus: no re-measure later
-            up.update({"closeSrc": "market", "clvMktV": CMK.VERSION, "clvImp": g.get("clvImp"), "closeImp": g.get("closeImp"),
+            up.update({"closeSrc": "market", "clvMktV": g.get("clvMktV", CMK.VERSION), "clvImp": g.get("clvImp"), "closeImp": g.get("closeImp"),
                        "clvOurs": g.get("clvOurs"), "clvWhy": g.get("clvWhy")})
         lg = last_game(data_dir, legs)
         if lg and not b.get("lastGame"):
@@ -915,12 +916,14 @@ def backfill_settled(db, data_dir, fin_by_gid, now, log=print):
         live = is_live(b, data_dir, legs)
         # CLV against the closing market consensus (closemkt): every settled pre-game bet once per closemkt.VERSION; the
         # number it had before is kept as clvPrev. Needs only the raw pulls, so bets past the snapshot window get it too.
-        if not live and b.get("clvMktV") != CMK.VERSION:
+        # closeAge past FRESH_MIN measured before Dec 28 may be a leg cached before its game started: once more (clvAgeChk)
+        recheck = (b.get("closeAge") or 0) > CMK.FRESH_MIN and not b.get("clvAgeChk")
+        if not live and (b.get("clvMktV") != CMK.VERSION or recheck):
             ys = [r.get("y") for r in (b.get("legResults") or [])] or None
             m = market_close(data_dir, legs, b.get("dec"), ys if ys and len(ys) == len(legs) else None)
             up.update({"clv": m.get("clv"), "closeFair": m.get("closeFair"), "closeAge": m.get("closeAge"), "clvCal": None,
-                       "closeSrc": "market", "clvMktV": CMK.VERSION, "clvImp": m.get("clvImp"), "closeImp": m.get("closeImp"),
-                       "clvWhy": m.get("why")})
+                       "closeSrc": "market", "clvMktV": None if m.get("pending") else CMK.VERSION, "clvImp": m.get("clvImp"),
+                       "closeImp": m.get("closeImp"), "clvWhy": m.get("why"), "clvAgeChk": 1})
             if "clvPrev" not in b:
                 up["clvPrev"] = b.get("clv")
             if b.get("auto"):

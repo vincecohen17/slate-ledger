@@ -227,10 +227,15 @@ def _cache(data_dir):
         return fn, {}
 
 
-def bet_close(data_dir, legs, dec, sport_of, commence_of, results=None, fallback=None):
+def bet_close(data_dir, legs, dec, sport_of, commence_of, results=None, fallback=None, now=None):
     """CLV of a (parlay) bet against the closing market consensus: product of its live legs' consensus closes x dec - 1.
-    legs: the bet's legs; results: per-leg y (None = push/void, dropped). Returns {clv, closeFair, closeAge, legs: [...]}"""
+    legs: the bet's legs; results: per-leg y (None = push/void, dropped). Returns {clv, closeFair, closeAge, legs: [...]}.
+    A leg whose game has not started has no close yet (a parlay settled early on a lost leg): nothing is measured or
+    cached for it and the result carries pending: True, so the bet is measured again once every game has started (Dec 28
+    audit: such legs were cached with the last pull before the settle, 23-36 h before their start, and kept for good)."""
     fn, cache = _cache(data_dir)
+    now = now or datetime.now(timezone.utc)
+    pending = False
     out, pc, ages, missing = [], 1.0, [], None
     pi, imp_ok, n_imp = 1.0, True, 0
     for i, leg in enumerate(legs):
@@ -242,6 +247,16 @@ def bet_close(data_dir, legs, dec, sport_of, commence_of, results=None, fallback
         if not sport or not com:
             missing = missing or "game not found"
             out.append({"p": None, "why": "game not found"})
+            continue
+        try:
+            started = _t(com) <= now
+        except Exception:
+            started = True
+        if not started:
+            pending = True
+            missing = missing or "a leg's game has not started"
+            out.append({"p": None, "why": "game not started"})
+            imp_ok = False
             continue
         key = f"{VERSION}|{gid}|{leg.get('market')}|{leg.get('side')}|{leg.get('point')}|{leg.get('player') or ''}|{leg.get('team') or ''}"
         c = cache.get(key)
@@ -276,6 +291,8 @@ def bet_close(data_dir, legs, dec, sport_of, commence_of, results=None, fallback
     live = [c for c in out if not c.get("skip")]
     age = max(a for a in ages if a is not None) if any(a is not None for a in ages) else None
     imp = {"clvImp": round(pi * dec - 1, 4), "closeImp": round(pi, 4), "nImp": n_imp} if live and dec and imp_ok and n_imp else {}
+    if pending:
+        return {"clv": None, "closeFair": None, "closeAge": None, "why": missing, "legs": out, "pending": True}
     if not live or missing or not dec:
         return {"clv": None, "closeFair": None, "closeAge": age if imp else None, "why": missing or ("all legs void" if not live else "no price"), "legs": out, **imp}
     return {"clv": round(pc * dec - 1, 4), "closeFair": round(pc, 4), "closeAge": age, "legs": out}
