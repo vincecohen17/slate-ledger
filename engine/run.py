@@ -278,7 +278,11 @@ def live(watch=False, full=True, pres=None):
                     open_games |= {x["gameId"] for x in (b.get("legs") or [b]) if x.get("gameId")}
                     done = (b.get("auto") or {}).get("legsDone") or b.get("legsDone") or {}
                     # games with a leg grading hasn't settled yet (a parlay's finished game whose leg is in legsDone is done)
-                    ungraded |= {x["gameId"] for i, x in enumerate(b.get("legs") or [b]) if x.get("gameId") and str(i) not in done}
+                    # ... and a bet the ledger already graded (auto.result) waits only for the site to settle it: no rebuild
+                    # can do more for it (Dec 29 audit: two graded Kings bets kept the watcher up and asked 15 rebuilds in
+                    # 4 h, 05:06-09:15 UTC, each holding the lane in front of the hot refreshes)
+                    if not (b.get("auto") or {}).get("result"):
+                        ungraded |= {x["gameId"] for i, x in enumerate(b.get("legs") or [b]) if x.get("gameId") and str(i) not in done}
                     if b.get("live") and not b.get("liveCheck") and b.get("dec"):
                         legs = [{k: x.get(k) for k in ("gameId", "market", "side", "point", "player", "team", "label")}
                                 for x in (b.get("legs") or [b]) if x.get("gameId")]
