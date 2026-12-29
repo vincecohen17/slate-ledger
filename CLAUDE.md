@@ -422,7 +422,7 @@ Owner: Vince (Burbank, CA). Goal: beat the books with sharp-market pricing, spor
   running). Before the first game starts it waits (a check every 5 min, presence every minute); at 50 min it dispatches the
   next watcher itself (_dispatch_watch(chain=True)), because GitHub runs the */5 cron only every few hours (Nov 2026: ~6 h).
   The cron runs in its own lane as mode cron (Dec 20): it only asks for an auto run through _dispatch, so it can't cancel a waiting requested run. Before a finished
-  game is asked for another rebuild the watcher reads its open picks' status from Firestore (_settled_finals): its picks files are as old as its checkout.
+  game is asked for another rebuild the watcher reads its open picks' status from Firestore (_settled_finals): its picks files are as old as its checkout. A pending bet the ledger already graded (auto.result, waiting for the site to settle it) no longer holds its game for rebuilds (Dec 29: two graded bets kept watchers up asking 15 rebuilds in 4 h).
   Its data snapshot is committed from a checkout up to 50 min old, so a conflicted rebase (alerts_state etc.) is finished by
   engine/snapmerge.py (JSON deep-merged, this run wins clashes; .jsonl lines unioned) instead of dropping the snapshot (Nov 15).
   Off-board games (Dec 3): an open bet's game that isn't on the board (no odds feed for it) is built from the bet's own
