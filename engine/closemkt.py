@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 import build as B
 import config as C
 
-VERSION = 4                    # 4: a stale raw close (> FRESH_MIN) gives way to a fresher snapshot consensus
+VERSION = 5                    # 4: a stale raw close (> FRESH_MIN) gives way to a fresher snapshot consensus; 5: a moved main number reads the event pull
 FRESH_MIN = 30
 MIN_BOOKS = 2
 MAX_AGE_MIN = 72 * 60          # look back up to 3 days; the close's age decides whether CLV counts (fresh = 30 min)
@@ -187,6 +187,7 @@ def leg_close(data_dir, leg, sport, commence):
     main = (leg["market"] in ("h2h", "spreads", "totals")) and not is_prop
     kinds = ["lines", "event"] if main else ["event"]
     start = _t(commence)
+    miss = None
     for kind in kinds:
         for t, fn in _pulls(data_dir, sport, gid, commence, kind)[:6]:
             ev = _event(_load(fn), gid)
@@ -202,10 +203,13 @@ def leg_close(data_dir, leg, sport, commence):
             src = os.path.basename(fn)[:6] + ("L" if kind == "lines" else "E")
             if p is not None:
                 return {"p": round(p, 4), "age": age, "src": src}
-            # the market was there but not this number at two books: no consensus at this number
+            # the market was there but not this number at two books: no consensus at this number. A main game line whose
+            # number moved away by the close is not in the lines pull but is in the event pull's alternates (Jan 1 audit:
+            # every such pick read "no consensus"), so the next kind of pull is tried before giving up
             imp = _prop_implied(ev, leg, label, sport) if is_prop else None
-            return {"p": None, "age": age, "why": "no consensus at this number", **({"imp": round(imp, 4), "src": src} if imp is not None else {})}
-    return {"p": None, "why": "no pull with this market before the start"}
+            miss = {"p": None, "age": age, "why": "no consensus at this number", **({"imp": round(imp, 4), "src": src} if imp is not None else {})}
+            break
+    return miss or {"p": None, "why": "no pull with this market before the start"}
 
 
 def meta(data_dir, gid):

@@ -3118,6 +3118,36 @@ def test_closemkt_leg_not_started():
         assert not r.get("pending") and r["legs"][0]["why"].startswith("no pull")
 
 
+def test_closemkt_main_number_moved():
+    """Jan 1 audit: a main-line pick at a number the main line left by the close (Under 220.5, main 219.5) was measured
+    "no consensus at this number" from the lines pull and the event pull's alternates at 220.5 were never read"""
+    import tempfile, gzip
+    import closemkt as CMK
+    gid = "gmoved"
+    def ev(markets):
+        return {"id": gid, "sport_key": "basketball_nba", "commence_time": "2026-12-31T00:10:00Z",
+                "home_team": "Detroit Pistons", "away_team": "New Orleans Pelicans",
+                "bookmakers": [{"key": b, "title": b, "last_update": "2026-12-31T00:05:00Z", "markets": markets} for b in ("pinnacle", "draftkings", "fanduel")]}
+    def tot(key, pt, o, u):
+        return {"key": key, "last_update": "2026-12-31T00:05:00Z",
+                "outcomes": [{"name": "Over", "price": o, "point": pt}, {"name": "Under", "price": u, "point": pt}]}
+    with tempfile.TemporaryDirectory() as dd:
+        os.makedirs(os.path.join(dd, "snapshots", "2026-12-31"))
+        with gzip.open(os.path.join(dd, "snapshots", "2026-12-31", "000700_basketball_nba_lines.json.gz"), "wt") as f:
+            json.dump([ev([tot("totals", 219.5, 1.91, 1.91)])], f)
+        with gzip.open(os.path.join(dd, "snapshots", "2026-12-31", "000700_basketball_nba_event_gmoved.json.gz"), "wt") as f:
+            json.dump(ev([tot("totals", 219.5, 1.91, 1.91), tot("alternate_totals", 220.5, 1.99, 1.83)]), f)
+        leg = {"gameId": gid, "market": "totals", "side": "Under", "point": 220.5}
+        r = CMK.leg_close(dd, leg, "basketball_nba", "2026-12-31T00:10:00Z")
+        assert r.get("p") is not None and 0.5 < r["p"] < 0.56 and r["src"].endswith("E"), r
+        leg2 = {"gameId": gid, "market": "totals", "side": "Under", "point": 219.5}
+        r2 = CMK.leg_close(dd, leg2, "basketball_nba", "2026-12-31T00:10:00Z")
+        assert r2["src"].endswith("L") and abs(r2["p"] - 0.5) < 0.01, r2
+        leg3 = {"gameId": gid, "market": "totals", "side": "Under", "point": 230.5}
+        r3 = CMK.leg_close(dd, leg3, "basketball_nba", "2026-12-31T00:10:00Z")
+        assert r3["p"] is None and r3["why"] == "no consensus at this number", r3
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):
